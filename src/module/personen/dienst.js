@@ -968,3 +968,23 @@ export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, gru
     return { fuehrende_person_id: f.id, dublette_id: d.id, mitgliedschaften, zugriffe };
   });
 }
+
+/**
+ * FR-12: Der Landesverband des Heimatvereins löscht eine versehentlich angelegte, leere Person (Soft Delete, mit Grund auditiert, die Vereine erfahren es).
+ * Hat die Person eigene Daten, verlangt das System das Zusammenführen.
+ */
+export const personLoeschen = (ctx, db, { id, grund, konten }) => schreibe(db, async (c) => {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  const p = await daten.personSperren(c, id);
+  if (!p) throw notFound();
+  if (!darf(ctx, 'mitglieder:LOESCHEN', await ladeZiel(ctx, c, { heimatverein_id: p.heimatverein_id, judopassdaten: false }))) throw notFound();
+  const gruende = await daten.personDaten(c, id);
+  if (gruende.length) throw fehler(409, 'Die Person hat eigene Daten; sie kann nur zusammengeführt werden', 'person_hat_daten', { gruende });
+  const ms = await daten.mitgliedschaftenVon(c, id);
+  await daten.personLoeschen(c, { id, jetzt: ctx.jetzt, von: ctx.benutzer.id, verbandId: ctx.kontext.id });
+  await audit.schreiben(ctx, c, { aktion: 'geloescht', objekt_art: 'person', objekt_id: id, alt: { person_id: id, heimatverein_id: p.heimatverein_id, mitgliedschaften: ms.map((m) => m.id) }, grund });
+  const admins = new Map();
+  for (const verein of new Set(ms.map((m) => m.verein_id))) for (const a of await konten.adminsVon(c, verein)) admins.set(a.benutzer_id, a);
+  await benachrichtigung.senden(ctx, c, { empfaenger: [...admins.values()], art: 'person_geloescht', daten: {} });
+  return { id, geloescht: true };
+});

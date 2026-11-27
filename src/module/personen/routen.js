@@ -190,4 +190,5 @@ export default function routen(v2) {
     },
     handler: (ctx, db, { body, konten }) => dienst.zusammenfuehren(ctx, db, { ...body, konten }),
   });
+  v2({ method: 'POST', url: '/personen/:id/loeschen', schema: { params: mitId, body: objekt({ grund: { ...text, maxLength: 500 } }, ['grund']) }, handler: (ctx, db, { params, body, konten }) => dienst.personLoeschen(ctx, db, { id: params.id, grund: body.grund, konten }) });
 }

@@ -20,8 +20,8 @@ export const aufgabeAnlegen = (db, { art, verbandId, personId, jetzt, von }) => 
   'insert into aufgaben (art, verband_id, person_id, erstellt_am, erstellt_von) values ($1,$2,$3,$4,$5)', [art, verbandId, personId, jetzt, von]);
 
 const PERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id, email_gesetzt_von, zugriffe_abgefragt_am, konto_unbestaetigt_seit, konto_vergeben_durch, zusammengefuehrt_in, change_seq`;
-export const personLesen = (db, id) => eine(db, `select ${PERSON} from personen where id = $1`, [id]);
-export const personSperren = (db, id) => eine(db, `select ${PERSON} from personen where id = $1 for no key update`, [id]);
+export const personLesen = (db, id) => eine(db, `select ${PERSON} from personen where id = $1 and geloescht_am is null`, [id]);
+export const personSperren = (db, id) => eine(db, `select ${PERSON} from personen where id = $1 and geloescht_am is null for no key update`, [id]);
 export const mitgliedschaften = async (db, personId) => (await db.query(
   `select id, verein_id, mitgliedsnr, status, eintritt, austritt, change_seq from mitglieder where person_id = $1 and geloescht_am is null order by erstellt_am, id`, [personId])).rows;
 export const kontaktAendern = (db, p) => eine(db,
@@ -184,7 +184,7 @@ const wildcardFrei = (s) => s.replace(/[\\%_]/g, '\\$&');
  * Status und Zeitraum beziehen sich auf eine solche Mitgliedschaft im Gebiet. Ohne Kontaktdaten.
  */
 export async function personenSuchen(db, f) {
-  const p = []; const w = ['pe.zusammengefuehrt_in is null']; const arg = (v) => { p.push(v); return `$${p.length}`; };
+  const p = []; const w = ['pe.zusammengefuehrt_in is null', 'pe.geloescht_am is null']; const arg = (v) => { p.push(v); return `$${p.length}`; };
   const gebiet = arg(f.vereine);
   if (f.judopassId) w.push(`pe.id in (select personen_zu_judopass(${arg(f.judopassId)}))`);
   if (f.nachname) w.push(`lower(pe.nachname) like lower(${arg(`${wildcardFrei(f.nachname)}%`)}) escape '\\'`);
@@ -219,7 +219,7 @@ const ZPERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet,
   erstellt_am, zusammengefuehrt_in, konto_unbestaetigt_seit, konto_vergeben_durch, change_seq`;
 /** Sperrt beide Zeilen in fester Reihenfolge; fehlende fehlen im Ergebnis. */
 export const personenSperrenZusammen = async (db, ids) => (await db.query(
-  `select ${ZPERSON} from personen where id = any($1::uuid[]) order by id for no key update`, [ids])).rows;
+  `select ${ZPERSON} from personen where id = any($1::uuid[]) and geloescht_am is null order by id for no key update`, [ids])).rows;
 export const mitgliedschaftenAlle = async (db, personId) => (await db.query(
   'select id, verein_id, mitgliedsnr, status, geloescht_am from mitglieder where person_id = $1 order by erstellt_am, id', [personId])).rows;
 export const passfotoVon = (db, personId) => eine(db, `select id from dokumente where person_id = $1 and art = 'passfoto' and geloescht_am is null`, [personId]);
@@ -265,3 +265,15 @@ export const aufgabenErledigtDurchZusammenfuehren = (db, { personIds, verbandId,
   [personIds, verbandId, jetzt, von]);
 /** Ketten gibt es nicht: wer auf die jetzt zusammengeführte Person verwies, verweist auf deren Ziel. */
 export const verweiseUmschreiben = (db, { von, nach }) => db.query('update personen set zusammengefuehrt_in = $2 where zusammengefuehrt_in = $1', [von, nach]);
+
+// ---- Leere Personen löschen ----
+/** Gründe, aus denen die Person nicht leer ist (Datenbankfunktion person_daten); leer = löschbar. */
+export const personDaten = async (db, id) => (await eine(db, 'select person_daten($1) as d', [id])).d;
+export const mitgliedschaftenVon = async (db, personId) => (await db.query('select id, verein_id from mitglieder where person_id = $1', [personId])).rows;
+/** Soft Delete: Person, ihre Mitgliedschaften und Gruppenzuordnungen; Aufgaben zu ihr sind erledigt. */
+export async function personLoeschen(db, { id, jetzt, von, verbandId }) {
+  await db.query('update personen set geloescht_am = $2, geaendert_von = $3 where id = $1', [id, jetzt, von]);
+  await db.query('update mitglied_gruppen set geloescht_am = $2, geaendert_von = $3 where geloescht_am is null and mitglied_id in (select id from mitglieder where person_id = $1)', [id, jetzt, von]);
+  await db.query('update mitglieder set geloescht_am = coalesce(geloescht_am, $2), geaendert_von = $3 where person_id = $1', [id, jetzt, von]);
+  await db.query(`update aufgaben set status = 'erledigt', erledigt_am = $3, erledigt_von = $4 where person_id = $1 and verband_id is not distinct from $2 and status = 'offen'`, [id, verbandId, jetzt, von]);
+}
