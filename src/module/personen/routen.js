@@ -191,4 +191,10 @@ export default function routen(v2) {
     handler: (ctx, db, { body, konten }) => dienst.zusammenfuehren(ctx, db, { ...body, konten }),
   });
   v2({ method: 'POST', url: '/personen/:id/loeschen', schema: { params: mitId, body: objekt({ grund: { ...text, maxLength: 500 } }, ['grund']) }, handler: (ctx, db, { params, body, konten }) => dienst.personLoeschen(ctx, db, { id: params.id, grund: body.grund, konten }) });
+  v2({ method: 'GET', url: '/personen/paesse-aufgeloester-vereine', handler: (ctx, db) => dienst.paesseAufgeloesterVereine(ctx, db) });
+  v2({
+    method: 'POST', url: '/vereine/:id/aufloesung/uebertragung',
+    schema: { params: mitId, body: objekt({ nach_verein_id: uuid, person_ids: { type: 'array', minItems: 1, maxItems: 500, items: uuid }, grund: { ...text, maxLength: 500 } }, ['nach_verein_id', 'person_ids', 'grund']) },
+    handler: (ctx, db, { params, body, konten }) => dienst.aufloesungUebertragen(ctx, db, { verein_id: params.id, ...body, konten }),
+  });
 }

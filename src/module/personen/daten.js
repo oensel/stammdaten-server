@@ -277,3 +277,10 @@ export async function personLoeschen(db, { id, jetzt, von, verbandId }) {
   await db.query('update mitglieder set geloescht_am = coalesce(geloescht_am, $2), geaendert_von = $3 where person_id = $1', [id, jetzt, von]);
   await db.query(`update aufgaben set status = 'erledigt', erledigt_am = $3, erledigt_von = $4 where person_id = $1 and verband_id is not distinct from $2 and status = 'offen'`, [id, verbandId, jetzt, von]);
 }
+
+// ---- Vereinsauflösung ----
+export const personenAufgeloesterVereine = async (db, { vereine, limit }) => (await db.query(
+  `select pe.id, pe.vorname, pe.nachname, pe.geburtsdatum, pe.heimatverein_id, v.name as verein, v.aufgeloest_am
+     from personen pe join vereine v on v.id = pe.heimatverein_id
+    where pe.heimatverein_id = any($1::uuid[]) and v.aufgeloest_am is not null and pe.zusammengefuehrt_in is null and pe.geloescht_am is null
+    order by v.aufgeloest_am, lower(pe.nachname), lower(pe.vorname), pe.id limit $2`, [vereine, limit])).rows;

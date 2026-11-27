@@ -988,3 +988,54 @@ export const personLoeschen = (ctx, db, { id, grund, konten }) => schreibe(db, a
   await benachrichtigung.senden(ctx, c, { empfaenger: [...admins.values()], art: 'person_geloescht', daten: {} });
   return { id, geloescht: true };
 });
+
+// ---- Vereinsauflösung (FR-3) ----
+const AUFLOESUNG_RECHT = 'transfer:ANLEGEN';
+const AUFLOESUNG_MAX = 500;
+/** Personen, deren Pass bei einem aufgelösten Verein im Teilbaum des Landesverbands liegt. Passdaten ergänzt Epic 9. */
+export async function paesseAufgeloesterVereine(ctx, db) {
+  const verband_id = verlangeVerband(ctx, AUFLOESUNG_RECHT);
+  const vereine = await vereineImTeilbaum(ctx, db, { verband_id });
+  return { personen: await daten.personenAufgeloesterVereine(db, { vereine, limit: AUFLOESUNG_MAX + 1 }).then((z) => z.slice(0, AUFLOESUNG_MAX)) };
+}
+
+/**
+ * Der Landesverband überträgt Personen eines aufgelösten Vereins an einen anderen Verein: der neue Verein wird Heimatverein (die Mitgliedschaft
+ * entsteht oder lebt wieder auf), die alte Mitgliedschaft endet, bleibt aber als Historie. Ein Transfer ist dafür nicht nötig; jede Übertragung ist auditiert.
+ */
+export const aufloesungUebertragen = (ctx, db, { verein_id, nach_verein_id, person_ids, grund, konten }) => schreibe(db, async (c) => {
+  const verband_id = verlangeVerband(ctx, AUFLOESUNG_RECHT);
+  const imGebiet = await vereineImTeilbaum(ctx, c, { verband_id });
+  if (!imGebiet.includes(verein_id)) throw notFound();
+  const alt = await vereinFuer(ctx, c, { id: verein_id });
+  if (!alt) throw notFound();
+  if (!alt.aufgeloest_am) throw conflict('Der Verein ist nicht aufgelöst', 'verein_nicht_aufgeloest');
+  if (nach_verein_id === verein_id) throw badRequest('Der Zielverein muss ein anderer Verein sein');
+  await zielVerein(ctx, c, nach_verein_id);
+  const von = ctx.benutzer.id;
+  const tag = heute(ctx);
+  const ergebnis = [];
+  for (const person_id of [...new Set(person_ids)].sort()) {
+    const person = await daten.personSperren(c, person_id);
+    if (!person || person.zusammengefuehrt_in || person.heimatverein_id !== verein_id) throw fehler(422, 'Eine Person hat ihren Pass nicht in diesem Verein', 'person_nicht_im_verein', { person_id });
+    const bisher = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: verein_id });
+    const vorhanden = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: nach_verein_id });
+    let neu = vorhanden;
+    if (!vorhanden) neu = await daten.mitgliedschaftAnlegen(c, { personId: person_id, vereinId: nach_verein_id, vorname: person.vorname, nachname: person.nachname, eintritt: tag, von });
+    else if (vorhanden.geloescht_am || vorhanden.status !== 'aktiv') await daten.mitgliedschaftReaktivieren(c, { id: vorhanden.id, eintritt: null, von });
+    await daten.heimatSetzen(c, { personId: person_id, vereinId: nach_verein_id, von });
+    if (bisher && !bisher.geloescht_am) {
+      const m = await daten.mitgliedSperren(c, { id: bisher.id, vereinId: verein_id });
+      if (m) {
+        await daten.austrittBeiTransfer(c, { id: m.id, tag, von });
+        if (m.status !== 'ausgetreten') await vollzieheAustritt(ctx, c, m, konten);
+      }
+    }
+    await audit.schreiben(ctx, c, {
+      aktion: 'lv_direktaenderung', objekt_art: 'person', objekt_id: person_id,
+      alt: { heimatverein_id: verein_id }, neu: { heimatverein_id: nach_verein_id, mitgliedschaft_id: neu.id }, grund,
+    });
+    ergebnis.push({ person_id, mitgliedschaft_id: neu.id });
+  }
+  return { heimatverein_id: nach_verein_id, personen: ergebnis };
+});
