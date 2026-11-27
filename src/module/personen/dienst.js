@@ -75,6 +75,12 @@ const ansicht = (ctx, person, z) => ({
 
 export async function personLesen(ctx, db, { id }) {
   const person = await daten.personLesen(db, id);
+  // Eine zusammengeführte Person ist nur ein Verweis (für den Abgleich); wer die führende Person lesen darf, erfährt ihn
+  if (person?.zusammengefuehrt_in) {
+    const fuehrend = await daten.personLesen(db, person.zusammengefuehrt_in);
+    await mitZielen(ctx, db, fuehrend);
+    return { id: person.id, zusammengefuehrt_in: person.zusammengefuehrt_in };
+  }
   return ansicht(ctx, person, await mitZielen(ctx, db, person));
 }
 
@@ -851,3 +857,114 @@ export const aufgabeErledigen = (ctx, db, { id }) => inTransaktion(db, async (c)
   await daten.aufgabeErledigen(c, { id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
   return aufgabenSicht(await daten.aufgabeMitPerson(c, id));
 });
+
+// ---- Dubletten zusammenführen (FR-11, E37, E79, E100) ----
+const STAMM = ['vorname', 'nachname', 'geburtsdatum', 'geschlecht', 'nationalitaet'];
+const AUFFUELLEN = ['geburtsdatum', 'geschlecht', 'nationalitaet', 'strasse', 'plz', 'ort', 'email', 'telefon'];
+const ZUSAMMEN = 'personen_zusammenfuehrung:AENDERN';
+const zeit = (d) => (d instanceof Date ? d.getTime() : new Date(d).getTime());
+const zusammenSicht = (p, ms) => ({
+  id: p.id, vorname: p.vorname, nachname: p.nachname, geburtsdatum: p.geburtsdatum, erstellt_am: p.erstellt_am, heimatverein_id: p.heimatverein_id,
+  hat_konto: !!p.benutzer_id, mitgliedschaften: ms.map((m) => ({ verein_id: m.verein_id, status: m.status })),
+});
+
+/**
+ * Sperrt beide Personen und prüft Zuständigkeit und Sperren. Die ältere Person führt. Kontaktdaten sieht der Landesverband nie (E10):
+ * sie erscheinen weder in der Vorschau noch als Konflikt; leere Felder der führenden Person werden still aus der Dublette gefüllt.
+ */
+async function zusammenVorbereiten(ctx, c, ids) {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (new Set(ids).size !== 2) throw badRequest('Zwei verschiedene Personen angeben');
+  const zeilen = await daten.personenSperrenZusammen(c, ids);
+  if (zeilen.length !== 2) throw notFound();
+  if (zeilen.some((p) => p.zusammengefuehrt_in)) throw conflict('Die Person ist schon zusammengeführt', 'schon_zusammengefuehrt');
+  const [fuehrend, dublette] = [...zeilen].sort((a, b) => zeit(a.erstellt_am) - zeit(b.erstellt_am) || (a.id < b.id ? -1 : 1));
+  // Zuständig ist der Landesverband, in dessen Gebiet der Heimatverein liegt: beide Personen müssen dazugehören, sonst gilt Meldeweg und E100 (folgt)
+  const darfFuer = async (p) => darf(ctx, ZUSAMMEN, await ladeZiel(ctx, c, { heimatverein_id: p.heimatverein_id, judopassdaten: false }));
+  const [okF, okD] = [await darfFuer(fuehrend), await darfFuer(dublette)];
+  if (!okF && !okD) throw notFound();
+  if (!okF || !okD) throw fehler(422, 'Eine der Personen gehört nicht zu diesem Landesverband', 'fremder_landesverband');
+  for (const p of [fuehrend, dublette]) if (await daten.offenerTransfer(c, p.id)) throw conflict('Für eine der Personen läuft ein Transfer', 'transfer_offen');
+
+  const msF = await daten.mitgliedschaftenAlle(c, fuehrend.id);
+  const msD = await daten.mitgliedschaftenAlle(c, dublette.id);
+  const blockiert = [];
+  const doppelt = msD.filter((m) => msF.some((x) => x.verein_id === m.verein_id)).map((m) => m.verein_id);
+  if (doppelt.length) blockiert.push({ code: 'doppelte_mitgliedschaft', text: 'Beide Personen sind im selben Verein Mitglied; dort zuerst eine Mitgliedschaft bereinigen', vereine: doppelt });
+  if (fuehrend.benutzer_id && dublette.benutzer_id && fuehrend.benutzer_id !== dublette.benutzer_id) {
+    blockiert.push({ code: 'konto_konflikt', text: 'Beide Personen haben verschiedene Benutzerkonten; die Zusammenführung der Konten folgt' });
+  }
+  const konflikte = [];
+  for (const feld of STAMM) {
+    if (fuehrend[feld] != null && dublette[feld] != null && fuehrend[feld] !== dublette[feld]) konflikte.push({ art: 'stammdaten', feld, fuehrend: fuehrend[feld], dublette: dublette[feld], standard: 'fuehrend' });
+  }
+  if (await daten.passfotoVon(c, fuehrend.id) && await daten.passfotoVon(c, dublette.id)) konflikte.push({ art: 'passfoto', standard: 'fuehrend' });
+  // Hat die führende Person keine aktive Mitgliedschaft, übernimmt der anlegende Verein (Heimatverein der Dublette) den Pass
+  if (!msF.some((m) => m.status === 'aktiv' && !m.geloescht_am) && dublette.heimatverein_id !== fuehrend.heimatverein_id) {
+    konflikte.push({ art: 'heimatverein', fuehrend: fuehrend.heimatverein_id, dublette: dublette.heimatverein_id, standard: 'dublette' });
+  }
+  return { fuehrend, dublette, msF, msD, blockiert, konflikte };
+}
+
+/** Alle Konflikte mit der Standardregel; der Landesverband kann je Konflikt abweichen. Ändert nichts. */
+export const zusammenfuehrenVorschau = (ctx, db, { person_ids }) => inTransaktion(db, async (c) => {
+  const v = await zusammenVorbereiten(ctx, c, person_ids);
+  return { fuehrend: zusammenSicht(v.fuehrend, v.msF), dublette: zusammenSicht(v.dublette, v.msD), konflikte: v.konflikte, blockiert: v.blockiert };
+});
+
+/** Ein Wert je Konflikt: 'fuehrend' oder 'dublette'; ohne Angabe gilt die Standardregel. Unbekannte Entscheidungen werden abgewiesen. */
+function entscheidungenAuswerten(konflikte, e = {}) {
+  const wahl = (art, feld = null) => {
+    const k = konflikte.find((x) => x.art === art && (feld === null || x.feld === feld));
+    return k ? (feld === null ? e[art] : e.stammdaten?.[feld]) ?? k.standard : null;
+  };
+  const bekannt = (art, feld = null) => konflikte.some((x) => x.art === art && (feld === null || x.feld === feld));
+  const unbekannt = (e.passfoto !== undefined && !bekannt('passfoto')) || (e.heimatverein !== undefined && !bekannt('heimatverein'))
+    || Object.keys(e.stammdaten ?? {}).some((f) => !bekannt('stammdaten', f));
+  if (unbekannt) throw fehler(422, 'Zu dieser Entscheidung gibt es keinen Konflikt', 'entscheidung_unbekannt');
+  return { stamm: (f) => wahl('stammdaten', f), passfoto: wahl('passfoto'), heimatverein: wahl('heimatverein') };
+}
+
+/**
+ * Vollzug in einer Transaktion: Die ältere Person führt. Mitgliedschaften (samt Gruppen, Lizenzen, Konten der Vereine), Zugriffe, Dokumente und
+ * Anträge wandern zu ihr, die Dublette bleibt als Verweis. Zwei Konten und doppelte Mitgliedschaften im selben Verein weist der Server ab.
+ */
+export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, grund, konten }) {
+  return schreibe(db, async (c) => {
+    const v = await zusammenVorbereiten(ctx, c, person_ids);
+    if (v.blockiert.length) throw fehler(v.blockiert[0].code === 'konto_konflikt' ? 409 : 422, v.blockiert[0].text, v.blockiert[0].code);
+    const wahl = entscheidungenAuswerten(v.konflikte, entscheidungen);
+    const { fuehrend: f, dublette: d } = v;
+    const von = ctx.benutzer.id;
+    const neu = { ...f };
+    for (const feld of STAMM) if (wahl.stamm(feld) === 'dublette') neu[feld] = d[feld];
+    for (const feld of AUFFUELLEN) if (neu[feld] == null) neu[feld] = d[feld];
+    await daten.personStammSetzen(c, { ...neu, von });
+    if (d.benutzer_id) {
+      if (!f.benutzer_id) {
+        await daten.kontoUmhaengen(c, { von: d.id, nach: f.id, benutzerId: d.benutzer_id, unbestaetigtSeit: d.konto_unbestaetigt_seit, vergebenDurch: d.konto_vergeben_durch, vonBenutzer: von });
+      } else await daten.kontoUmhaengen(c, { von: d.id, nach: f.id, benutzerId: f.benutzer_id, unbestaetigtSeit: f.konto_unbestaetigt_seit, vergebenDurch: f.konto_vergeben_durch, vonBenutzer: von });
+    }
+    if (wahl.passfoto) await daten.passfotoLoeschen(c, { personId: wahl.passfoto === 'dublette' ? f.id : d.id, jetzt: ctx.jetzt, von });
+    await daten.dokumenteUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
+    const zugriffe = await daten.zugriffeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
+    const mitgliedschaften = await daten.mitgliedschaftenUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
+    await daten.antraegeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
+    if (wahl.heimatverein === 'dublette') await daten.heimatSetzenOhnePruefung(c, { id: f.id, vereinId: d.heimatverein_id, von });
+    await daten.verweiseUmschreiben(c, { von: d.id, nach: f.id });
+    await daten.verweisSetzen(c, { id: d.id, fuehrend: f.id, jetzt: ctx.jetzt, von });
+    await daten.aufgabenErledigtDurchZusammenfuehren(c, { personIds: [d.id, f.id], verbandId: ctx.kontext.id, jetzt: ctx.jetzt, von });
+    await audit.schreiben(ctx, c, {
+      aktion: 'person_zusammengefuehrt', objekt_art: 'person', objekt_id: d.id,
+      alt: { person_id: d.id, heimatverein_id: d.heimatverein_id, benutzer_id: d.benutzer_id, mitgliedschaften: v.msD.map((m) => m.id) },
+      neu: { fuehrende_person_id: f.id, heimatverein_id: wahl.heimatverein === 'dublette' ? d.heimatverein_id : f.heimatverein_id, entscheidungen: entscheidungen ?? {}, mitgliedschaften, zugriffe },
+      grund,
+    });
+    // Die betroffenen Vereine erfahren es
+    const vereine = [...new Set([...v.msF, ...v.msD].map((m) => m.verein_id))];
+    const admins = new Map();
+    for (const verein of vereine) for (const a of await konten.adminsVon(c, verein)) admins.set(a.benutzer_id, a);
+    await benachrichtigung.senden(ctx, c, { empfaenger: [...admins.values()], art: 'person_zusammengefuehrt', daten: {} });
+    return { fuehrende_person_id: f.id, dublette_id: d.id, mitgliedschaften, zugriffe };
+  });
+}

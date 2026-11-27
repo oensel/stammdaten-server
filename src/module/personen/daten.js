@@ -19,7 +19,7 @@ export async function mitgliedschaftAnlegen(db, { personId, vereinId, vorname, n
 export const aufgabeAnlegen = (db, { art, verbandId, personId, jetzt, von }) => db.query(
   'insert into aufgaben (art, verband_id, person_id, erstellt_am, erstellt_von) values ($1,$2,$3,$4,$5)', [art, verbandId, personId, jetzt, von]);
 
-const PERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id, email_gesetzt_von, zugriffe_abgefragt_am, konto_unbestaetigt_seit, konto_vergeben_durch, change_seq`;
+const PERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id, email_gesetzt_von, zugriffe_abgefragt_am, konto_unbestaetigt_seit, konto_vergeben_durch, zusammengefuehrt_in, change_seq`;
 export const personLesen = (db, id) => eine(db, `select ${PERSON} from personen where id = $1`, [id]);
 export const personSperren = (db, id) => eine(db, `select ${PERSON} from personen where id = $1 for no key update`, [id]);
 export const mitgliedschaften = async (db, personId) => (await db.query(
@@ -184,7 +184,7 @@ const wildcardFrei = (s) => s.replace(/[\\%_]/g, '\\$&');
  * Status und Zeitraum beziehen sich auf eine solche Mitgliedschaft im Gebiet. Ohne Kontaktdaten.
  */
 export async function personenSuchen(db, f) {
-  const p = []; const w = []; const arg = (v) => { p.push(v); return `$${p.length}`; };
+  const p = []; const w = ['pe.zusammengefuehrt_in is null']; const arg = (v) => { p.push(v); return `$${p.length}`; };
   const gebiet = arg(f.vereine);
   if (f.judopassId) w.push(`pe.id in (select personen_zu_judopass(${arg(f.judopassId)}))`);
   if (f.nachname) w.push(`lower(pe.nachname) like lower(${arg(`${wildcardFrei(f.nachname)}%`)}) escape '\\'`);
@@ -213,3 +213,55 @@ export const aufgabenVon = async (db, { verbandIds, status }) => (await db.query
 export const aufgabeSperren = (db, id) => eine(db, 'select id, verband_id, status from aufgaben where id = $1 for update', [id]);
 export const aufgabeMitPerson = (db, id) => eine(db, `select ${AUFGABE} from aufgaben a join personen pe on pe.id = a.person_id where a.id = $1`, [id]);
 export const aufgabeErledigen = (db, { id, von, jetzt }) => db.query(`update aufgaben set status = 'erledigt', erledigt_am = $3, erledigt_von = $2 where id = $1`, [id, von, jetzt]);
+
+// ---- Zusammenführen ----
+const ZPERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id,
+  erstellt_am, zusammengefuehrt_in, konto_unbestaetigt_seit, konto_vergeben_durch, change_seq`;
+/** Sperrt beide Zeilen in fester Reihenfolge; fehlende fehlen im Ergebnis. */
+export const personenSperrenZusammen = async (db, ids) => (await db.query(
+  `select ${ZPERSON} from personen where id = any($1::uuid[]) order by id for no key update`, [ids])).rows;
+export const mitgliedschaftenAlle = async (db, personId) => (await db.query(
+  'select id, verein_id, mitgliedsnr, status, geloescht_am from mitglieder where person_id = $1 order by erstellt_am, id', [personId])).rows;
+export const passfotoVon = (db, personId) => eine(db, `select id from dokumente where person_id = $1 and art = 'passfoto' and geloescht_am is null`, [personId]);
+export const zugriffeAktivAnzahl = async (db, personId) => (await eine(db, 'select count(*)::int n from personen_zugriffe where person_id = $1 and widerrufen_am is null', [personId])).n;
+export const offeneAntraegeAnzahl = async (db, personId) => (await eine(db, `select count(*)::int n from mitgliedschaftsantraege where person_id = $1 and status = 'offen'`, [personId])).n;
+
+export const personStammSetzen = (db, p) => db.query(
+  `update personen set vorname = $2, nachname = $3, geburtsdatum = $4, geschlecht = $5, nationalitaet = $6, strasse = $7, plz = $8, ort = $9, email = $10, telefon = $11, geaendert_von = $12
+    where id = $1`, [p.id, p.vorname, p.nachname, p.geburtsdatum, p.geschlecht, p.nationalitaet, p.strasse, p.plz, p.ort, p.email, p.telefon, p.von]);
+/** Das Konto der Dublette geht an die führende Person; die Verknüpfung der Dublette endet (ein Konto, eine Person). */
+export async function kontoUmhaengen(db, { von, nach, benutzerId, unbestaetigtSeit, vergebenDurch, vonBenutzer }) {
+  await db.query('update personen set benutzer_id = null, konto_unbestaetigt_seit = null, konto_vergeben_durch = $2, geaendert_von = $3 where id = $1', [von, '{}', vonBenutzer]);
+  await db.query('update personen set benutzer_id = $2, konto_unbestaetigt_seit = $3, konto_vergeben_durch = $4, geaendert_von = $5 where id = $1', [nach, benutzerId, unbestaetigtSeit, vergebenDurch, vonBenutzer]);
+}
+export const passfotoLoeschen = (db, { personId, jetzt, von }) => db.query(
+  `update dokumente set geloescht_am = $2, geaendert_von = $3 where person_id = $1 and art = 'passfoto' and geloescht_am is null`, [personId, jetzt, von]);
+export const dokumenteUmhaengen = (db, { von, nach, vonBenutzer }) => db.query('update dokumente set person_id = $2, geaendert_von = $3 where person_id = $1', [von, nach, vonBenutzer]);
+/** Zugriffe, die die führende Person schon hat oder die ihr eigenes Konto betreffen, enden; die übrigen wandern. Beendete bleiben als Historie an der Dublette. */
+export async function zugriffeUmhaengen(db, { von, nach, jetzt, vonBenutzer }) {
+  await db.query(
+    `update personen_zugriffe z set widerrufen_am = $3, widerrufen_von = $4
+      where z.person_id = $1 and z.widerrufen_am is null
+        and (z.benutzer_id = (select benutzer_id from personen where id = $2)
+          or z.benutzer_id in (select benutzer_id from personen_zugriffe where person_id = $2 and widerrufen_am is null))`, [von, nach, jetzt, vonBenutzer]);
+  return (await db.query('update personen_zugriffe set person_id = $2 where person_id = $1 and widerrufen_am is null', [von, nach])).rowCount;
+}
+export const mitgliedschaftenUmhaengen = async (db, { von, nach, vonBenutzer }) => (await db.query(
+  'update mitglieder set person_id = $2, geaendert_von = $3 where person_id = $1', [von, nach, vonBenutzer])).rowCount;
+/** Offene Anträge, die bei der führenden Person schon einen im selben Verein haben, entfallen; alle Anträge zeigen danach auf die führende Person. */
+export async function antraegeUmhaengen(db, { von, nach, jetzt, vonBenutzer }) {
+  await db.query(
+    `update mitgliedschaftsantraege a set status = 'zurueckgezogen', grund = 'Zusammengeführt', entschieden_am = $3, geaendert_von = $4
+      where a.person_id = $1 and a.status = 'offen' and exists (select 1 from mitgliedschaftsantraege n where n.person_id = $2 and n.verein_id = a.verein_id and n.status = 'offen')`,
+    [von, nach, jetzt, vonBenutzer]);
+  await db.query('update mitgliedschaftsantraege set person_id = $2, geaendert_von = $3 where person_id = $1', [von, nach, vonBenutzer]);
+}
+export const heimatSetzenOhnePruefung = (db, { id, vereinId, von }) => db.query('update personen set heimatverein_id = $2, geaendert_von = $3 where id = $1', [id, vereinId, von]);
+export const verweisSetzen = (db, { id, fuehrend, jetzt, von }) => db.query(
+  'update personen set heimatverein_id = null, zusammengefuehrt_in = $2, zusammengefuehrt_am = $3, geaendert_von = $4 where id = $1', [id, fuehrend, jetzt, von]);
+/** Aufgaben „Person zusammenführen“ zu einer der beiden Personen sind damit erledigt. */
+export const aufgabenErledigtDurchZusammenfuehren = (db, { personIds, verbandId, jetzt, von }) => db.query(
+  `update aufgaben set status = 'erledigt', erledigt_am = $3, erledigt_von = $4 where person_id = any($1::uuid[]) and verband_id = $2 and status = 'offen' and art = 'person_zusammenfuehren'`,
+  [personIds, verbandId, jetzt, von]);
+/** Ketten gibt es nicht: wer auf die jetzt zusammengeführte Person verwies, verweist auf deren Ziel. */
+export const verweiseUmschreiben = (db, { von, nach }) => db.query('update personen set zusammengefuehrt_in = $2 where zusammengefuehrt_in = $1', [von, nach]);

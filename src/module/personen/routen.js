@@ -176,4 +176,18 @@ export default function routen(v2) {
     handler: (ctx, db, { query }) => dienst.aufgabenLesen(ctx, db, { status: query.status ?? null }),
   });
   v2({ method: 'POST', url: '/aufgaben/:id/erledigen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.aufgabeErledigen(ctx, db, params) });
+  // Zusammenführen: nur Landesverband im Verbandskontext; die ältere Person führt
+  const paar = { type: 'array', minItems: 2, maxItems: 2, items: uuid };
+  const WAHL = { type: 'string', enum: ['fuehrend', 'dublette'] };
+  v2({ method: 'POST', url: '/personen/zusammenfuehrung/vorschau', schema: { body: objekt({ person_ids: paar }, ['person_ids']) }, handler: (ctx, db, { body }) => dienst.zusammenfuehrenVorschau(ctx, db, body) });
+  v2({
+    method: 'POST', url: '/personen/zusammenfuehrung',
+    schema: {
+      body: objekt({
+        person_ids: paar, grund: { ...text, maxLength: 500 },
+        entscheidungen: objekt({ stammdaten: { type: 'object', additionalProperties: WAHL }, passfoto: WAHL, heimatverein: WAHL }),
+      }, ['person_ids', 'grund']),
+    },
+    handler: (ctx, db, { body, konten }) => dienst.zusammenfuehren(ctx, db, { ...body, konten }),
+  });
 }
