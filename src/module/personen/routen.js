@@ -197,4 +197,6 @@ export default function routen(v2) {
     schema: { params: mitId, body: objekt({ nach_verein_id: uuid, person_ids: { type: 'array', minItems: 1, maxItems: 500, items: uuid }, grund: { ...text, maxLength: 500 } }, ['nach_verein_id', 'person_ids', 'grund']) },
     handler: (ctx, db, { params, body, konten }) => dienst.aufloesungUebertragen(ctx, db, { verein_id: params.id, ...body, konten }),
   });
+  v2({ method: 'GET', url: '/ich/auskunft', handler: (ctx, db) => dienst.auskunftLesen(ctx, db) });
+  v2({ method: 'GET', url: '/personen/:id/auskunft', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.auskunftLesen(ctx, db, { id: params.id }) });
 }

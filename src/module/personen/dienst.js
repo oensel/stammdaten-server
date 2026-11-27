@@ -2,7 +2,7 @@ import { inTransaktion } from '../../db.js';
 import { badRequest, conflict, fehler, notFound, tooMany } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
-import { fristFuer, landesverbandVon, vereineImTeilbaum, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
+import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
 import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
@@ -995,8 +995,9 @@ const AUFLOESUNG_MAX = 500;
 /** Personen, deren Pass bei einem aufgelösten Verein im Teilbaum des Landesverbands liegt. Passdaten ergänzt Epic 9. */
 export async function paesseAufgeloesterVereine(ctx, db) {
   const verband_id = verlangeVerband(ctx, AUFLOESUNG_RECHT);
-  const vereine = await vereineImTeilbaum(ctx, db, { verband_id });
-  return { personen: await daten.personenAufgeloesterVereine(db, { vereine, limit: AUFLOESUNG_MAX + 1 }).then((z) => z.slice(0, AUFLOESUNG_MAX)) };
+  const vereine = new Map((await aufgeloesteVereineImTeilbaum(ctx, db, { verband_id })).map((v) => [v.id, v]));
+  const zeilen = await daten.personenAufgeloesterVereine(db, { vereine: [...vereine.keys()], limit: AUFLOESUNG_MAX + 1 });
+  return { personen: zeilen.slice(0, AUFLOESUNG_MAX).map((p) => ({ ...p, verein: vereine.get(p.heimatverein_id).name, aufgeloest_am: vereine.get(p.heimatverein_id).aufgeloest_am })), mehr: zeilen.length > AUFLOESUNG_MAX };
 }
 
 /**
@@ -1038,4 +1039,39 @@ export const aufloesungUebertragen = (ctx, db, { verein_id, nach_verein_id, pers
     ergebnis.push({ person_id, mitgliedschaft_id: neu.id });
   }
   return { heimatverein_id: nach_verein_id, personen: ergebnis };
+});
+
+// ---- DSGVO-Auskunft (NFR-7) ----
+/** Alle zur Person gespeicherten Daten (auch Gelöschtes und Beendetes), maschinenlesbar. Jedes weitere Modul mit Personenbezug ergänzt seinen Teil hier. */
+async function auskunftSammeln(ctx, db, person) {
+  const id = person.id;
+  return {
+    person: await daten.auskunftStamm(db, id),
+    mitgliedschaften: await daten.auskunftMitgliedschaften(db, id),
+    dokumente: await daten.auskunftDokumente(db, id), // Metadaten; die Dateien selbst über die Dokument-Abrufe der Person
+    zugriffe: await daten.auskunftZugriffe(db, id),
+    mitgliedschaftsantraege: await daten.auskunftAntraege(db, id),
+    transfers: await daten.auskunftTransfers(db, id),
+    ...(await daten.auskunftAltdaten(db, id)),
+  };
+}
+
+/** Nur eigene Person und Personen mit wirksamem Zugriff (Eltern, Vormund); unabhängig vom Kontext. */
+async function auskunftPersonen(ctx, db) {
+  if (ctx.rechte.geraet) throw notFound();
+  const ps = [];
+  for (const p of await daten.personenFuerBenutzer(db, ctx.benutzer.id)) {
+    const z = await zieleFuer(ctx, db, p);
+    if (z.lesen.eigen && darf(ctx, 'mitglieder:LESEN', z.lesen)) ps.push(p);
+  }
+  return ps;
+}
+
+export const auskunftLesen = (ctx, db, { id = null } = {}) => inTransaktion(db, async (c) => {
+  const ps = await auskunftPersonen(ctx, c);
+  const gewaehlt = id ? ps.filter((p) => p.id === id) : ps;
+  if (id && !gewaehlt.length) throw notFound();
+  const personen = [];
+  for (const p of gewaehlt) personen.push(await auskunftSammeln(ctx, c, p));
+  return { erstellt_am: ctx.jetzt.toISOString(), personen };
 });

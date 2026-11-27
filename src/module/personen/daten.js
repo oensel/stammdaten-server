@@ -280,7 +280,25 @@ export async function personLoeschen(db, { id, jetzt, von, verbandId }) {
 
 // ---- Vereinsauflösung ----
 export const personenAufgeloesterVereine = async (db, { vereine, limit }) => (await db.query(
-  `select pe.id, pe.vorname, pe.nachname, pe.geburtsdatum, pe.heimatverein_id, v.name as verein, v.aufgeloest_am
-     from personen pe join vereine v on v.id = pe.heimatverein_id
-    where pe.heimatverein_id = any($1::uuid[]) and v.aufgeloest_am is not null and pe.zusammengefuehrt_in is null and pe.geloescht_am is null
-    order by v.aufgeloest_am, lower(pe.nachname), lower(pe.vorname), pe.id limit $2`, [vereine, limit])).rows;
+  `select id, vorname, nachname, geburtsdatum, heimatverein_id from personen
+    where heimatverein_id = any($1::uuid[]) and zusammengefuehrt_in is null and geloescht_am is null
+    order by heimatverein_id, lower(nachname), lower(vorname), id limit $2`, [vereine, limit])).rows;
+
+// ---- DSGVO-Auskunft: alles, auch Gelöschtes und Beendetes ----
+export const auskunftMitgliedschaften = async (db, personId) => (await db.query(
+  `select m.id, m.verein_id, m.mitgliedsnr, m.status, m.eintritt, m.austritt, m.kuendigung_am, m.geloescht_am, m.erstellt_am,
+          coalesce((select jsonb_agg(jsonb_build_object('gruppe_id', g.id, 'name', g.name, 'geloescht_am', mg.geloescht_am) order by g.name)
+                      from mitglied_gruppen mg join gruppen g on g.id = mg.gruppe_id where mg.mitglied_id = m.id), '[]'::jsonb) as gruppen
+     from mitglieder m where m.person_id = $1 order by m.erstellt_am, m.id`, [personId])).rows;
+export const auskunftDokumente = async (db, personId) => (await db.query(
+  `select id, art, dateiname, mime_typ, groesse, erstellt_am, geloescht_am from dokumente where person_id = $1 order by erstellt_am, id`, [personId])).rows;
+export const auskunftZugriffe = async (db, personId) => (await db.query(
+  `select ${ZUGRIFF} from personen_zugriffe where person_id = $1 order by erteilt_am, id`, [personId])).rows;
+export const auskunftAntraege = async (db, personId) => (await db.query(
+  `select ${ANTRAG} from mitgliedschaftsantraege where person_id = $1 order by erstellt_am, id`, [personId])).rows;
+export const auskunftTransfers = async (db, personId) => (await db.query(
+  `select id, von_verein_id, nach_verein_id, art, status, wirksam_ab::text as wirksam_ab, grund, erstellt_am from transfers where person_id = $1 order by erstellt_am, id`, [personId])).rows;
+export const auskunftAltdaten = async (db, personId) => (await eine(db, 'select person_auskunft_altdaten($1) as d', [personId])).d;
+export const auskunftStamm = (db, personId) => eine(db,
+  `select id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, judopass_hinweis, benutzer_id is not null as hat_konto,
+          erstellt_am, geaendert_am, zusammengefuehrt_in from personen where id = $1`, [personId]);
