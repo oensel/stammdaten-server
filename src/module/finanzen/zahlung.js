@@ -216,3 +216,36 @@ export async function glaeubigerStatus(ctx, db, { verband_id }) {
   const g = await daten.glaeubigerLesen(db, verband_id);
   return { verband_id, vollstaendig: !!(g?.glaeubiger_id && g.konto_id), glaeubiger_id: g?.glaeubiger_id ?? null };
 }
+
+// ---- Finanz-Migration (FR-73, Story 10.8): wiederholbar ohne Doppeleinträge ----
+/**
+ * Übernimmt bisherige Preise als DJB-Gebührenregeln, Konten samt Mandaten (Mandatsreferenzen bleiben, IBANs werden verschlüsselt) und die Zahlungsweise
+ * jedes Vereins als ersten Eintrag. Nur der Super-Admin; ein zweiter Lauf mit denselben Daten ändert nichts.
+ */
+export const finanzMigration = (ctx, db, { preise = [], konten = [], zahlungsweisen = [], kek }) => schreibe(db, async (c) => {
+  if (!ctx.rechte.super_admin || ctx.rechte.geraet) throw notFound();
+  const djb = await daten.dachverband(c);
+  const bericht = { regeln: 0, konten: 0, mandate: 0, zahlungsweisen: 0 };
+  for (const p of preise) {
+    if (await daten.regelFallsNeu(c, { art: p.art, verbandId: djb, preisCent: p.preis_cent, modul: p.modul ?? null, zielStufe: p.ziel_stufe ?? null, zahler: p.zahler ?? null, empfaenger: p.empfaenger ?? null, gueltigAb: p.gueltig_ab })) bericht.regeln++;
+  }
+  for (const k of konten) {
+    const norm = ibanNormalisieren(k.iban);
+    const hash = hmacHex(norm, kek);
+    const personId = k.person_id ?? null; const vereinId = k.verein_id ?? null;
+    let konto = await daten.kontoZuHash(c, { personId, vereinId, ibanHash: hash });
+    if (!konto) {
+      konto = await daten.kontoAnlegen(c, { personId, vereinId, verbandId: null, kontoinhaber: k.kontoinhaber, ibanEnc: kekVerschluesseln(norm, kek), ibanHash: hash, maske: ibanMaske(norm), bic: k.bic ?? null });
+      bericht.konten++;
+    }
+    for (const m of k.mandate ?? []) {
+      if (await daten.mandatMigrieren(c, { kontoId: konto.id, verbandId: m.glaeubiger_verband_id ?? null, vereinId: m.glaeubiger_verein_id ?? null, referenz: m.referenz, art: m.art ?? 'core', erteiltAm: m.erteilt_am ?? ctx.jetzt })) bericht.mandate++;
+    }
+  }
+  for (const z of zahlungsweisen) {
+    const mandat = z.mandat_referenz ? await daten.mandatNachReferenz(c, z.mandat_referenz) : null;
+    if (z.art === 'lastschrift' && !mandat) throw fehler(422, `Für die Lastschrift von Verein ${z.verein_id} fehlt das Mandat ${z.mandat_referenz}`, 'mandat_fehlt');
+    if (await daten.zahlungsweiseErste(c, { vereinId: z.verein_id, verbandId: z.verband_id, art: z.art, mandatId: mandat?.id ?? null, gueltigAb: z.gueltig_ab })) bericht.zahlungsweisen++;
+  }
+  return bericht;
+});

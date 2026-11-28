@@ -172,3 +172,19 @@ export const forderungZuReferenz = (db, referenz) => eine(db, 'select id, status
 export const forderungBezahlt = (db, id) => db.query(`update forderungen set status = 'bezahlt' where id = $1 and status in ('offen', 'abgerechnet', 'eingezogen')`, [id]);
 export const forderungZurueckgebucht = (db, id) => db.query(`update forderungen set status = 'zurueckgebucht' where id = $1`, [id]);
 export const klaerliste = async (db, verbandId) => (await db.query(`select id, bank_ref, betrag_cent, buchungsdatum::text as buchungsdatum, verwendungszweck from bank_umsaetze where verband_id = $1 and status = 'klaerung' order by buchungsdatum, id`, [verbandId])).rows;
+
+// ---- Finanz-Migration (Story 10.8) ----
+export const dachverband = async (db) => (await eine(db, `select vorfahr_id as id from verband_pfade group by vorfahr_id order by count(*) desc, vorfahr_id limit 1`))?.id ?? null;
+export const regelFallsNeu = async (db, r) => (await db.query(
+  `insert into gebuehrenregeln (art, setzer_verband_id, ebene, preis_cent, modul, ziel_stufe, zahler, empfaenger, gueltig_ab)
+   select $1, $2, 1, $3, $4, $5, coalesce($6, a.standard_zahler), coalesce($7, a.standard_empfaenger), $8::date from gebuehrenarten a where a.schluessel = $1
+   on conflict (coalesce(setzer_verband_id, setzer_verein_id), art, coalesce(modul, ''), coalesce(ziel_stufe, 0), gueltig_ab) do nothing`,
+  [r.art, r.verbandId, r.preisCent, r.modul, r.zielStufe, r.zahler, r.empfaenger, r.gueltigAb])).rowCount === 1;
+export const kontoZuHash = (db, { personId, vereinId, ibanHash }) => eine(db, 'select id from konten where geloescht_am is null and iban_hash = $3 and coalesce(person_id, verein_id) = coalesce($1::uuid, $2::uuid)', [personId, vereinId, ibanHash]);
+export const mandatMigrieren = async (db, m) => (await db.query(
+  `insert into mandate (konto_id, glaeubiger_verband_id, glaeubiger_verein_id, referenz, art, status, quelle, erteilt_am)
+   values ($1,$2,$3,$4,$5,'aktiv','migration',$6) on conflict (referenz) do nothing`, [m.kontoId, m.verbandId, m.vereinId, m.referenz, m.art, m.erteiltAm])).rowCount === 1;
+export const mandatNachReferenz = (db, referenz) => eine(db, 'select id from mandate where referenz = $1', [referenz]);
+export const zahlungsweiseErste = async (db, z) => (await db.query(
+  `insert into verein_zahlungsweise (verein_id, verband_id, art, mandat_id, gueltig_ab, geaendert_von, grund) values ($1,$2,$3,$4,$5::date,null,'Migration') on conflict (verein_id, verband_id, gueltig_ab) do nothing`,
+  [z.vereinId, z.verbandId, z.art, z.mandatId, z.gueltigAb])).rowCount === 1;
