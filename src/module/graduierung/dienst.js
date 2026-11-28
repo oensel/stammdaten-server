@@ -105,3 +105,104 @@ export async function zusammenfuehren(ctx, db, { fuehrend, dublette }) {
   }
   return { zusammengefuehrt, umgehaengt, automatisch_entfallen: entfaellt.size };
 }
+
+// ---- Prüfungsordnungen (FR-35, FR-74) ----
+const ORDNUNG_VERSTOSS = {
+  pruefungsordnung_ueberlappt: [409, 'Der Gültigkeitszeitraum überschneidet sich mit einer anderen Ordnung derselben Gradart', 'ordnung_ueberlappt'],
+  anrechnung_unzulaessig: [422, 'Anrechnung nur zwischen Ordnungen und für denselben Grad', 'anrechnung_unzulaessig'],
+  pruefungsordnung_paket_uq: [409, 'Dieses Programmpaket ist schon übernommen', 'paket_vorhanden'],
+};
+async function schreibeO(db, fn) {
+  try {
+    return await inTransaktion(db, fn);
+  } catch (e) {
+    const v = Object.hasOwn(ORDNUNG_VERSTOSS, e.constraint ?? '') && ORDNUNG_VERSTOSS[e.constraint];
+    throw v ? fehler(...v) : e;
+  }
+}
+const vortag = (tag) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return tagVon(d); };
+async function nurDjb(ctx, db, recht) {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet || !darf(ctx, recht, { global: true })) throw notFound();
+}
+
+/** Lesbar für jeden angemeldeten Benutzer: Ordnungen sind keine personenbezogenen Daten. */
+export async function ordnungenLesen(_ctx, db) {
+  return { pruefungsordnungen: await daten.ordnungenLesen(db) };
+}
+export async function ordnungLesen(_ctx, db, { id }) {
+  const o = await daten.ordnungLesen(db, id);
+  if (!o) throw notFound();
+  return { ...o, module: await daten.moduleDerOrdnung(db, id), voraussetzungen: await daten.voraussetzungenDerOrdnung(db, id) };
+}
+
+/**
+ * Legt eine Ordnung mit Graden, Modulen und Voraussetzungen an. Eine noch offene frühere Ordnung der Gradart endet am Vortag; gleiche Module
+ * werden automatisch angerechnet, bestandene Module verfallen nie. `grade`: [{ ziel_stufe, wartezeit_monate, mindestalter_jahre, lehrgaenge, module: [{ schluessel, name, pflicht, sortierung }] }]
+ */
+async function ordnungErzeugen(ctx, c, { name, art, gueltig_ab, grade, quelle = 'manuell', paket_version = null }) {
+  const vorgaenger = await daten.offenerVorgaenger(c, { art, ab: gueltig_ab });
+  if (vorgaenger) await daten.ordnungSchliessen(c, { id: vorgaenger.id, bis: vortag(gueltig_ab) });
+  const { id } = await daten.ordnungAnlegen(c, { name, art, gueltigAb: gueltig_ab, quelle, paketVersion: paket_version, von: ctx.benutzer?.id ?? null });
+  for (const g of grade) {
+    await daten.voraussetzungSetzen(c, { ordnungId: id, zielArt: art, zielStufe: g.ziel_stufe, wartezeitMonate: g.wartezeit_monate ?? null, mindestalterJahre: g.mindestalter_jahre ?? null, quelle });
+    for (const l of g.lehrgaenge ?? []) await daten.lehrgangVoraussetzungSetzen(c, { ordnungId: id, zielArt: art, zielStufe: g.ziel_stufe, lehrgangstyp: l.lehrgangstyp, hoechstensMonateAlt: l.hoechstens_monate_alt ?? null });
+    let n = 0;
+    for (const m of g.module ?? []) {
+      n += 1;
+      await daten.modulAnlegen(c, { ordnungId: id, zielArt: art, zielStufe: g.ziel_stufe, schluessel: m.schluessel, name: m.name, pflicht: m.pflicht ?? true, sortierung: m.sortierung ?? n * 10 });
+    }
+  }
+  if (vorgaenger) await daten.gleicheModuleAlsAnrechnung(c, { vorgaengerId: vorgaenger.id, neueId: id });
+  return id;
+}
+
+const pruefeGrade = (art, grade) => {
+  const max = art === 'kyu' ? 9 : 10;
+  const stufen = grade.map((g) => g.ziel_stufe);
+  if (new Set(stufen).size !== stufen.length || stufen.some((s) => s < 1 || s > max)) throw fehler(422, 'Die Grade der Ordnung sind nicht eindeutig oder ungültig', 'grade_ungueltig');
+  for (const g of grade) if (new Set((g.module ?? []).map((m) => m.schluessel)).size !== (g.module ?? []).length) throw fehler(422, 'Ein Modulschlüssel kommt doppelt vor', 'module_ungueltig');
+};
+
+export const ordnungAnlegen = (ctx, db, { name, art, gueltig_ab, grade }) => schreibeO(db, async (c) => {
+  await nurDjb(ctx, c, 'pruefungsordnung:ANLEGEN');
+  pruefeGrade(art, grade);
+  return ordnungLesen(ctx, c, { id: await ordnungErzeugen(ctx, c, { name, art, gueltig_ab, grade }) });
+});
+
+/**
+ * Erstbefüllung aus dem Programmpaket von Kyu-Manager Pro (z. B. djb-2025): Grade, Rang, Mindestalter und Module. Wiederholbar: dasselbe Paket legt nichts doppelt an.
+ * Die übernommenen Voraussetzungen ändert nur die Quelle, nicht der Stammdaten-Server.
+ */
+export const paketUebernehmen = (ctx, db, { paket }) => schreibeO(db, async (c) => {
+  await nurDjb(ctx, c, 'pruefungsordnung:ANLEGEN');
+  if (!paket?.version || !paket.gueltig_ab || !Array.isArray(paket.graduierungen)) throw fehler(422, 'Das Programmpaket ist unvollständig', 'paket_ungueltig');
+  const bestehend = await daten.ordnungZuPaket(c, { quelle: 'kyu-manager-pro', paketVersion: paket.version });
+  if (bestehend) return { ...await ordnungLesen(ctx, c, { id: bestehend.id }), uebernommen: false };
+  const grade = paket.graduierungen.map((g) => {
+    const m = /^kyu-([1-9])$/.exec(g.id ?? '');
+    if (!m || !Array.isArray(g.module)) throw fehler(422, `Die Graduierung ${g.id} des Pakets ist ungültig`, 'paket_ungueltig');
+    return {
+      ziel_stufe: Number(m[1]), wartezeit_monate: null, mindestalter_jahre: g.mindestalter ?? null,
+      module: g.module.map((x, i) => ({ schluessel: String(x.code), name: x.titel ?? String(x.code), pflicht: true, sortierung: (i + 1) * 10 })),
+    };
+  });
+  pruefeGrade('kyu', grade);
+  const id = await ordnungErzeugen(ctx, c, { name: `DJB-Kyu-Prüfungsordnung ${paket.version}`, art: 'kyu', gueltig_ab: paket.gueltig_ab, grade, quelle: 'kyu-manager-pro', paket_version: paket.version });
+  return { ...await ordnungLesen(ctx, c, { id }), uebernommen: true };
+});
+
+/** Wartezeit und Mindestalter ändern; Voraussetzungen aus Kyu-Manager Pro sind dort zu ändern. */
+export const voraussetzungAendern = (ctx, db, { ordnung_id, ziel_art, ziel_stufe, wartezeit_monate, mindestalter_jahre }) => schreibeO(db, async (c) => {
+  await nurDjb(ctx, c, 'pruefungsordnung:AENDERN');
+  const v = await daten.voraussetzungLesen(c, { ordnungId: ordnung_id, zielArt: ziel_art, zielStufe: ziel_stufe });
+  if (!v) throw notFound();
+  if (v.quelle === 'kyu-manager-pro') throw fehler(422, 'Die Voraussetzung stammt aus Kyu-Manager Pro und wird dort geändert', 'quelle_kyu_manager');
+  await daten.voraussetzungSetzen(c, { ordnungId: ordnung_id, zielArt: ziel_art, zielStufe: ziel_stufe, wartezeitMonate: wartezeit_monate ?? v.wartezeit_monate, mindestalterJahre: mindestalter_jahre ?? v.mindestalter_jahre, quelle: v.quelle });
+  return { voraussetzungen: await daten.voraussetzungenDerOrdnung(c, ordnung_id) };
+});
+
+export const anrechnungAnlegen = (ctx, db, { altes_modul_id, neues_modul_id }) => schreibeO(db, async (c) => {
+  await nurDjb(ctx, c, 'pruefungsordnung:AENDERN');
+  await daten.anrechnungAnlegen(c, { alt: altes_modul_id, neu: neues_modul_id });
+  return { altes_modul_id, neues_modul_id };
+});

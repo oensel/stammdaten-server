@@ -17,6 +17,7 @@ const LESEN_SCHREIBEN = {
   graduierung: ['graduierungen:lesen', 'graduierungen:schreiben'],
   vereine: ['vereine:lesen', 'vereine:schreiben'],
   lizenz: ['lizenzen:lesen', 'lizenzen:schreiben'],
+  pruefungsordnung: ['graduierungen:lesen', 'graduierungen:schreiben'],
   judopass_antrag: ['lizenzen:lesen', 'lizenzen:schreiben'],
 };
 

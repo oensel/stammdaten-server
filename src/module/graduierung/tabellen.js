@@ -1,1 +1,1 @@
-export const tabellen = ['graduierungen', 'graduierung_quellen', 'graduierung_konflikte'];
+export const tabellen = ['graduierungen', 'graduierung_quellen', 'graduierung_konflikte', 'pruefungsordnungen', 'module', 'modul_anrechnungen', 'grad_voraussetzungen', 'grad_voraussetzung_lehrgaenge'];

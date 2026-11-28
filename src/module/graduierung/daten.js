@@ -36,3 +36,42 @@ export const gradLoeschen = (db, { id, jetzt, von }) => db.query('update graduie
 export const quellenUebernehmen = (db, { von, nach }) => db.query(
   'insert into graduierung_quellen (graduierung_id, quelle, datum, erfasst_am) select $2, quelle, datum, erfasst_am from graduierung_quellen where graduierung_id = $1 on conflict do nothing', [von, nach]);
 export const gradUmhaengen = (db, { id, nach, von }) => db.query('update graduierungen set person_id = $2, geaendert_von = $3 where id = $1', [id, nach, von]);
+
+// ---- Prüfungsordnungen ----
+const ORDNUNG = 'o.id, o.name, o.art, o.gueltig_ab::text as gueltig_ab, o.gueltig_bis::text as gueltig_bis, o.quelle, o.paket_version';
+export const ordnungenLesen = async (db) => (await db.query(`select ${ORDNUNG} from pruefungsordnungen o order by o.art, o.gueltig_ab desc`)).rows;
+export const ordnungLesen = (db, id) => eine(db, `select ${ORDNUNG} from pruefungsordnungen o where o.id = $1`, [id]);
+export const ordnungZuPaket = (db, { quelle, paketVersion }) => eine(db, `select ${ORDNUNG} from pruefungsordnungen o where o.quelle = $1 and o.paket_version = $2`, [quelle, paketVersion]);
+export const ordnungGueltigAm = (db, { art, datum }) => eine(db, `select ${ORDNUNG} from pruefungsordnungen o where o.art = $1 and o.gueltig_ab <= $2::date and (o.gueltig_bis is null or o.gueltig_bis >= $2::date)`, [art, datum]);
+/** Die Ordnung der Art, die zuletzt vor dem Beginn der neuen begann und noch offen ist. */
+export const offenerVorgaenger = (db, { art, ab }) => eine(db, `select ${ORDNUNG} from pruefungsordnungen o where o.art = $1 and o.gueltig_ab < $2::date and o.gueltig_bis is null order by o.gueltig_ab desc limit 1`, [art, ab]);
+export const ordnungAnlegen = (db, o) => eine(db,
+  'insert into pruefungsordnungen (name, art, gueltig_ab, quelle, paket_version, erstellt_von) values ($1,$2,$3::date,$4,$5,$6) returning id', [o.name, o.art, o.gueltigAb, o.quelle, o.paketVersion, o.von]);
+export const ordnungSchliessen = (db, { id, bis }) => db.query('update pruefungsordnungen set gueltig_bis = $2::date where id = $1', [id, bis]);
+export const modulAnlegen = (db, m) => eine(db,
+  'insert into module (pruefungsordnung_id, ziel_art, ziel_stufe, schluessel, name, pflicht, sortierung) values ($1,$2,$3,$4,$5,$6,$7) returning id',
+  [m.ordnungId, m.zielArt, m.zielStufe, m.schluessel, m.name, m.pflicht, m.sortierung]);
+export const moduleDerOrdnung = async (db, ordnungId) => (await db.query(
+  'select id, ziel_art, ziel_stufe, schluessel, name, pflicht, sortierung from module where pruefungsordnung_id = $1 order by ziel_art desc, ziel_stufe desc, sortierung, schluessel', [ordnungId])).rows;
+export const voraussetzungSetzen = (db, v) => db.query(
+  `insert into grad_voraussetzungen (pruefungsordnung_id, ziel_art, ziel_stufe, wartezeit_monate, mindestalter_jahre, quelle) values ($1,$2,$3,$4,$5,$6)
+   on conflict (pruefungsordnung_id, ziel_art, ziel_stufe) do update set wartezeit_monate = excluded.wartezeit_monate, mindestalter_jahre = excluded.mindestalter_jahre`,
+  [v.ordnungId, v.zielArt, v.zielStufe, v.wartezeitMonate, v.mindestalterJahre, v.quelle]);
+export const voraussetzungLesen = (db, { ordnungId, zielArt, zielStufe }) => eine(db,
+  'select pruefungsordnung_id, ziel_art, ziel_stufe, wartezeit_monate, mindestalter_jahre, quelle from grad_voraussetzungen where pruefungsordnung_id = $1 and ziel_art = $2 and ziel_stufe = $3 for update', [ordnungId, zielArt, zielStufe]);
+export const voraussetzungenDerOrdnung = async (db, ordnungId) => (await db.query(
+  `select v.ziel_art, v.ziel_stufe, v.wartezeit_monate, v.mindestalter_jahre, v.quelle,
+          coalesce((select jsonb_agg(jsonb_build_object('lehrgangstyp', l.lehrgangstyp, 'hoechstens_monate_alt', l.hoechstens_monate_alt) order by l.lehrgangstyp)
+                      from grad_voraussetzung_lehrgaenge l where l.pruefungsordnung_id = v.pruefungsordnung_id and l.ziel_art = v.ziel_art and l.ziel_stufe = v.ziel_stufe), '[]'::jsonb) as lehrgaenge
+     from grad_voraussetzungen v where v.pruefungsordnung_id = $1 order by v.ziel_art desc, v.ziel_stufe desc`, [ordnungId])).rows;
+export const lehrgangVoraussetzungSetzen = (db, l) => db.query(
+  `insert into grad_voraussetzung_lehrgaenge (pruefungsordnung_id, ziel_art, ziel_stufe, lehrgangstyp, hoechstens_monate_alt) values ($1,$2,$3,$4,$5)
+   on conflict (pruefungsordnung_id, ziel_art, ziel_stufe, lehrgangstyp) do update set hoechstens_monate_alt = excluded.hoechstens_monate_alt`,
+  [l.ordnungId, l.zielArt, l.zielStufe, l.lehrgangstyp, l.hoechstensMonateAlt]);
+export const anrechnungAnlegen = (db, { alt, neu }) => db.query('insert into modul_anrechnungen (altes_modul_id, neues_modul_id) values ($1,$2) on conflict do nothing', [alt, neu]);
+export const gleicheModuleAlsAnrechnung = (db, { vorgaengerId, neueId }) => db.query(
+  `insert into modul_anrechnungen (altes_modul_id, neues_modul_id)
+   select a.id, n.id from module a join module n on n.ziel_art = a.ziel_art and n.ziel_stufe = a.ziel_stufe and n.schluessel = a.schluessel
+    where a.pruefungsordnung_id = $1 and n.pruefungsordnung_id = $2 on conflict do nothing`, [vorgaengerId, neueId]);
+export const anrechnungenDerOrdnung = async (db, ordnungId) => (await db.query(
+  'select a.altes_modul_id, a.neues_modul_id from modul_anrechnungen a join module n on n.id = a.neues_modul_id where n.pruefungsordnung_id = $1', [ordnungId])).rows;
