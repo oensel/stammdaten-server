@@ -530,3 +530,6 @@ export const pruefungKorrigieren = (ctx, db, { id, grund }) => schreibeP(db, asy
 export async function aenderungenSeit(_ctx, db, { cursor, grenze, limit, vereine }) {
   return { graduierungen: await daten.abgleichGraduierungen(db, { vereine, von: cursor, bis: grenze, limit }) };
 }
+
+/** Anzahl der gültigen Graduierungen (Zählungsabgleich der Migration). */
+export const anzahlAktive = (_ctx, db) => daten.anzahlAktive(db);

@@ -161,3 +161,5 @@ export const teilnehmerGraduierungenLoesen = (db, pruefungId) => db.query('updat
 export const abgleichGraduierungen = async (db, { vereine, von, bis, limit }) => (await db.query(
   `select id, person_id, mitglied_id, verein_id, art, stufe, datum::text as datum, urkunden_nr, quelle, geloescht_am, zurueckgenommen_am, change_xid::text::bigint as _x from graduierungen
     where verein_id = any($1::uuid[]) and change_xid::text::bigint >= $2::bigint and change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+
+export const anzahlAktive = async (db) => (await eine(db, 'select count(*)::int n from graduierungen where geloescht_am is null and zurueckgenommen_am is null')).n;

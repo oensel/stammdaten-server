@@ -1,10 +1,10 @@
-import { inTransaktion } from '../../db.js';
+import { inTransaktion, verlangeTransaktion } from '../../db.js';
 import { badRequest, conflict, fehler, notFound, tooMany } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import * as graduierung from '../graduierung/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
-import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
+import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereineOhneKreis, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
 import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
@@ -1156,4 +1156,71 @@ export async function aenderungenSeit(ctx, db, { cursor, grenze, limit, vereine,
     r.mitglied_gruppen = await daten.abgleichMitgliedGruppen(db, p);
   }
   return r;
+}
+
+// ---- Migration der Bestandsdaten (FR-71, Story 8.2): über die Dienste, mit systemCtx('migration') ----
+const MIGRATIONSQUELLEN = ['hajime-pro', 'dojo-master-pro', 'ist-stand'];
+
+/**
+ * Übernimmt Personen einer Quelle als Personen und Mitgliedschaften. Zeilen: { quelle_id, verein_id, vorname, nachname, geburtsdatum, djb_id?, email?, graduierungen?: [{ art, stufe, datum }] }.
+ * Automatisch zusammengeführt wird nur über die DJB-ID; Treffer nach Name und Geburtsdatum landen auf der Konfliktliste (je Verein, damit je Landesverband sichtbar).
+ * Wiederholbar ohne Doppeleinträge (Zuordnungstabelle). Der Trockenlauf läuft vollständig und rollt zurück; ein echter Lauf verlangt die Bestätigung des Snapshots.
+ */
+export async function migrationLaufen(ctx, db, { quelle, zeilen, trocken = true, snapshot = false }) {
+  if (!MIGRATIONSQUELLEN.includes(quelle)) throw fehler(422, 'Unbekannte Quelle', 'quelle_unbekannt');
+  if (!trocken && !snapshot) throw fehler(422, 'Vor einem produktiven Lauf muss der Snapshot für den Rückweg vorliegen', 'snapshot_fehlt');
+  const ohneKreis = await vereineOhneKreis(ctx, db);
+  if (ohneKreis.length) throw fehler(422, `Vereine ohne Kreis: ${ohneKreis.length}; sie sind vorab zuzuordnen`, 'vereine_ohne_kreis', { vereine: ohneKreis });
+  const bericht = { quelle, trockenlauf: trocken, gelesen: zeilen.length, neu: 0, zugeordnet: 0, konflikte: 0, schon_migriert: 0, fehler: [] };
+  class Trockenlauf extends Error {}
+  try {
+    await inTransaktion(db, async (c) => {
+      verlangeTransaktion(c, 'migration');
+      const vorher = { ...await daten.zaehlung(c), graduierungen: await graduierung.anzahlAktive(ctx, c) };
+      const lauf = await daten.migrationLaufAnlegen(c, { quelle, trocken, snapshot });
+      for (const z of zeilen) {
+        try {
+          if (await daten.migrationZuordnung(c, { quelle, quelleId: String(z.quelle_id) })) { bericht.schon_migriert++; continue; }
+          const treffer = z.djb_id ? await daten.mitgliedZuDjbId(c, z.djb_id) : null;
+          if (treffer) {
+            let mitglied = await daten.mitgliedschaftIn(c, { personId: treffer.person_id, vereinId: z.verein_id });
+            if (!mitglied) mitglied = await daten.mitgliedschaftAnlegen(c, { personId: treffer.person_id, vereinId: z.verein_id, vorname: z.vorname, nachname: z.nachname, eintritt: z.eintritt ?? null, von: null });
+            await daten.migrationZuordnen(c, { quelle, quelleId: String(z.quelle_id), personId: treffer.person_id, mitgliedId: mitglied.id, laufId: lauf.id });
+            bericht.zugeordnet++;
+            continue;
+          }
+          const aehnlich = z.geburtsdatum ? await daten.aehnlichesMitglied(c, { vereinId: z.verein_id, vorname: z.vorname, nachname: z.nachname, geburtsdatum: z.geburtsdatum }) : null;
+          if (aehnlich) {
+            await daten.importKonfliktAnlegen(c, { quelle, vereinId: z.verein_id, quelleRef: String(z.quelle_id), vorname: z.vorname, nachname: z.nachname, geburtsdatum: z.geburtsdatum, kandidat: aehnlich.id });
+            bericht.konflikte++;
+            continue;
+          }
+          const { id: person_id } = await daten.personAnlegen(c, { vorname: z.vorname, nachname: z.nachname, geburtsdatum: z.geburtsdatum ?? null, email: z.email ?? null, vereinId: z.verein_id, judopassId: null, von: null });
+          const m = await daten.mitgliedschaftAnlegen(c, { personId: person_id, vereinId: z.verein_id, vorname: z.vorname, nachname: z.nachname, eintritt: z.eintritt ?? null, von: null });
+          if (z.djb_id) await daten.djbIdSetzen(c, { mitgliedId: m.id, djbId: z.djb_id });
+          const gesetzt = [];
+          for (const g of z.graduierungen ?? []) {
+            await graduierung.erfassen(ctx, c, { person_id, mitglied_id: m.id, verein_id: z.verein_id, art: g.art, stufe: g.stufe, datum: g.datum, quelle: 'migration' });
+            gesetzt.push(`${g.art}${g.stufe}`);
+          }
+          // Personen ohne Graduierung erhalten den 9. Kyu
+          if (!gesetzt.length) await graduierung.neunterKyu(ctx, c, { person_id, mitglied_id: m.id, verein_id: z.verein_id, datum: z.eintritt ?? heute(ctx) });
+          await daten.migrationZuordnen(c, { quelle, quelleId: String(z.quelle_id), personId: person_id, mitgliedId: m.id, laufId: lauf.id });
+          bericht.neu++;
+        } catch (e) {
+          if (e.status && e.status < 500) { bericht.fehler.push({ quelle_id: z.quelle_id, meldung: e.message }); continue; }
+          throw e;
+        }
+      }
+      const nachher = { ...await daten.zaehlung(c), graduierungen: await graduierung.anzahlAktive(ctx, c) };
+      bericht.zaehlung = { vorher, nachher, personen_erwartet: vorher.personen + bericht.neu, personen_stimmen: nachher.personen === vorher.personen + bericht.neu };
+      bericht.konfliktquote = bericht.gelesen ? Number(((bericht.konflikte / bericht.gelesen) * 100).toFixed(2)) : 0;
+      bericht.konflikt_ziel_erreicht = bericht.konfliktquote < 2; // SM-1: Ziel unter 2 %
+      if (trocken) { Object.defineProperty(bericht, 'lauf', { value: lauf.id, enumerable: false }); throw new Trockenlauf(); }
+      await daten.migrationLaufBericht(c, { id: lauf.id, bericht });
+    });
+  } catch (e) {
+    if (!(e instanceof Trockenlauf)) throw e;
+  }
+  return bericht;
 }

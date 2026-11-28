@@ -1,1 +1,1 @@
-export const tabellen = ['personen', 'mitglieder', 'aufgaben', 'personen_zugriffe', 'dokumente', 'mitgliedschaftsantraege', 'antrag_fehlversuche', 'gruppen', 'mitglied_gruppen', 'transfers', 'personensuchen'];
+export const tabellen = ['personen', 'mitglieder', 'aufgaben', 'personen_zugriffe', 'dokumente', 'mitgliedschaftsantraege', 'antrag_fehlversuche', 'gruppen', 'mitglied_gruppen', 'transfers', 'personensuchen', 'import_konflikte', 'migration_laeufe', 'migration_zuordnung'];

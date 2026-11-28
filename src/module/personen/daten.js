@@ -324,3 +324,21 @@ export const abgleichGruppen = async (db, { vereine, von, bis, limit }) => (awai
 export const abgleichMitgliedGruppen = async (db, { vereine, von, bis, limit }) => (await db.query(
   `select mitglied_id, gruppe_id, geloescht_am, ${X('change_xid')} as _x from mitglied_gruppen
     where verein_id = any($1::uuid[]) and ${X('change_xid')} >= $2::bigint and ${X('change_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+
+// ---- Migration der Bestandsdaten (Story 8.2) ----
+export const migrationLaufAnlegen = (db, { quelle, trocken, snapshot }) => eine(db, 'insert into migration_laeufe (quelle, trockenlauf, snapshot_bestaetigt) values ($1,$2,$3) returning id', [quelle, trocken, snapshot]);
+export const migrationLaufBericht = (db, { id, bericht }) => db.query('update migration_laeufe set bericht = $2 where id = $1', [id, JSON.stringify(bericht)]);
+export const migrationZuordnung = (db, { quelle, quelleId }) => eine(db, 'select person_id, mitglied_id from migration_zuordnung where quelle = $1 and quelle_id = $2', [quelle, quelleId]);
+export const migrationZuordnen = (db, { quelle, quelleId, personId, mitgliedId, laufId }) => db.query(
+  'insert into migration_zuordnung (quelle, quelle_id, person_id, mitglied_id, lauf_id) values ($1,$2,$3,$4,$5) on conflict (quelle, quelle_id) do nothing', [quelle, quelleId, personId, mitgliedId, laufId]);
+/** Zuordnung nur über die DJB-ID (E37); Name und Geburtsdatum genügen nie. */
+export const mitgliedZuDjbId = (db, djbId) => eine(db, 'select id, person_id, verein_id from mitglieder where djb_id = $1 and geloescht_am is null and anonymisiert_am is null order by erstellt_am limit 1', [djbId]);
+export const aehnlichesMitglied = (db, { vereinId, vorname, nachname, geburtsdatum }) => eine(db,
+  `select id from mitglieder where verein_id = $1 and lower(vorname) = lower($2) and lower(nachname) = lower($3) and geburtsdatum = $4::date and geloescht_am is null and anonymisiert_am is null limit 1`,
+  [vereinId, vorname, nachname, geburtsdatum]);
+export const djbIdSetzen = (db, { mitgliedId, djbId }) => db.query('update mitglieder set djb_id = $2 where id = $1 and djb_id is null', [mitgliedId, djbId]);
+export const importKonfliktAnlegen = (db, k) => db.query(
+  `insert into import_konflikte (quelle, verein_id, quelle_ref, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ($1,$2,$3,$4,$5,$6::date,$7)`,
+  [k.quelle, k.vereinId, k.quelleRef, k.vorname, k.nachname, k.geburtsdatum, k.kandidat]);
+export const zaehlung = async (db) => (await eine(db,
+  `select (select count(*)::int from personen where zusammengefuehrt_in is null and geloescht_am is null) as personen, (select count(*)::int from mitglieder where geloescht_am is null) as mitgliedschaften`));
