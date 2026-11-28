@@ -256,3 +256,6 @@ export async function zusammenfuehren(ctx, db, { fuehrend, dublette, kek }) {
   await codeNeu(ctx, db, { pass: { ...bleibend, person_id: fuehrend }, kek });
   return { codes_gesperrt: weg.length };
 }
+
+/** Signiert einen Inhalt (z. B. einen Lehrgangsnachweis) mit dem aktiven Schlüssel; Prüfung wie beim Judopass-Code mit den Prüfdaten. */
+export const signieren = (ctx, db, { inhalt, kek }) => aktiverSchluessel(ctx, db, kek).then((s) => ({ code: codeErzeugen(inhalt, s), kid: s.kid }));

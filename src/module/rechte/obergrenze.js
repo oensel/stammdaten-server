@@ -22,6 +22,10 @@ const LESEN_SCHREIBEN = {
   pruefung_abnahme: ['graduierungen:lesen', 'graduierungen:schreiben'],
   pruefung_abschluss: ['graduierungen:lesen', 'graduierungen:schreiben'],
   judopass_antrag: ['lizenzen:lesen', 'lizenzen:schreiben'],
+  lehrgang: ['lehrgaenge:lesen', 'lehrgaenge:schreiben'],
+  lehrgang_freigabe: ['lehrgaenge:lesen', 'lehrgaenge:schreiben'],
+  lehrgang_teilnahme: ['lehrgaenge:lesen', 'lehrgaenge:schreiben'],
+  lehrgangstyp: ['lehrgaenge:lesen', 'lehrgaenge:schreiben'],
 };
 
 export function scopeFuer(recht) {

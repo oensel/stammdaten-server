@@ -4,6 +4,7 @@ import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import * as graduierung from '../graduierung/dienst.js';
 import * as judopass from '../judopass/dienst.js';
+import * as lehrgaenge from '../lehrgaenge/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
 import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereineOhneKreis, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
 import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
@@ -1017,6 +1018,7 @@ export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, gru
     await daten.dokumenteUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
     const zugriffe = await daten.zugriffeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
     await graduierung.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id });
+    await lehrgaenge.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id, kek });
     const mitgliedschaften = await daten.mitgliedschaftenUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
     await daten.antraegeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
     if (wahl.heimatverein === 'dublette') await daten.heimatSetzenOhnePruefung(c, { id: f.id, vereinId: d.heimatverein_id, von });

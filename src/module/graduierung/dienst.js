@@ -3,6 +3,7 @@ import { conflict, fehler, notFound } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { forderungenKorrigieren, forderungErzeugen } from '../finanzen/dienst.js';
+import { pflichtlehrgaengeFehlen } from '../lehrgaenge/dienst.js';
 import { darf, ladeZiel } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
@@ -320,6 +321,9 @@ export const teilnehmerAnmelden = (ctx, db, { pruefung_id, person_id, verein_id,
   if (p.verein_id && p.verein_id !== verein_id) throw fehler(422, 'Die Person nimmt über einen anderen Verein teil', 'verein_ausserhalb');
   const ordnung = p.pruefungsordnung_id ? { id: p.pruefungsordnung_id } : await daten.ordnungGueltigAm(c, { art: p.art, datum: p.datum ?? tagVon(ctx.jetzt) });
   if (!ordnung) throw fehler(422, 'Es gilt keine Prüfungsordnung', 'keine_ordnung');
+  const pflicht = (await daten.voraussetzungenDerOrdnung(c, ordnung.id)).find((v) => v.ziel_art === ziel.art && v.ziel_stufe === ziel.stufe)?.lehrgaenge ?? [];
+  const ohneNachweis = await pflichtlehrgaengeFehlen(ctx, c, { person_id, lehrgaenge: pflicht, tag: p.datum ?? tagVon(ctx.jetzt) });
+  if (ohneNachweis.length) throw fehler(422, 'Für diesen Grad fehlt ein Pflichtlehrgang', 'pflichtlehrgang_fehlt', { fehlend: ohneNachweis });
   const bestanden = new Set(await daten.bestandeneModulIds(c, person_id));
   const fehlend = (await daten.moduleDesGrades(c, { ordnungId: ordnung.id, art: ziel.art, stufe: ziel.stufe })).filter((m) => !bestanden.has(m.id));
   const wahl = module ? module.map((m) => fehlend.find((f) => f.id === m) ?? (() => { throw fehler(422, 'Dieses Modul ist nicht wählbar: bestanden oder nicht Teil des Grades', 'modul_nicht_waehlbar'); })()) : fehlend;

@@ -382,3 +382,38 @@ export const judopassVon = (_ctx, db, { person_id }) => daten.passVon(db, person
 export const judopassSperren = (_ctx, db, { lizenz_id }) => daten.passSperren(db, lizenz_id);
 export const judopassListe = (_ctx, db) => daten.alleAktivenPaesse(db);
 export const paesseVonPersonen = (_ctx, db, { person_ids }) => daten.paesseVon(db, person_ids);
+
+/** Eine Lizenzart darf nur von einer Ebene ausgestellt werden, die sie erlaubt; Startrechte entstehen nicht aus Lehrgängen. */
+export async function ausstellerPruefen(_ctx, db, { lizenzart_id, verband_id }) {
+  const art = await daten.artLesen(db, lizenzart_id);
+  if (!art) throw notFound();
+  if (art.braucht_verein) throw fehler(422, 'Ein Startrecht kann kein Lehrgangsergebnis sein', 'lizenzart_unzulaessig');
+  if (!art.ausstellende_ebenen.includes(EBENEN[await daten.ebeneVon(db, verband_id)])) throw fehler(422, 'Diese Ebene darf die Lizenzart nicht ausstellen', 'aussteller_unzulaessig');
+  return art;
+}
+
+/**
+ * Lehrgangsabschluss: erteilt die Lizenz ab dem Abschlusstag oder verlängert eine wirksame, nie verkürzend. In der Transaktion des Aufrufers.
+ * Gibt { id, ergebnis: 'erteilt'|'verlaengert'|'unveraendert' } zurück.
+ */
+export async function ausLehrgangErteilen(ctx, db, { person_id, lizenzart_id, verband_id, laufzeit_monate = null }) {
+  verlangeTransaktion(db, 'lizenzen.ausLehrgangErteilen');
+  const art = await ausstellerPruefen(ctx, db, { lizenzart_id, verband_id });
+  const heute = tagVon(ctx.jetzt);
+  const monate = laufzeit_monate ?? art.standard_laufzeit_monate;
+  const bis = monate ? plusMonate(heute, monate) : null;
+  const [aktiv] = await daten.aktiveDerArt(db, { personId: person_id, lizenzartId: lizenzart_id, tag: heute });
+  if (aktiv) {
+    if (aktiv.gueltig_bis === null || (bis !== null && bis <= aktiv.gueltig_bis)) return { id: aktiv.id, ergebnis: 'unveraendert' };
+    const alt = await daten.lizenzLesen(db, aktiv.id);
+    await daten.verlaengern(db, { id: aktiv.id, gueltigBis: bis, von: ctx.benutzer?.id ?? null });
+    await audit.schreiben(ctx, db, { aktion: 'lizenz_verlaengert', objekt_art: 'lizenz', objekt_id: aktiv.id, alt, neu: await daten.lizenzLesen(db, aktiv.id) });
+    return { id: aktiv.id, ergebnis: 'verlaengert' };
+  }
+  const { id } = await daten.lizenzAnlegen(db, {
+    lizenzartId: lizenzart_id, personId: person_id, nummer: null, bezeichnung: null, gueltigVon: heute, gueltigBis: bis, giltInVerbandId: art.geltung === 'verband' ? verband_id : null,
+    ausgestelltVonVerbandId: verband_id, fuerVereinId: null, saison: null, aussteller: null, ausgestelltAm: heute, von: ctx.benutzer?.id ?? null,
+  });
+  await audit.schreiben(ctx, db, { aktion: 'lizenz_ausgestellt', objekt_art: 'lizenz', objekt_id: id, neu: await daten.lizenzLesen(db, id) });
+  return { id, ergebnis: 'erteilt' };
+}

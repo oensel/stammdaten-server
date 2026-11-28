@@ -8,6 +8,7 @@ import { verlangeAktuellesSchema } from './migrate.js';
 import { versendeMails } from './module/benachrichtigung/dienst.js';
 import { graduierungenNachfrist } from './module/graduierung/dienst.js';
 import { elternZahlungenPruefen, mandateTageslauf, monatsabrechnung, zahlungserinnerungen, zurueckgestellteNachtragen } from './module/finanzen/dienst.js';
+import { freigabeFristen } from './module/lehrgaenge/dienst.js';
 import { ablaufWarnen, einsichtenPflegen } from './module/lizenzen/dienst.js';
 import { antragsfristen, austritteVollziehen, transfersVollziehen, volljaehrigkeitPruefen } from './module/personen/dienst.js';
 import { systemCtx } from './pipeline/ctx.js';
@@ -26,6 +27,7 @@ const JOBS = {
   zahlungserinnerung: (ctx, pool) => zahlungserinnerungen(ctx, pool),
   mandate: (ctx, pool) => mandateTageslauf(ctx, pool),
   elternzahlung: (ctx, pool) => elternZahlungenPruefen(ctx, pool),
+  lehrgangsfreigabe: (ctx, pool) => freigabeFristen(ctx, pool),
   forderungspreise: (ctx, pool) => zurueckgestellteNachtragen(ctx, pool),
   lizenzablauf: (ctx, pool) => ablaufWarnen(ctx, pool, { empfaengerVon: ladePersonEmpfaenger }),
   antragsfristen: (ctx, pool) => antragsfristen(ctx, pool, { adminsVon: ladeVereinsAdmins }),

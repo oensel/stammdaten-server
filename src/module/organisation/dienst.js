@@ -142,3 +142,5 @@ export const aufgeloesteVereineImTeilbaum = (_ctx, db, { verband_id }) => daten.
 export const vereineOhneKreis = (_ctx, db) => daten.vereineOhneKreis(db);
 /** Für andere Module: alle Vereine unter einem Verband (auch tiefer); der Aufrufer hat den Verband schon geprüft. */
 export const vereineImTeilbaum = (_ctx, db, { verband_id }) => daten.vereineImTeilbaum(db, verband_id);
+
+export const verbandFuer = (_ctx, db, { id }) => daten.verbandLesen(db, id);

@@ -1,0 +1,1 @@
+export const tabellen = ['lehrgangstypen', 'lehrgangstyp_voraussetzungen', 'lehrgangstyp_ergebnisse', 'lehrgangstyp_befugnisse', 'lehrgaenge', 'lehrgang_freigaben', 'lehrgang_organisatoren', 'lehrgang_anmeldungen', 'lehrgang_nachweise'];

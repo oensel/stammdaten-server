@@ -197,3 +197,7 @@ export const elternForderungen = async (db) => (await db.query(
   `select id, zahler_person_id, zahlungspflichtiger_person_id, rechnungslauf_id from forderungen where zahlungspflichtiger_person_id is not null and status in ('offen', 'abgerechnet', 'zurueckgestellt') order by id`)).rows;
 export const elternZahlungEnde = (db, id) => db.query(
   `update forderungen set zahlungspflichtiger_person_id = null, zahlungsweise = case when rechnungslauf_id is null then 'ueberweisung' else zahlungsweise end, mandat_id = case when rechnungslauf_id is null then null else mandat_id end where id = $1`, [id]);
+
+export const anzahlZuBezug = async (db, { bezugArt, bezugId, art }) => (await eine(db, 'select count(*)::int as n from forderungen where bezug_art = $1 and bezug_id = $2 and art = $3', [bezugArt, bezugId, art])).n;
+export const forderungenAktivZuBezug = async (db, { bezugArt, bezugId }) => (await db.query(
+  `select ${FORDERUNG} from forderungen where bezug_art = $1 and bezug_id = $2 and gutschrift_fuer_id is null and status <> 'storniert' order by erstellt_am, id`, [bezugArt, bezugId])).rows;

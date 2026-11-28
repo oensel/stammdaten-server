@@ -7,7 +7,7 @@ export const AKTIONEN = Object.freeze([
   'lv_direktaenderung',
   'startrecht_geaendert',
   'pruefung_korrigiert',
-  'lehrgang_abgeschlossen', 'lehrgang_freigegeben', 'lehrgang_selbst_freigegeben',
+  'lehrgang_abgeschlossen', 'lehrgang_freigegeben', 'lehrgang_selbst_freigegeben', 'lehrgang_geaendert', 'lehrgang_abgesagt', 'nachweis_widerrufen',
   'stellvertreter_ernannt', 'stellvertreter_entzogen', 'stellvertreter_abgewiesen',
   'lizenz_verlaengert', 'lizenz_ausgestellt', 'lizenz_ausgesetzt', 'lizenz_widerrufen', 'lizenzart_geaendert',
   'bankdaten_notfallzugriff',

@@ -158,10 +158,11 @@ async function empfaengerBenachrichtigen(ctx, db, { empfaenger, adminsVon, art, 
  */
 export async function forderungErzeugen(ctx, db, anlass, { adminsVon = null } = {}) {
   verlangeTransaktion(db, 'finanzen.forderungErzeugen');
-  const { art, bezug_art, bezug_id, zahler, verein_id, datum, person_id = null, modul = null, ziel_stufe = null, veranstalter = null } = anlass;
+  const { art, bezug_art, bezug_id, zahler, verein_id, datum, person_id = null, modul = null, ziel_stufe = null, veranstalter = null, betrag_cent = null } = anlass;
   const vorhanden = await daten.forderungZuBezug(db, { bezugArt: bezug_art, bezugId: bezug_id, art, modul });
   if (vorhanden) return vorhanden;
-  const r = await preisAufloesen(ctx, db, { art, bezug_id: verein_id, datum, modul, ziel_stufe, veranstalter });
+  // betrag_cent: der Anlass legt den Betrag selbst fest (Lehrgangsgebühr nach Freigabe), sonst gilt die Preisregel
+  const r = betrag_cent === null ? await preisAufloesen(ctx, db, { art, bezug_id: verein_id, datum, modul, ziel_stufe, veranstalter }) : { preis_cent: betrag_cent, zahler: null, empfaenger: veranstalter };
   if (r && r.preis_cent === 0) return null;
   const empfaenger = r?.empfaenger ?? await standardEmpfaenger(db, art, verein_id, veranstalter);
   const zahlerArt = zahler?.art ?? (r?.zahler ?? (await daten.artLesen(db, art)).standard_zahler);
@@ -281,3 +282,25 @@ export const zahlstatusMelden = (ctx, db, { id, status }) => inTransaktion(db, a
 // Jobs des Moduls (Worker) und Abrechnung: die öffentliche Schnittstelle bleibt dienst.js
 export { elternZahlungenPruefen, elternZahlungUebernehmen, mandateTageslauf, monatsabrechnung, umsaetzeAbrufen, zahlungserinnerungen } from './abrechnung.js';
 export { finanzMigration } from './zahlung.js';
+
+/**
+ * Passt den Betrag einer Forderung nach einer Änderung an: unbezahlt wird storniert und neu erzeugt, bezahlt wird nachgefordert (mehr)
+ * bzw. erstattet und neu erzeugt (weniger). `anlass` wie bei forderungErzeugen, mit betrag_cent. Gibt die wirksame Forderung oder null zurück.
+ */
+export async function forderungAnpassen(ctx, db, anlass, { grund }) {
+  verlangeTransaktion(db, 'finanzen.forderungAnpassen');
+  const alt = await daten.forderungZuBezug(db, { bezugArt: anlass.bezug_art, bezugId: anlass.bezug_id, art: anlass.art, modul: anlass.modul ?? null });
+  if (!alt) return forderungErzeugen(ctx, db, anlass);
+  if (alt.betrag_cent === anlass.betrag_cent) return alt;
+  if (STORNIERBAR.includes(alt.status)) {
+    await forderungStornieren(ctx, db, { id: alt.id, grund });
+    return forderungErzeugen(ctx, db, anlass);
+  }
+  const nr = (await daten.anzahlZuBezug(db, { bezugArt: anlass.bezug_art, bezugId: anlass.bezug_id, art: anlass.art })) + 1;
+  if (anlass.betrag_cent > alt.betrag_cent) return forderungErzeugen(ctx, db, { ...anlass, modul: `nachtrag${nr}`, betrag_cent: anlass.betrag_cent - alt.betrag_cent });
+  await forderungErstatten(ctx, db, { id: alt.id, grund });
+  return forderungErzeugen(ctx, db, { ...anlass, modul: `neu${nr}` });
+}
+
+/** Alle wirksamen Forderungen zu einem Bezug (zum Anzeigen und Erlassen). */
+export const forderungenVon = (_ctx, db, { bezug_art, bezug_id }) => daten.forderungenAktivZuBezug(db, { bezugArt: bezug_art, bezugId: bezug_id });

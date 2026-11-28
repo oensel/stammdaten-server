@@ -30,4 +30,13 @@ export const ARTEN = Object.freeze({
     titel: `Verbandswechsel: ${verein}`,
     text: `Der Verein ${verein} ist vom Verband ${alt} zum Verband ${neu} gewechselt. Die Verbandsrechte gelten ab sofort nach der neuen Zuordnung.`,
   }),
+  lehrgang_eingereicht: ({ titel }) => ({ titel: 'Lehrgang zur Freigabe', text: `Der Lehrgang „${titel}“ wartet auf eure Freigabe.` }),
+  lehrgang_freigabe_erinnerung: ({ titel }) => ({ titel: 'Offene Lehrgangsfreigabe', text: `Der Lehrgang „${titel}“ wartet seit einer Woche auf eine Entscheidung.` }),
+  lehrgang_freigabe_eskalation: ({ titel }) => ({ titel: 'Lehrgangsfreigabe der unteren Stelle überfällig', text: `Der Lehrgang „${titel}“ ist unentschieden; ihr dürft ihn ersatzweise freigeben.` }),
+  lehrgang_entschieden: ({ titel, ergebnis, grund }) => ({ titel: 'Lehrgangsantrag', text: `Der Lehrgang „${titel}“ wurde ${ergebnis}.${grund ? ` Grund: ${grund}` : ''}` }),
+  lehrgang_geaendert: ({ titel }) => ({ titel: 'Lehrgang geändert', text: `Der Lehrgang „${titel}“ wurde geändert. Wenn dir das nicht passt, kannst du dich innerhalb von 14 Tagen, spätestens bis zum Beginn, kostenfrei abmelden.` }),
+  lehrgang_abgesagt: ({ titel }) => ({ titel: 'Lehrgang abgesagt', text: `Der Lehrgang „${titel}“ wurde abgesagt. Bereits entstandene Gebühren werden storniert oder erstattet.` }),
+  lehrgang_nachgerueckt: ({ titel }) => ({ titel: 'Platz im Lehrgang', text: `Du bist im Lehrgang „${titel}“ nachgerückt; die Anmeldung ist jetzt verbindlich.` }),
+  lehrgang_angemeldet: ({ titel, warteliste }) => ({ titel: 'Lehrgangsanmeldung', text: warteliste ? `Du stehst für den Lehrgang „${titel}“ auf der Warteliste.` : `Du bist für den Lehrgang „${titel}“ angemeldet.` }),
+  nachweis_ausgestellt: ({ titel }) => ({ titel: 'Lehrgangsnachweis', text: `Für den Lehrgang „${titel}“ liegt dein Nachweis bereit.` }),
 });
