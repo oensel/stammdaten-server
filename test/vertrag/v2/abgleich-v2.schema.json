@@ -1,0 +1,26 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://judo.example/stammdaten/contract/abgleich-v2.schema.json",
+  "title": "GET /v2/abgleich",
+  "description": "Antwort des inkrementellen Abgleichs. Additiv: neue Felder und Listen dürfen hinzukommen, bestehende nie wegfallen.",
+  "type": "object",
+  "required": ["stand", "mehr", "personen", "mitgliedschaften", "gruppen", "mitglied_gruppen", "graduierungen", "lizenzen"],
+  "properties": {
+    "stand": { "type": "string", "minLength": 1 },
+    "mehr": { "type": "boolean" },
+    "personen": { "type": "array", "items": { "type": "object", "required": ["id", "vorname", "nachname", "zusammengefuehrt_in"],
+      "properties": { "id": { "type": "string", "format": "uuid" }, "vorname": { "type": ["string", "null"] }, "nachname": { "type": ["string", "null"] },
+        "geburtsdatum": { "type": ["string", "null"], "format": "date" }, "zusammengefuehrt_in": { "type": ["string", "null"], "format": "uuid" }, "geloescht_am": { "type": ["string", "null"] }, "ausgetreten": { "type": "boolean" } } } },
+    "mitgliedschaften": { "type": "array", "items": { "type": "object", "required": ["id", "person_id", "verein_id", "status"],
+      "properties": { "id": { "type": "string", "format": "uuid" }, "person_id": { "type": "string", "format": "uuid" }, "verein_id": { "type": "string", "format": "uuid" },
+        "mitgliedsnr": { "type": ["integer", "null"] }, "status": { "type": "string" }, "eintritt": { "type": ["string", "null"] }, "austritt": { "type": ["string", "null"] }, "geloescht_am": { "type": ["string", "null"] } } } },
+    "gruppen": { "type": "array", "items": { "type": "object", "required": ["id", "verein_id", "name"], "properties": { "id": { "type": "string", "format": "uuid" }, "verein_id": { "type": "string", "format": "uuid" }, "name": { "type": "string" } } } },
+    "mitglied_gruppen": { "type": "array", "items": { "type": "object", "required": ["mitglied_id", "gruppe_id"], "properties": { "mitglied_id": { "type": "string", "format": "uuid" }, "gruppe_id": { "type": "string", "format": "uuid" } } } },
+    "graduierungen": { "type": "array", "items": { "type": "object", "required": ["id", "person_id", "art", "stufe", "datum"],
+      "properties": { "id": { "type": "string", "format": "uuid" }, "person_id": { "type": "string", "format": "uuid" }, "art": { "enum": ["kyu", "dan"] }, "stufe": { "type": "integer" },
+        "datum": { "type": ["string", "null"] }, "urkunden_nr": { "type": ["string", "null"] }, "quelle": { "type": "string" }, "geloescht_am": { "type": ["string", "null"] }, "zurueckgenommen_am": { "type": ["string", "null"] } } } },
+    "lizenzen": { "type": "array", "items": { "type": "object", "required": ["id", "person_id", "art"],
+      "properties": { "id": { "type": "string", "format": "uuid" }, "person_id": { "type": "string", "format": "uuid" }, "art": { "type": "string" }, "nummer": { "type": ["string", "null"] },
+        "gueltig_bis": { "type": ["string", "null"] }, "widerrufen_am": { "type": ["string", "null"] }, "geloescht_am": { "type": ["string", "null"] } } } }
+  }
+}

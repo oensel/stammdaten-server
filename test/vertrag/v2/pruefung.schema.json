@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://judo.example/stammdaten/contract/pruefung.schema.json",
+  "title": "Prüfung der Prüfungs-API (/v2/pruefungen)",
+  "description": "Additiv: neue Felder dürfen hinzukommen.",
+  "type": "object",
+  "required": ["id", "art", "status"],
+  "properties": {
+    "id": { "type": "string", "format": "uuid" },
+    "art": { "enum": ["kyu", "dan"] },
+    "status": { "enum": ["geplant", "durchgefuehrt", "abgeschlossen", "abgesagt", "korrigiert"] },
+    "verein_id": { "type": ["string", "null"], "format": "uuid" },
+    "verband_id": { "type": ["string", "null"], "format": "uuid" },
+    "datum": { "type": ["string", "null"] },
+    "ort": { "type": ["string", "null"] },
+    "ist_1_kyu_pruefung": { "type": "boolean" },
+    "pruefungsordnung_id": { "type": ["string", "null"], "format": "uuid" },
+    "teilnehmer": { "type": "array", "items": { "type": "object", "required": ["person_id", "angestrebt_art", "angestrebt_stufe", "module"],
+      "properties": { "person_id": { "type": "string", "format": "uuid" }, "angestrebt_art": { "enum": ["kyu", "dan"] }, "angestrebt_stufe": { "type": "integer" },
+        "graduierung_id": { "type": ["string", "null"] }, "module": { "type": "array", "items": { "type": "object", "required": ["modul_id", "ergebnis"],
+          "properties": { "modul_id": { "type": "string", "format": "uuid" }, "ergebnis": { "enum": ["bestanden", "nicht_bestanden", "nicht_erschienen", null] } } } } } } }
+  }
+}
