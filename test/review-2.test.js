@@ -259,7 +259,7 @@ describe('Testlücken (21)', () => {
       verbandskassierer: 'forderungen:AENDERN forderungen:LESEN mandate:LESEN rechnungslauf:AENDERN rechnungslauf:ANLEGEN rechnungslauf:LESEN',
       lv_admin: 'fristen:AENDERN fristen:LESEN gebuehren:AENDERN gebuehren:LESEN graduierung:ANLEGEN graduierung:LESEN lehrgangstyp:AENDERN lehrgangstyp:ANLEGEN lehrgangstyp:LESEN lehrgangstyp:LOESCHEN lizenz:AENDERN lizenz:ANLEGEN lizenz_aussetzung:AENDERN lizenz_aussetzung:ANLEGEN verbandsrolle:ANLEGEN verbandsrolle:LESEN verbandsrolle:LOESCHEN',
     };
-    soll.djb_admin = `${soll.lv_admin} verbandsbaum:AENDERN verbandsbaum:LESEN`.split(' ').sort().join(' ');
+    soll.djb_admin = `${soll.lv_admin} verbandsbaum:AENDERN verbandsbaum:LESEN pruefungsordnung:AENDERN pruefungsordnung:ANLEGEN pruefungsordnung:LESEN`.split(' ').sort().join(' ');
     const ist = Object.fromEntries((await q(`select r.schluessel, coalesce(string_agg(b.recht || ':' || b.operation, ' '), '') as x
       from rollen r left join rollen_berechtigungen b on b.rolle_id = r.id where r.verein_id is null group by 1`)).map((r) => [r.schluessel, r.x.split(' ').sort().join(' ')]));
     expect(Object.fromEntries(Object.keys(soll).map((k) => [k, ist[k]]))).toEqual(soll);
