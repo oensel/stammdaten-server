@@ -276,3 +276,4 @@ export const zahlstatusMelden = (ctx, db, { id, status }) => inTransaktion(db, a
   return forderungSicht(await daten.forderungLesen(c, id));
 });
 
+

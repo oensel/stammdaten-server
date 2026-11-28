@@ -1,1 +1,1 @@
-export const tabellen = ['gebuehrenarten', 'gebuehrenregeln', 'forderungen', 'forderung_verlauf'];
+export const tabellen = ['gebuehrenarten', 'gebuehrenregeln', 'forderungen', 'forderung_verlauf', 'konten', 'mandate', 'glaeubiger', 'verein_zahlungsweise', 'abrechnungen', 'rechnungslaeufe', 'bank_umsaetze'];

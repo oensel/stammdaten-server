@@ -145,3 +145,6 @@ export function codePruefen(code, schluessel) {
     return { gueltig: false, grund: 'signatur' };
   }
 }
+
+/** HMAC-SHA-256 mit dem KEK (Dubletten erkennen, ohne die IBAN zu speichern). */
+export const hmacHex = (wert, kekHex) => createHmac('sha256', Buffer.from(kekHex, 'hex')).update(wert).digest('hex');

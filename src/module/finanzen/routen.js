@@ -1,4 +1,5 @@
 import * as dienst from './dienst.js';
+import * as zahlung from './zahlung.js';
 
 const uuid = { type: 'string', format: 'uuid' };
 const datum = { type: 'string', format: 'date' };
@@ -43,4 +44,39 @@ export default function routen(v2) {
     schema: { params: objekt({ id: uuid }, ['id']), body: objekt({ status: { type: 'string', maxLength: 30 } }, ['status']) },
     handler: (ctx, db, { params, body }) => dienst.zahlstatusMelden(ctx, db, { id: params.id, status: body.status }),
   });
+  // ---- Konten, Mandate, Zahlungsweise (Epic 10) ----
+  const iban = { type: 'string', minLength: 15, maxLength: 42 };
+  const mitId = objekt({ id: uuid }, ['id']);
+  v2({
+    method: 'POST', url: '/konten', status: 201,
+    schema: { body: objekt({ inhaber: { type: 'string', enum: ['person', 'verein', 'verband'] }, verein_id: uuid, verband_id: uuid, kontoinhaber: { type: 'string', minLength: 1, maxLength: 140, pattern: '\\S' }, iban, bic: { type: 'string', maxLength: 11 } }, ['inhaber', 'kontoinhaber', 'iban']) },
+    handler: (ctx, db, { body, cfg }) => zahlung.kontoAnlegen(ctx, db, { ...body, kek: cfg.schluesselKek }),
+  });
+  v2({ method: 'GET', url: '/konten', handler: (ctx, db) => zahlung.kontenLesen(ctx, db) });
+  v2({ method: 'DELETE', url: '/konten/:id', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.kontoLoeschen(ctx, db, { id: params.id }) });
+  v2({
+    method: 'POST', url: '/konten/:id/notfallzugriff', schema: { params: mitId, body: objekt({ grund: { type: 'string', minLength: 1, maxLength: 500, pattern: '\\S' } }, ['grund']) },
+    handler: (ctx, db, { params, body, cfg }) => zahlung.notfallzugriff(ctx, db, { id: params.id, grund: body.grund, kek: cfg.schluesselKek }),
+  });
+  v2({
+    method: 'POST', url: '/mandate', status: 201,
+    schema: { body: objekt({ konto_id: uuid, glaeubiger_verband_id: uuid, glaeubiger_verein_id: uuid, art: { type: 'string', enum: ['core', 'b2b'] }, haekchen: { type: 'boolean' } }, ['konto_id', 'haekchen']) },
+    handler: (ctx, db, { body }) => zahlung.mandatErteilen(ctx, db, body),
+  });
+  v2({ method: 'GET', url: '/mandate', handler: (ctx, db) => zahlung.mandateLesen(ctx, db) });
+  v2({ method: 'GET', url: '/mandate/:id', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.mandatLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'POST', url: '/mandate/:id/widerruf', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.mandatWiderrufen(ctx, db, { id: params.id }) });
+  v2({ method: 'POST', url: '/mandate/:id/bankbestaetigung', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.bankBestaetigen(ctx, db, { id: params.id }) });
+  v2({ method: 'POST', url: '/mandate/:id/nutzung', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.mandatNutzungMelden(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/vereine/:id/vereinsmandate', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.vereinsmandate(ctx, db, { verein_id: params.id }) });
+  v2({
+    method: 'PUT', url: '/vereine/:id/zahlungsweise', schema: { params: mitId, body: objekt({ art: { type: 'string', enum: ['ueberweisung', 'lastschrift'] } }, ['art']) },
+    handler: (ctx, db, { params, body }) => zahlung.zahlungsweiseWechseln(ctx, db, { verein_id: params.id, art: body.art }),
+  });
+  v2({ method: 'GET', url: '/vereine/:id/zahlungsweise', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.zahlungsweiseLesen(ctx, db, { verein_id: params.id }) });
+  v2({
+    method: 'PUT', url: '/verbaende/:id/glaeubiger', schema: { params: mitId, body: objekt({ glaeubiger_id: { type: 'string', minLength: 5, maxLength: 35 }, konto_id: uuid }, ['glaeubiger_id', 'konto_id']) },
+    handler: (ctx, db, { params, body }) => zahlung.glaeubigerFestlegen(ctx, db, { verband_id: params.id, ...body }),
+  });
+  v2({ method: 'GET', url: '/verbaende/:id/glaeubiger', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.glaeubigerStatus(ctx, db, { verband_id: params.id }) });
 }
