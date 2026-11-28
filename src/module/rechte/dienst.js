@@ -390,3 +390,46 @@ export async function delegationenEntziehen(ctx, db, { verein_id = null, verband
     return { entzogen: ds.length, delegationen: ds };
   });
 }
+
+// ---- Rechte-Migration ohne Rechtegewinn (FR-72, FR-81, Story 8.3) ----
+// Abbildung des alten Modells (Rolle + Rechte je Verein) auf Rollen und Lizenzen. Die Rolle „helfer“ aus Hajime Pro entfällt.
+export const ABBILDUNG = Object.freeze({
+  rolle: { admin: { rolle: 'admin' }, mitglied: { rolle: 'mitglied' }, helfer: null },
+  recht: { trainer: { rolle: 'trainer' }, kassierer: { rolle: 'kassierer' }, kassenpruefer: { rolle: 'kassenpruefer' }, pruefer: { lizenz: 'kyu_pruefer' } },
+});
+
+/** Neue Rollen und Lizenzen für ein altes Rechtepaar; unbekannte Rechte werden gemeldet statt geraten. */
+export function abbilden({ rolle, rechte = [] }) {
+  const rollen = []; const lizenzen = []; const unbekannt = []; const entfallen = [];
+  const r = Object.hasOwn(ABBILDUNG.rolle, rolle) ? ABBILDUNG.rolle[rolle] : undefined;
+  if (r === undefined) unbekannt.push(`rolle:${rolle}`); else if (r === null) entfallen.push(`rolle:${rolle}`); else rollen.push(r.rolle);
+  for (const x of rechte) {
+    const m = ABBILDUNG.recht[x];
+    if (!m) unbekannt.push(`recht:${x}`);
+    else if (m.rolle) rollen.push(m.rolle); else lizenzen.push(m.lizenz);
+  }
+  return { rollen: [...new Set(rollen)], lizenzen: [...new Set(lizenzen)], unbekannt, entfallen };
+}
+
+/**
+ * Vergleicht je Zugehörigkeit die Scopes vorher (aus dem alten Modell, vom Aufrufer berechnet) mit denen nachher (aus den abgebildeten Rollen und Lizenzen).
+ * Gewinn = Scope nachher, der vorher fehlte; so einen Fall führt die Unterschiedsliste auf, und die Migration stellt ihn nicht automatisch her.
+ * `lizenzRechte`: { lizenzart: ['recht:OPERATION'] } (Rechte der Lizenzarten, vom Aufrufer geladen).
+ */
+export async function rechteVergleichen(_ctx, db, { eintraege, lizenzRechte = {} }) {
+  const rollenRechte = new Map((await daten.systemrollen(db)).map((r) => [r.schluessel, r.berechtigungen]));
+  const scopesVon = (rechte) => new Set(rechte.map((r) => scopeFuer(r)).filter(Boolean));
+  const liste = [];
+  for (const e of eintraege) {
+    const a = abbilden({ rolle: e.rolle, rechte: e.rechte });
+    const nachherRechte = [...a.rollen.flatMap((r) => rollenRechte.get(r) ?? []), ...a.lizenzen.flatMap((l) => lizenzRechte[l] ?? [])];
+    const nachher = scopesVon(nachherRechte);
+    const vorher = new Set(e.vorher);
+    // Nur Scopes, die das alte Modell kannte, sind vergleichbar; neue Funktionen (z. B. Prüfungen anlegen) tauchen als Gewinn auf und werden bewusst entschieden
+    const mehr = [...nachher].filter((s) => !vorher.has(s)).sort();
+    const weniger = [...vorher].filter((s) => !nachher.has(s)).sort();
+    liste.push({ benutzer_id: e.benutzer_id, verein_id: e.verein_id, abbildung: a, vorher: [...vorher].sort(), nachher: [...nachher].sort(), mehr, weniger });
+  }
+  const mitGewinn = liste.filter((l) => l.mehr.length || l.abbildung.unbekannt.length);
+  return { eintraege: liste, unterschiede: mitGewinn.map(({ benutzer_id, verein_id, mehr, abbildung }) => ({ benutzer_id, verein_id, mehr, unbekannt: abbildung.unbekannt })), rechtegewinn: liste.some((l) => l.mehr.length) };
+}
