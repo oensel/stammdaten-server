@@ -3,6 +3,7 @@ import { badRequest, conflict, fehler, notFound, tooMany } from '../../errors.js
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import * as graduierung from '../graduierung/dienst.js';
+import * as judopass from '../judopass/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
 import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereineOhneKreis, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
 import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
@@ -132,6 +133,12 @@ export const graduierungNacherfassen = (ctx, db, { id, verein_id, ...angaben }) 
   if (!m || m.geloescht_am) throw notFound();
   return graduierung.nacherfassen(ctx, c, { person_id: id, mitglied_id: m.id, verein_id, ...angaben });
 });
+
+/** Judopass mit aktuellem Code (FR-32): die Person und alle Zugriffsberechtigten sehen ihn gleichzeitig. */
+export async function judopassLesen(ctx, db, { id }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return judopass.passLesen(ctx, db, { person_id: id });
+}
 
 /** Lizenzen der Person (FR-18): wer die Person lesen darf, sieht ihre Lizenzen. */
 export async function lizenzenLesen(ctx, db, { id, gradart = null }) {
@@ -823,6 +830,7 @@ async function transferVollziehen(ctx, c, t, konten) {
     await daten.mitgliedschaftReaktivieren(c, { id: vorhanden.id, eintritt: null, von });
   }
   await daten.heimatSetzen(c, { personId: t.person_id, vereinId: t.nach_verein_id, von });
+  await judopass.transferUebernehmen(ctx, c, { person_id: t.person_id, nach_verein_id: t.nach_verein_id });
   if (t.art === 'vereinswechsel') {
     await daten.austrittBeiTransfer(c, { id: alt.id, tag: t.wirksam_ab < tag ? t.wirksam_ab : tag, von });
     if (alt.status !== 'ausgetreten') await vollzieheAustritt(ctx, c, alt, konten);
@@ -989,7 +997,7 @@ function entscheidungenAuswerten(konflikte, e = {}) {
  * Vollzug in einer Transaktion: Die ältere Person führt. Mitgliedschaften (samt Gruppen, Lizenzen, Konten der Vereine), Zugriffe, Dokumente und
  * Anträge wandern zu ihr, die Dublette bleibt als Verweis. Zwei Konten und doppelte Mitgliedschaften im selben Verein weist der Server ab.
  */
-export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, grund, konten }) {
+export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, grund, konten, kek = null }) {
   return schreibe(db, async (c) => {
     const v = await zusammenVorbereiten(ctx, c, person_ids);
     if (v.blockiert.length) throw fehler(v.blockiert[0].code === 'konto_konflikt' ? 409 : 422, v.blockiert[0].text, v.blockiert[0].code);
@@ -1014,6 +1022,7 @@ export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, gru
     if (wahl.heimatverein === 'dublette') await daten.heimatSetzenOhnePruefung(c, { id: f.id, vereinId: d.heimatverein_id, von });
     const lizenzKonflikte = v.konflikte.filter((k) => k.art === 'lizenz');
     const lizenzWiderrufen = await lizenzen.zusammenfuehrenLizenzen(ctx, c, { konflikte: lizenzKonflikte, wahl: wahl.lizenzen, fuehrend: f.id, dublette: d.id });
+    if (kek) await judopass.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id, kek });
     await daten.verweiseUmschreiben(c, { von: d.id, nach: f.id });
     await daten.verweisSetzen(c, { id: d.id, fuehrend: f.id, jetzt: ctx.jetzt, von });
     await daten.aufgabenErledigtDurchZusammenfuehren(c, { personIds: [d.id, f.id], verbandId: ctx.kontext.id, jetzt: ctx.jetzt, von });
@@ -1060,7 +1069,8 @@ export async function paesseAufgeloesterVereine(ctx, db) {
   const verband_id = verlangeVerband(ctx, AUFLOESUNG_RECHT);
   const vereine = new Map((await aufgeloesteVereineImTeilbaum(ctx, db, { verband_id })).map((v) => [v.id, v]));
   const zeilen = await daten.personenAufgeloesterVereine(db, { vereine: [...vereine.keys()], limit: AUFLOESUNG_MAX + 1 });
-  return { personen: zeilen.slice(0, AUFLOESUNG_MAX).map((p) => ({ ...p, verein: vereine.get(p.heimatverein_id).name, aufgeloest_am: vereine.get(p.heimatverein_id).aufgeloest_am })), mehr: zeilen.length > AUFLOESUNG_MAX };
+  const paesse = await judopass.passdatenFuer(ctx, db, { person_ids: zeilen.map((p) => p.id) });
+  return { personen: zeilen.slice(0, AUFLOESUNG_MAX).map((p) => ({ ...p, verein: vereine.get(p.heimatverein_id).name, aufgeloest_am: vereine.get(p.heimatverein_id).aufgeloest_am, judopass: paesse[p.id] ?? null })), mehr: zeilen.length > AUFLOESUNG_MAX };
 }
 
 /**

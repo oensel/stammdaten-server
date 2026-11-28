@@ -1,4 +1,4 @@
-import { inTransaktion } from '../../db.js';
+import { inTransaktion, verlangeTransaktion } from '../../db.js';
 import { conflict, fehler, notFound } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
@@ -269,10 +269,12 @@ export async function zusammenfuehrenKonflikte(ctx, db, { fuehrend, dublette }) 
   const zeilen = await daten.einmaligeBeiBeiden(db, { personIds: [fuehrend, dublette], tag: tagVon(ctx.jetzt) });
   const konflikte = [];
   const sicht = (z) => ({ id: z.lizenz_id, nummer: z.nummer, gueltig_bis: z.gueltig_bis });
+  // Es bleibt die Nummer des älteren Passes (abweichend wählbar); bei gleichem Alter gilt die führende Person
+  const aelter = (alle, f, d) => { const t = (x) => new Date(alle.find((z) => z.lizenz_id === x.id).erstellt_am).getTime(); return Math.min(...d.map(t)) < Math.min(...f.map(t)) ? 'dublette' : 'fuehrend'; };
   for (const schluessel of new Set(zeilen.map((z) => z.schluessel))) {
     const f = zeilen.filter((z) => z.schluessel === schluessel && z.person_id === fuehrend).map(sicht);
     const d = zeilen.filter((z) => z.schluessel === schluessel && z.person_id === dublette).map(sicht);
-    if (f.length && d.length) konflikte.push({ art: 'lizenz', lizenzart: schluessel, fuehrend: f, dublette: d, standard: 'fuehrend' });
+    if (f.length && d.length) konflikte.push({ art: 'lizenz', lizenzart: schluessel, fuehrend: f, dublette: d, standard: aelter(zeilen, f, d) });
   }
   return konflikte;
 }
@@ -353,3 +355,30 @@ export async function einsichtenPflegen(ctx, db, { adminsVon }) {
 export async function aenderungenSeit(_ctx, db, { cursor, grenze, limit, vereine, lizenz_arten }) {
   return { lizenzen: await daten.abgleichLizenzen(db, { vereine, von: cursor, bis: grenze, limit, arten: lizenz_arten ?? null }) };
 }
+
+// ---- Judopass (Epic 9): Funktionen für das Modul judopass; die Rechtsprüfung liegt dort ----
+/** Neuer Pass der Person (Nr., gültig bis 31.12. des Jahres); ein zweiter wirksamer Pass wird von der Datenbank abgewiesen. */
+export async function judopassAnlegen(ctx, db, { person_id, jahr, verband_id }) {
+  verlangeTransaktion(db, 'lizenzen.judopassAnlegen');
+  const art = await daten.artLesenNachSchluessel(db, 'judopass');
+  const nummer = await daten.passNummer(db);
+  const heute = tagVon(ctx.jetzt);
+  const { id } = await daten.lizenzAnlegen(db, {
+    lizenzartId: art.id, personId: person_id, nummer, bezeichnung: null, gueltigVon: heute, gueltigBis: `${jahr}-12-31`, giltInVerbandId: null,
+    ausgestelltVonVerbandId: verband_id, fuerVereinId: null, saison: null, aussteller: null, ausgestelltAm: heute, von: ctx.benutzer?.id ?? null,
+  });
+  return daten.passSperren(db, id);
+}
+/** Verlängert nie verkürzend bis 31.12. des Jahres. */
+export async function judopassVerlaengern(ctx, db, { lizenz_id, jahr }) {
+  verlangeTransaktion(db, 'lizenzen.judopassVerlaengern');
+  const pass = await daten.passSperren(db, lizenz_id);
+  const neu = `${jahr}-12-31`;
+  if (!pass.gueltig_bis || neu > pass.gueltig_bis) await daten.passGueltigBis(db, { id: lizenz_id, bis: neu });
+  return daten.passSperren(db, lizenz_id);
+}
+export const judopassGueltigBisSetzen = async (ctx, db, { lizenz_id, bis }) => { verlangeTransaktion(db, 'lizenzen.judopassGueltigBisSetzen'); await daten.passGueltigBis(db, { id: lizenz_id, bis }); return daten.passSperren(db, lizenz_id); };
+export const judopassVon = (_ctx, db, { person_id }) => daten.passVon(db, person_id);
+export const judopassSperren = (_ctx, db, { lizenz_id }) => daten.passSperren(db, lizenz_id);
+export const judopassListe = (_ctx, db) => daten.alleAktivenPaesse(db);
+export const paesseVonPersonen = (_ctx, db, { person_ids }) => daten.paesseVon(db, person_ids);

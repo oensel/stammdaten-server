@@ -88,7 +88,7 @@ export const startrechtVorhanden = async (db, { personId, lizenzartId, saison })
 export const lizenzenUmhaengen = (db, { von, nach, vonBenutzer }) => db.query('update lizenzen set person_id = $2, geaendert_von = $3 where person_id = $1', [von, nach, vonBenutzer]);
 /** Wirksame Lizenzen einmaliger Arten (Judopass) beider Personen. */
 export const einmaligeBeiBeiden = async (db, { personIds, tag }) => (await db.query(
-  `select a.id as lizenzart_id, a.schluessel, l.person_id, l.id as lizenz_id, l.nummer, l.gueltig_bis::text as gueltig_bis
+  `select a.id as lizenzart_id, a.schluessel, l.person_id, l.id as lizenz_id, l.nummer, l.gueltig_bis::text as gueltig_bis, l.erstellt_am
      from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
     where a.einmal_je_person and l.person_id = any($1::uuid[]) and l.geloescht_am is null and l.widerrufen_am is null and (l.gueltig_bis is null or l.gueltig_bis >= $2::date)
     order by a.schluessel, l.person_id, l.id`, [personIds, tag])).rows;
@@ -135,3 +135,12 @@ export const abgleichLizenzen = async (db, { vereine, von, bis, limit, arten }) 
      from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
     where a.im_abgleich and ($4::text[] is null or a.schluessel = any($4::text[])) and (l.verein_id = any($1::uuid[]) or person_in_vereinen(l.person_id, $1::uuid[]))
       and l.change_xid::text::bigint >= $2::bigint and l.change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis, arten])).rows;
+
+// ---- Judopass (Epic 9): der Pass ist eine Lizenz der Art judopass ----
+const PASS = `l.id, l.person_id, l.nummer, l.gueltig_bis::text as gueltig_bis, l.gueltig_von::text as gueltig_von, l.widerrufen_am, l.erstellt_am, l.ausgestellt_von_verband_id`;
+export const passVon = (db, personId) => eine(db, `select ${PASS} from lizenzen l where l.person_id = $1 and l.art = 'judopass' and l.widerrufen_am is null and l.geloescht_am is null`, [personId]);
+export const passSperren = (db, id) => eine(db, `select ${PASS} from lizenzen l where l.id = $1 and l.art = 'judopass' for update`, [id]);
+export const paesseVon = async (db, personIds) => (await db.query(`select ${PASS} from lizenzen l where l.person_id = any($1::uuid[]) and l.art = 'judopass' and l.geloescht_am is null order by l.erstellt_am`, [personIds])).rows;
+export const alleAktivenPaesse = async (db) => (await db.query(`select ${PASS} from lizenzen l where l.art = 'judopass' and l.widerrufen_am is null and l.geloescht_am is null order by l.id`)).rows;
+export const passNummer = async (db) => (await eine(db, `select 'JP-' || nextval('judopass_nr_seq') as n`)).n;
+export const passGueltigBis = (db, { id, bis }) => db.query('update lizenzen set gueltig_bis = $2::date where id = $1', [id, bis]);

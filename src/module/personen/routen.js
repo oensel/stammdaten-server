@@ -188,7 +188,7 @@ export default function routen(v2) {
         entscheidungen: objekt({ stammdaten: { type: 'object', additionalProperties: WAHL }, passfoto: WAHL, heimatverein: WAHL, lizenzen: { type: 'object', additionalProperties: WAHL } }),
       }, ['person_ids', 'grund']),
     },
-    handler: (ctx, db, { body, konten }) => dienst.zusammenfuehren(ctx, db, { ...body, konten }),
+    handler: (ctx, db, { body, konten, cfg }) => dienst.zusammenfuehren(ctx, db, { ...body, konten, kek: cfg.schluesselKek }),
   });
   v2({ method: 'POST', url: '/personen/:id/loeschen', schema: { params: mitId, body: objekt({ grund: { ...text, maxLength: 500 } }, ['grund']) }, handler: (ctx, db, { params, body, konten }) => dienst.personLoeschen(ctx, db, { id: params.id, grund: body.grund, konten }) });
   v2({ method: 'GET', url: '/personen/paesse-aufgeloester-vereine', handler: (ctx, db) => dienst.paesseAufgeloesterVereine(ctx, db) });
@@ -222,4 +222,5 @@ export default function routen(v2) {
     },
     handler: (ctx, db, { params, body }) => dienst.graduierungNacherfassen(ctx, db, { id: params.id, ...body }),
   });
+  v2({ method: 'GET', url: '/personen/:id/judopass', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.judopassLesen(ctx, db, { id: params.id }) });
 }
