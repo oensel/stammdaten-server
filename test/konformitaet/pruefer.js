@@ -11,7 +11,7 @@ export const PFEILE = {
 };
 const BLATT = ['benachrichtigung', 'audit'];
 const PIPELINE = ['zugang', 'rechte', 'lizenzen'];
-const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'benachrichtigung'];
+const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'graduierung', 'benachrichtigung'];
 // Tabellennamen, die auch Spaltennamen sind; für sie gilt nur die Prüfung an Tabellenpositionen
 const MEHRDEUTIG = ['rechte'];
 const GEMEINSAM = ['src/db.js', 'src/errors.js', 'src/passwords.js'] /* reine Technik */;
