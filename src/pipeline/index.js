@@ -46,7 +46,7 @@ async function ladeCtx(app, req) {
     const kontext = Object.freeze({ art: 'verband', id: claims.kontext.id });
     const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen, lizenzquellen: await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) });
     return baueCtx({ ...basis, kontext, rechte: {
-      app_scopes, unbestaetigt, quellen, verbandsrollen, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
+      app_scopes, unbestaetigt, quellen, verbandsrollen, eigener_rang: benutzer.eigener_rang ?? null, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
       scopes: benutzer.ist_super_admin ? wirksameScopes({ superAdmin: true }, anwendung.scopes) : [],
     } });
   }
@@ -65,7 +65,7 @@ async function ladeCtx(app, req) {
   return baueCtx({
     ...basis, kontext,
     rechte: {
-      app_scopes, geraet, unbestaetigt,
+      app_scopes, geraet, unbestaetigt, eigener_rang: benutzer.eigener_rang ?? null,
       quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte, lizenzquellen: geraet ? [] : await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) }),
       rolle: k.rolle, rechte: k.rechte, super_admin: k.super_admin,
       scopes: wirksameScopes({ rolle: k.rolle, rechte: k.rechte, superAdmin: k.super_admin }, anwendung.scopes),

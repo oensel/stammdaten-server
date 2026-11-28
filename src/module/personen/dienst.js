@@ -1234,3 +1234,22 @@ export async function migrationLaufen(ctx, db, { quelle, zeilen, trocken = true,
   }
   return bericht;
 }
+
+/**
+ * Kerndaten der Personen im Gebiet eines Verbands für Prüfungsverantwortliche (z. B. Bezirks-Dan-Beauftragte sehen Personen ab 1. Kyu, nur aktive, ohne Kontaktdaten).
+ * Gilt nur im Verbandskontext; maßgeblich ist der Datenfilter der Quelle von mitglieder:LESEN.
+ */
+export async function personenImGebiet(ctx, db, { verband_id }) {
+  if (ctx.kontext?.art !== 'verband' || ctx.kontext.id !== verband_id || ctx.rechte.geraet) throw notFound();
+  const b = listenbereich(ctx, 'mitglieder:LESEN');
+  let minRang = null; let nurAktive = false;
+  if (!(b.alle || b.verbaende.includes(verband_id))) {
+    const q = b.gefiltert.filter((x) => x.bereich.art === 'verband' && x.bereich.id === verband_id);
+    if (!q.length) throw notFound();
+    // mehrere Quellen: die weiteste gilt (niedrigster Mindestrang, aktiv nur, wenn alle es verlangen)
+    minRang = Math.min(...q.map((x) => x.filter.subjekt_min_rang ?? 0));
+    nurAktive = q.every((x) => x.filter.nur_aktive === true);
+  }
+  const vereine = await vereineImTeilbaum(ctx, db, { verband_id });
+  return { personen: await daten.personenKerndaten(db, { vereine, minRang: minRang || null, nurAktive, limit: 500 }) };
+}

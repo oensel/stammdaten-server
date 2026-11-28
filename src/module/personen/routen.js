@@ -223,4 +223,5 @@ export default function routen(v2) {
     handler: (ctx, db, { params, body }) => dienst.graduierungNacherfassen(ctx, db, { id: params.id, ...body }),
   });
   v2({ method: 'GET', url: '/personen/:id/judopass', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.judopassLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/verbaende/:id/personen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.personenImGebiet(ctx, db, { verband_id: params.id }) });
 }

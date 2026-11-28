@@ -327,7 +327,9 @@ export const teilnehmerAnmelden = (ctx, db, { pruefung_id, person_id, verein_id,
   const { id } = await daten.teilnehmerAnlegen(c, { pruefungId: pruefung_id, personId: person_id, vereinId: verein_id, art: ziel.art, stufe: ziel.stufe });
   for (const m of wahl) await daten.teilnehmerModulAnlegen(c, { teilnehmerId: id, modulId: m.id });
   if (!p.pruefungsordnung_id) await daten.pruefungStatus(c, { id: pruefung_id, status: 'geplant', ordnungId: ordnung.id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
-  return { id, angestrebt: ziel, module: wahl.map((m) => ({ id: m.id, schluessel: m.schluessel, name: m.name })) };
+  // Hinweis (kein Verbot): der Handelnde hat einen Zugriff auf diese Person, etwa als Elternteil
+  const hinweis = ctx.benutzer && await daten.hatZugriff(c, { benutzerId: ctx.benutzer.id, personId: person_id }) ? 'eigenes_kind' : null;
+  return { id, angestrebt: ziel, module: wahl.map((m) => ({ id: m.id, schluessel: m.schluessel, name: m.name })), hinweis };
 });
 
 export const teilnehmerAbmelden = (ctx, db, { pruefung_id, person_id }) => schreibeP(db, async (c) => {

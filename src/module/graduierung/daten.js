@@ -90,7 +90,7 @@ export const pruefungStatus = (db, { id, status, datum, ordnungId, von, jetzt })
 export const pruefungPlanen = (db, { id, datum, ort, titel, von }) => db.query(
   'update pruefungen set datum = coalesce($2::date, datum), ort = coalesce($3, ort), titel = coalesce($4, titel), geaendert_von = $5 where id = $1', [id, datum, ort, titel, von]);
 export const teilnehmerVon = async (db, pruefungId) => (await db.query(
-  `select t.id, t.person_id, t.verein_id, t.angestrebt_art, t.angestrebt_stufe, t.graduierung_id,
+  `select t.id, t.person_id, t.verein_id, t.angestrebt_art, t.angestrebt_stufe, t.graduierung_id, person_kerndaten(t.person_id) as person,
           coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'modul_id', m.modul_id, 'schluessel', o.schluessel, 'name', o.name, 'ergebnis', m.ergebnis) order by o.sortierung, o.schluessel)
                       from pruefung_teilnehmer_module m join module o on o.id = m.modul_id where m.teilnehmer_id = t.id), '[]'::jsonb) as module
      from pruefung_teilnehmer t where t.pruefung_id = $1 order by t.id`, [pruefungId])).rows;
@@ -163,3 +163,5 @@ export const abgleichGraduierungen = async (db, { vereine, von, bis, limit }) =>
     where verein_id = any($1::uuid[]) and change_xid::text::bigint >= $2::bigint and change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 
 export const anzahlAktive = async (db) => (await eine(db, 'select count(*)::int n from graduierungen where geloescht_am is null and zurueckgenommen_am is null')).n;
+
+export const hatZugriff = async (db, { benutzerId, personId }) => (await eine(db, 'select benutzer_hat_zugriff($1, $2) as z', [benutzerId, personId])).z;

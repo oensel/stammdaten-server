@@ -342,3 +342,10 @@ export const importKonfliktAnlegen = (db, k) => db.query(
   [k.quelle, k.vereinId, k.quelleRef, k.vorname, k.nachname, k.geburtsdatum, k.kandidat]);
 export const zaehlung = async (db) => (await eine(db,
   `select (select count(*)::int from personen where zusammengefuehrt_in is null and geloescht_am is null) as personen, (select count(*)::int from mitglieder where geloescht_am is null) as mitgliedschaften`));
+
+/** Kerndaten (ohne Kontaktdaten) der Personen mit Mitgliedschaft in den Vereinen; optional ab einem Gürtelrang und nur aktive Mitglieder. */
+export const personenKerndaten = async (db, { vereine, minRang, nurAktive, limit }) => (await db.query(
+  `select distinct pe.id, pe.vorname, pe.nachname, pe.geburtsdatum from personen pe join mitglieder m on m.person_id = pe.id
+    where m.verein_id = any($1::uuid[]) and m.geloescht_am is null and m.anonymisiert_am is null and pe.zusammengefuehrt_in is null and pe.geloescht_am is null
+      and ($2::boolean is not true or m.status = 'aktiv') and ($3::int is null or coalesce(person_rang(pe.id), 0) >= $3)
+    order by pe.nachname, pe.vorname, pe.id limit $4`, [vereine, nurAktive, minRang, limit])).rows;
