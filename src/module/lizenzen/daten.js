@@ -36,7 +36,55 @@ export const rechteDerPerson = async (db, { personId, tag }) => (await db.query(
      from lizenzen l join lizenzarten a on a.id = l.lizenzart_id join lizenzart_berechtigungen b on b.lizenzart_id = a.id
     where l.person_id = $1 and l.geloescht_am is null and l.widerrufen_am is null and a.geloescht_am is null
       and (l.gueltig_von is null or l.gueltig_von <= $2::date) and (l.gueltig_bis is null or l.gueltig_bis >= $2::date)
+      and not exists (select 1 from lizenz_aussetzungen s where s.lizenz_id = l.id and s.von <= $2::date and (s.bis is null or s.bis >= $2::date))
+      and not exists (select 1 from lizenz_aussetzungen s where s.lizenz_id = l.id and s.von <= $2::date and (s.bis is null or s.bis >= $2::date))
     order by l.id, b.recht, b.operation`, [personId, tag])).rows;
 
 /** Der Dachverband: Vorfahr mit dem größten Pfadbestand (verband_pfade darf jedes Modul lesen). */
 export const dachverbandId = async (db) => (await eine(db, 'select vorfahr_id from verband_pfade group by vorfahr_id order by count(*) desc, vorfahr_id limit 1'))?.vorfahr_id ?? null;
+
+// ---- Ausstellen, Aussetzen, Widerrufen ----
+const LIZENZ = `l.id, l.person_id, l.lizenzart_id, a.schluessel, a.name as art_name, l.nummer, l.bezeichnung, l.gueltig_von::text as gueltig_von, l.gueltig_bis::text as gueltig_bis,
+  l.gilt_in_verband_id, l.ausgestellt_von_verband_id, l.fuer_verein_id, l.saison, l.widerrufen_am, l.widerruf_grund, l.geloescht_am, l.change_seq,
+  coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'von', s.von::text, 'bis', s.bis::text, 'grund', s.grund) order by s.von) from lizenz_aussetzungen s where s.lizenz_id = l.id), '[]'::jsonb) as aussetzungen`;
+export const lizenzLesen = (db, id) => eine(db, `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where l.id = $1 and l.geloescht_am is null`, [id]);
+export const lizenzSperren = async (db, id) => {
+  if (!(await eine(db, 'select id from lizenzen where id = $1 and geloescht_am is null for update', [id]))) return undefined;
+  return lizenzLesen(db, id);
+};
+export const lizenzenVon = async (db, personId) => (await db.query(
+  `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where l.person_id = $1 and l.geloescht_am is null order by l.gueltig_bis desc nulls first, l.id`, [personId])).rows;
+export const lizenzAnlegen = (db, l) => eine(db,
+  `insert into lizenzen (lizenzart_id, person_id, nummer, bezeichnung, gueltig_von, gueltig_bis, gilt_in_verband_id, ausgestellt_von_verband_id, fuer_verein_id, saison, aussteller, ausgestellt_am, geaendert_von)
+   values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,$13) returning id`,
+  [l.lizenzartId, l.personId, l.nummer, l.bezeichnung, l.gueltigVon, l.gueltigBis, l.giltInVerbandId, l.ausgestelltVonVerbandId, l.fuerVereinId, l.saison, l.aussteller, l.ausgestelltAm, l.von]);
+export const ebeneVon = async (db, verbandId) => (await eine(db, `select count(*)::int n from verband_pfade where nachfahr_id = $1 and nachfahr_art = 'verband'`, [verbandId])).n;
+export const pfadVorhanden = async (db, vorfahrId, nachfahrId) => !!(await eine(db, 'select 1 as x from verband_pfade where vorfahr_id = $1 and nachfahr_id = $2', [vorfahrId, nachfahrId]));
+/** Wirksame (nicht widerrufene, nicht abgelaufene) Lizenzen der Art bei der Person. */
+export const aktiveDerArt = async (db, { personId, lizenzartId, tag }) => (await db.query(
+  `select id, nummer, gueltig_bis::text as gueltig_bis from lizenzen where person_id = $1 and lizenzart_id = $2 and geloescht_am is null and widerrufen_am is null
+      and (gueltig_bis is null or gueltig_bis >= $3::date) order by id`, [personId, lizenzartId, tag])).rows;
+export const widerrufen = (db, { id, jetzt, grund, von }) => db.query('update lizenzen set widerrufen_am = $2, widerruf_grund = $3, geaendert_von = $4 where id = $1', [id, jetzt, grund, von]);
+export const verlaengern = (db, { id, gueltigBis, von }) => db.query('update lizenzen set gueltig_bis = $2, geaendert_von = $3 where id = $1', [id, gueltigBis, von]);
+export const aussetzungAnlegen = (db, { lizenzId, von, bis, grund, vonBenutzer }) => eine(db,
+  'insert into lizenz_aussetzungen (lizenz_id, von, bis, grund, ausgesetzt_von) values ($1,$2,$3,$4,$5) returning id', [lizenzId, von, bis, grund, vonBenutzer]);
+
+// ---- Ablaufwarnungen ----
+export const ablaufendeLizenzen = async (db, { bis, tag }) => (await db.query(
+  `select l.id, l.person_id, l.gueltig_bis::text as gueltig_bis, a.name as art_name, l.ausgestellt_von_verband_id
+     from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
+    where l.geloescht_am is null and l.widerrufen_am is null and l.gueltig_bis is not null and l.gueltig_bis >= $2::date and l.gueltig_bis <= $1::date
+    order by l.gueltig_bis, l.id`, [bis, tag])).rows;
+export const warnungVorhanden = async (db, { lizenzId, gueltigBis, stufe }) => !!(await eine(db,
+  'select 1 as x from lizenz_warnungen where lizenz_id = $1 and gueltig_bis = $2::date and stufe = $3', [lizenzId, gueltigBis, stufe]));
+export const warnungMerken = (db, { lizenzId, gueltigBis, stufe, jetzt }) => db.query(
+  'insert into lizenz_warnungen (lizenz_id, gueltig_bis, stufe, gesendet_am) values ($1,$2::date,$3,$4) on conflict do nothing', [lizenzId, gueltigBis, stufe, jetzt]);
+
+// ---- Zusammenführen ----
+export const lizenzenUmhaengen = (db, { von, nach, vonBenutzer }) => db.query('update lizenzen set person_id = $2, geaendert_von = $3 where person_id = $1', [von, nach, vonBenutzer]);
+/** Wirksame Lizenzen einmaliger Arten (Judopass) beider Personen. */
+export const einmaligeBeiBeiden = async (db, { personIds, tag }) => (await db.query(
+  `select a.id as lizenzart_id, a.schluessel, l.person_id, l.id as lizenz_id, l.nummer, l.gueltig_bis::text as gueltig_bis
+     from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
+    where a.einmal_je_person and l.person_id = any($1::uuid[]) and l.geloescht_am is null and l.widerrufen_am is null and (l.gueltig_bis is null or l.gueltig_bis >= $2::date)
+    order by a.schluessel, l.person_id, l.id`, [personIds, tag])).rows;

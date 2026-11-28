@@ -17,7 +17,27 @@ const ART = {
   berechtigungen,
 };
 
+const datum = { type: 'string', format: 'date' };
+const text = { type: 'string', minLength: 1, maxLength: 500, pattern: '\\S' };
+const kurz = { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' };
+
 export default function routen(v2) {
+  v2({
+    method: 'POST', url: '/personen/:id/lizenzen', status: 201,
+    schema: {
+      params: mitId,
+      body: objekt({
+        lizenzart_id: uuid, nummer: kurz, bezeichnung: kurz, gilt_in_verband_id: uuid, gueltig_von: datum, gueltig_bis: datum, fuer_verein_id: uuid, saison: { type: 'string', maxLength: 20 },
+      }, ['lizenzart_id']),
+    },
+    handler: (ctx, db, { params, body }) => dienst.lizenzAusstellen(ctx, db, { person_id: params.id, ...body }),
+  });
+  v2({ method: 'POST', url: '/lizenzen/:id/widerruf', schema: { params: mitId, body: objekt({ grund: text }, ['grund']) }, handler: (ctx, db, { params, body }) => dienst.lizenzWiderrufen(ctx, db, { id: params.id, grund: body.grund }) });
+  v2({ method: 'POST', url: '/lizenzen/:id/verlaengerung', schema: { params: mitId, body: objekt({ gueltig_bis: datum }, ['gueltig_bis']) }, handler: (ctx, db, { params, body }) => dienst.lizenzVerlaengern(ctx, db, { id: params.id, gueltig_bis: body.gueltig_bis }) });
+  v2({
+    method: 'POST', url: '/lizenzen/:id/aussetzungen', status: 201, schema: { params: mitId, body: objekt({ von: datum, bis: datum, grund: text }, ['von']) },
+    handler: (ctx, db, { params, body }) => dienst.lizenzAussetzen(ctx, db, { id: params.id, ...body }),
+  });
   v2({ method: 'GET', url: '/lizenzarten', handler: (ctx, db) => dienst.lizenzartenLesen(ctx, db) });
   v2({
     method: 'POST', url: '/lizenzarten', status: 201,

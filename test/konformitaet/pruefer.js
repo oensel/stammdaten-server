@@ -3,8 +3,8 @@ import path from 'node:path';
 
 /** Erlaubte Abhängigkeiten (Spine-Diagramm). `rechte` ist die unterste Schicht; Blattmodule darf jeder rufen. */
 export const PFEILE = {
-  zugang: ['rechte'], organisation: ['rechte'], personen: ['organisation', 'rechte'], rechte: [],
-  lizenzen: ['rechte', 'personen'], graduierung: ['rechte', 'finanzen'], finanzen: ['rechte'],
+  zugang: ['rechte'], organisation: ['rechte'], personen: ['organisation', 'rechte', 'lizenzen'], rechte: [],
+  lizenzen: ['rechte', 'organisation'], graduierung: ['rechte', 'finanzen'], finanzen: ['rechte'],
   lehrgaenge: ['rechte', 'finanzen', 'lizenzen', 'graduierung'], kalender: ['rechte', 'finanzen', 'lizenzen'],
   judopass: ['rechte', 'finanzen', 'lizenzen'], abgleich: ['personen', 'graduierung', 'lizenzen'],
   benachrichtigung: [], audit: [],

@@ -61,7 +61,7 @@ export async function ladeKontext(db, benutzer, vereinId, { ohneWahl = false } =
 
 /** Benutzerzeile, wie sie ladeKontext braucht. */
 export const ladeBenutzerFuerKontext = async (db, id) =>
-  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt from benutzer where id = $1', [id])).rows[0];
+  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id from benutzer where id = $1', [id])).rows[0];
 
 /**
  * Verbandskontext (FR-15): nur wählbar, wenn der Benutzer dort eine aktive Rolle hat und einem Verein angehört (FR-14), sonst null. Vereinsrechte wirken darin nicht;
@@ -342,6 +342,12 @@ export async function pruefeAnwendungsToken(app, req, { vereinId, scope = null }
 }
 
 /** Freigegebene Vereins-Admins: [{ benutzer_id }], als Empfänger von Benachrichtigungen (Worker und Pipeline reichen sie hinein). */
+/** Empfänger für Hinweise zu einer Person: ihr Konto und die Admins ihres Heimatvereins. */
+export const ladePersonEmpfaenger = async (db, personId) => (await db.query(
+  `select benutzer_id from personen where id = $1 and benutzer_id is not null
+   union
+   select bv.benutzer_id from personen p join benutzer_vereine bv on bv.verein_id = p.heimatverein_id and bv.rolle = 'admin' and bv.status = 'freigegeben' and bv.geloescht_am is null
+    where p.id = $1`, [personId])).rows;
 export const ladeVereinsAdmins = async (db, vereinId) => (await db.query(
   `select benutzer_id from benutzer_vereine where verein_id = $1 and rolle = 'admin' and status = 'freigegeben' and geloescht_am is null`, [vereinId])).rows;
 

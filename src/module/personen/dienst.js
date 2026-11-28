@@ -2,6 +2,7 @@ import { inTransaktion } from '../../db.js';
 import { badRequest, conflict, fehler, notFound, tooMany } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
+import * as lizenzen from '../lizenzen/dienst.js';
 import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
 import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
@@ -84,6 +85,12 @@ export async function personLesen(ctx, db, { id }) {
   return ansicht(ctx, person, await mitZielen(ctx, db, person));
 }
 
+/** Lizenzen der Person (FR-18): wer die Person lesen darf, sieht ihre Lizenzen. */
+export async function lizenzenLesen(ctx, db, { id }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return lizenzen.lizenzenVon(ctx, db, { person_id: id });
+}
+
 /** FR-5: Kontaktdaten ändern Heimatverein, Person ab 14 und Benutzer mit Zugriff; andere Vereine lesen nur. */
 export const kontaktAendern = (ctx, db, { id, version, aenderung }) => inTransaktion(db, async (c) => {
   if (!Object.keys(aenderung).length) throw badRequest('Keine änderbaren Felder angegeben');
@@ -93,9 +100,6 @@ export const kontaktAendern = (ctx, db, { id, version, aenderung }) => inTransak
   if (alt.change_seq !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
   return ansicht(ctx, await daten.kontaktAendern(c, { ...alt, ...aenderung, von: ctx.benutzer.id }), z);
 });
-
-/** Für andere Module: die Person, die zu einem Benutzerkonto gehört (oder null). */
-export const personIdZuKonto = async (_ctx, db, { benutzer_id }) => (await daten.personZuKonto(db, benutzer_id))?.id ?? null;
 
 /** Eigene Person und Personen mit wirksamem Zugriff, unabhängig vom Kontext (FR-15, FR-18). */
 export async function meinePersonen(ctx, db) {
@@ -906,6 +910,7 @@ async function zusammenVorbereiten(ctx, c, ids) {
   if (!msF.some((m) => m.status === 'aktiv' && !m.geloescht_am) && dublette.heimatverein_id !== fuehrend.heimatverein_id) {
     konflikte.push({ art: 'heimatverein', fuehrend: fuehrend.heimatverein_id, dublette: dublette.heimatverein_id, standard: 'dublette' });
   }
+  konflikte.push(...await lizenzen.zusammenfuehrenKonflikte(ctx, c, { fuehrend: fuehrend.id, dublette: dublette.id }));
   return { fuehrend, dublette, msF, msD, blockiert, konflikte };
 }
 
@@ -922,10 +927,11 @@ function entscheidungenAuswerten(konflikte, e = {}) {
     return k ? (feld === null ? e[art] : e.stammdaten?.[feld]) ?? k.standard : null;
   };
   const bekannt = (art, feld = null) => konflikte.some((x) => x.art === art && (feld === null || x.feld === feld));
+  const lizenzWahl = e.lizenzen ?? {};
   const unbekannt = (e.passfoto !== undefined && !bekannt('passfoto')) || (e.heimatverein !== undefined && !bekannt('heimatverein'))
-    || Object.keys(e.stammdaten ?? {}).some((f) => !bekannt('stammdaten', f));
+    || Object.keys(e.stammdaten ?? {}).some((f) => !bekannt('stammdaten', f)) || Object.keys(lizenzWahl).some((l) => !konflikte.some((x) => x.art === 'lizenz' && x.lizenzart === l));
   if (unbekannt) throw fehler(422, 'Zu dieser Entscheidung gibt es keinen Konflikt', 'entscheidung_unbekannt');
-  return { stamm: (f) => wahl('stammdaten', f), passfoto: wahl('passfoto'), heimatverein: wahl('heimatverein') };
+  return { stamm: (f) => wahl('stammdaten', f), passfoto: wahl('passfoto'), heimatverein: wahl('heimatverein'), lizenzen: lizenzWahl };
 }
 
 /**
@@ -954,13 +960,15 @@ export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, gru
     const mitgliedschaften = await daten.mitgliedschaftenUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
     await daten.antraegeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
     if (wahl.heimatverein === 'dublette') await daten.heimatSetzenOhnePruefung(c, { id: f.id, vereinId: d.heimatverein_id, von });
+    const lizenzKonflikte = v.konflikte.filter((k) => k.art === 'lizenz');
+    const lizenzWiderrufen = await lizenzen.zusammenfuehrenLizenzen(ctx, c, { konflikte: lizenzKonflikte, wahl: wahl.lizenzen, fuehrend: f.id, dublette: d.id });
     await daten.verweiseUmschreiben(c, { von: d.id, nach: f.id });
     await daten.verweisSetzen(c, { id: d.id, fuehrend: f.id, jetzt: ctx.jetzt, von });
     await daten.aufgabenErledigtDurchZusammenfuehren(c, { personIds: [d.id, f.id], verbandId: ctx.kontext.id, jetzt: ctx.jetzt, von });
     await audit.schreiben(ctx, c, {
       aktion: 'person_zusammengefuehrt', objekt_art: 'person', objekt_id: d.id,
       alt: { person_id: d.id, heimatverein_id: d.heimatverein_id, benutzer_id: d.benutzer_id, mitgliedschaften: v.msD.map((m) => m.id) },
-      neu: { fuehrende_person_id: f.id, heimatverein_id: wahl.heimatverein === 'dublette' ? d.heimatverein_id : f.heimatverein_id, entscheidungen: entscheidungen ?? {}, mitgliedschaften, zugriffe },
+      neu: { fuehrende_person_id: f.id, heimatverein_id: wahl.heimatverein === 'dublette' ? d.heimatverein_id : f.heimatverein_id, entscheidungen: entscheidungen ?? {}, mitgliedschaften, zugriffe, lizenzen_widerrufen: lizenzWiderrufen },
       grund,
     });
     // Die betroffenen Vereine erfahren es

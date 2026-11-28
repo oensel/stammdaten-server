@@ -1,11 +1,17 @@
 import { inTransaktion } from '../../db.js';
 import { conflict, fehler, notFound } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
-import { personIdZuKonto } from '../personen/dienst.js';
+import * as benachrichtigung from '../benachrichtigung/dienst.js';
+import { fristFuer } from '../organisation/dienst.js';
 import { darf, datenfilterNachIds, kennt, ladeZiel } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 const VERSTOSS = {
+  lizenz_aussetzung_ueberlappt: [409, 'Die Aussetzung überschneidet sich mit einer anderen', 'aussetzung_ueberlappt'],
+  lizenzen_art_nummer_uq: [409, 'Diese Nummer ist für die Lizenzart schon vergeben', 'nummer_vergeben'],
+  lizenzen_person_id_fkey: [404, 'Nicht gefunden', 'nicht_gefunden'],
+  lizenzen_gilt_in_verband_id_fkey: [404, 'Nicht gefunden', 'nicht_gefunden'],
+  lizenzen_fuer_verein_id_fkey: [404, 'Nicht gefunden', 'nicht_gefunden'],
   lizenzarten_schluessel_key: [409, 'Diesen Schlüssel gibt es schon', 'schluessel_vorhanden'],
 };
 async function schreibe(db, fn) {
@@ -88,8 +94,7 @@ export const lizenzartLoeschen = (ctx, db, { id }) => schreibe(db, async (c) => 
  * Rechtequellen aus gültigen Lizenzen des Benutzers (E104): je Lizenz eine Quelle mit den Berechtigungen der Art, im Bereich
  * des Geltungsverbands (bundesweit: der DJB). Die Pipeline reicht sie an die Rechteentscheidung weiter.
  */
-export async function lizenzquellen(ctx, db, { benutzerId, jetzt }) {
-  const personId = await personIdZuKonto(ctx, db, { benutzer_id: benutzerId });
+export async function lizenzquellen(ctx, db, { personId, jetzt }) {
   if (!personId) return [];
   const zeilen = await daten.rechteDerPerson(db, { personId, tag: jetzt.toISOString().slice(0, 10) });
   if (!zeilen.length) return [];
@@ -106,4 +111,155 @@ export async function lizenzquellen(ctx, db, { benutzerId, jetzt }) {
     nachLizenz.set(z.lizenz_id, q);
   }
   return [...nachLizenz.values()];
+}
+
+// ---- Ausstellen, Aussetzen, Widerrufen (FR-27) ----
+const EBENEN = { 1: 'dachverband', 2: 'landesverband', 3: 'bezirk', 4: 'kreis' };
+const tagVon = (d) => d.toISOString().slice(0, 10);
+const plusMonate = (tag, n) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return tagVon(d); };
+const plusTage = (tag, n) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return tagVon(d); };
+
+/** Wirksam am Tag? Zeitraum, Widerruf und Aussetzung zählen; Abgelaufenes bleibt als Historie. */
+export const wirksam = (l, tag) => !l.widerrufen_am && !l.geloescht_am && (!l.gueltig_von || l.gueltig_von <= tag) && (!l.gueltig_bis || l.gueltig_bis >= tag)
+  && !l.aussetzungen.some((a) => a.von <= tag && (!a.bis || a.bis >= tag));
+const lizenzSicht = (l, tag) => { const { geloescht_am, ...rest } = l; return { ...rest, wirksam: wirksam(l, tag) }; };
+
+/** Lizenzen einer Person für den Aufrufer, der die Person schon lesen darf (das Modul personen prüft das). */
+export async function lizenzenVon(ctx, db, { person_id }) {
+  const tag = tagVon(ctx.jetzt);
+  return { lizenzen: (await daten.lizenzenVon(db, person_id)).map((l) => lizenzSicht(l, tag)) };
+}
+
+/** Der ausstellende Verband ist der aktive Verbandskontext; seine Ebene muss die Lizenzart erlauben. */
+export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, nummer = null, bezeichnung = null, gilt_in_verband_id = null, gueltig_von = null, gueltig_bis = null, fuer_verein_id = null, saison = null }) {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (!darf(ctx, 'lizenz:ANLEGEN', await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw notFound();
+  return schreibe(db, async (c) => {
+    const art = await daten.artLesen(c, lizenzart_id);
+    if (!art) throw notFound();
+    const ebene = EBENEN[await daten.ebeneVon(c, ctx.kontext.id)];
+    if (!art.ausstellende_ebenen.includes(ebene)) throw fehler(422, 'Diese Ebene darf die Lizenzart nicht ausstellen', 'aussteller_unzulaessig');
+    if (art.geltung === 'verband') {
+      if (!gilt_in_verband_id) throw fehler(422, 'Der Geltungsbereich fehlt', 'geltungsbereich_fehlt');
+      if (!await daten.pfadVorhanden(c, ctx.kontext.id, gilt_in_verband_id)) throw fehler(422, 'Der Geltungsbereich liegt außerhalb deines Verbands', 'geltungsbereich_ausserhalb');
+    } else if (gilt_in_verband_id) throw fehler(422, 'Diese Lizenzart gilt bundesweit', 'geltungsbereich_unzulaessig');
+    if (art.braucht_verein && !fuer_verein_id) throw fehler(422, 'Die Lizenz gilt für einen Verein; der Verein fehlt', 'verein_fehlt');
+    if (!art.braucht_verein && fuer_verein_id) throw fehler(422, 'Diese Lizenzart gilt nicht für einen Verein', 'verein_unzulaessig');
+    const heute = tagVon(ctx.jetzt);
+    const von = gueltig_von ?? heute;
+    const bis = gueltig_bis ?? (art.standard_laufzeit_monate ? plusMonate(von, art.standard_laufzeit_monate) : null);
+    if (bis && bis < von) throw fehler(422, 'Das Ende liegt vor dem Beginn', 'zeitraum_ungueltig');
+    if (art.einmal_je_person && (await daten.aktiveDerArt(c, { personId: person_id, lizenzartId: lizenzart_id, tag: heute })).length) {
+      throw conflict('Die Person hat diese Lizenz schon', 'lizenz_einmalig');
+    }
+    const { id } = await daten.lizenzAnlegen(c, {
+      lizenzartId: lizenzart_id, personId: person_id, nummer, bezeichnung, gueltigVon: von, gueltigBis: bis, giltInVerbandId: gilt_in_verband_id,
+      ausgestelltVonVerbandId: ctx.kontext.id, fuerVereinId: fuer_verein_id, saison, aussteller: null, ausgestelltAm: heute, von: ctx.benutzer.id,
+    });
+    const neu = await daten.lizenzLesen(c, id);
+    await audit.schreiben(ctx, c, { aktion: 'lizenz_ausgestellt', objekt_art: 'lizenz', objekt_id: id, neu });
+    return lizenzSicht(neu, heute);
+  });
+}
+
+/** Wer die Lizenz ausgestellt hat (oder ein Verband darüber; Altlizenzen ohne Aussteller: der DJB) ändert sie; sonst 404. */
+async function eigeneLizenz(ctx, c, id, recht) {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  const l = await daten.lizenzSperren(c, id);
+  if (!l) throw notFound();
+  const bereich = l.ausgestellt_von_verband_id ?? await daten.dachverbandId(c);
+  if (!darf(ctx, recht, await ladeZiel(ctx, c, { verbaende: [bereich] }))) throw notFound();
+  return l;
+}
+
+export const lizenzWiderrufen = (ctx, db, { id, grund }) => schreibe(db, async (c) => {
+  const alt = await eigeneLizenz(ctx, c, id, 'lizenz:AENDERN');
+  if (alt.widerrufen_am) throw conflict('Die Lizenz ist schon widerrufen', 'status_unzulaessig');
+  await daten.widerrufen(c, { id, jetzt: ctx.jetzt, grund, von: ctx.benutzer.id });
+  const neu = await daten.lizenzLesen(c, id);
+  await audit.schreiben(ctx, c, { aktion: 'lizenz_widerrufen', objekt_art: 'lizenz', objekt_id: id, alt, neu, grund });
+  return lizenzSicht(neu, tagVon(ctx.jetzt));
+});
+
+export const lizenzVerlaengern = (ctx, db, { id, gueltig_bis }) => schreibe(db, async (c) => {
+  const alt = await eigeneLizenz(ctx, c, id, 'lizenz:AENDERN');
+  if (alt.widerrufen_am) throw conflict('Die Lizenz ist widerrufen', 'status_unzulaessig');
+  if (alt.gueltig_bis && gueltig_bis <= alt.gueltig_bis) throw fehler(422, 'Die Verlängerung muss über das bisherige Ende hinausgehen', 'zeitraum_ungueltig');
+  await daten.verlaengern(c, { id, gueltigBis: gueltig_bis, von: ctx.benutzer.id });
+  const neu = await daten.lizenzLesen(c, id);
+  await audit.schreiben(ctx, c, { aktion: 'lizenz_verlaengert', objekt_art: 'lizenz', objekt_id: id, alt, neu });
+  return lizenzSicht(neu, tagVon(ctx.jetzt));
+});
+
+/** Aussetzen verlangt lizenz_aussetzung:ANLEGEN beim Aussteller; nur für Lizenzarten, die aussetzbar sind. */
+export const lizenzAussetzen = (ctx, db, { id, von, bis = null, grund = null }) => schreibe(db, async (c) => {
+  const alt = await eigeneLizenz(ctx, c, id, 'lizenz_aussetzung:ANLEGEN');
+  const art = await daten.artLesen(c, alt.lizenzart_id);
+  if (!art.aussetzbar) throw fehler(422, 'Diese Lizenzart lässt sich nicht aussetzen', 'nicht_aussetzbar');
+  if (alt.widerrufen_am) throw conflict('Die Lizenz ist widerrufen', 'status_unzulaessig');
+  if (bis && bis < von) throw fehler(422, 'Das Ende liegt vor dem Beginn', 'zeitraum_ungueltig');
+  await daten.aussetzungAnlegen(c, { lizenzId: id, von, bis, grund, vonBenutzer: ctx.benutzer.id });
+  const neu = await daten.lizenzLesen(c, id);
+  await audit.schreiben(ctx, c, { aktion: 'lizenz_ausgesetzt', objekt_art: 'lizenz', objekt_id: id, alt, neu, grund });
+  return lizenzSicht(neu, tagVon(ctx.jetzt));
+});
+
+/**
+ * Job: warnt zu den Fristen lizenzablauf_warnung_1/_2 (fristFuer des Ausstellers, sonst des DJB), je Lizenz, Ablaufdatum und Stufe genau einmal.
+ * `empfaengerVon(db, personId)` liefert die Empfänger (Konto der Person, Admins des Heimatvereins).
+ */
+export async function ablaufWarnen(ctx, db, { empfaengerVon }) {
+  const heute = tagVon(ctx.jetzt);
+  const djb = await daten.dachverbandId(db);
+  const stufen = new Map(); let gewarnt = 0;
+  const fristen = async (verband) => {
+    if (!stufen.has(verband)) {
+      const tage = [];
+      for (const art of ['lizenzablauf_warnung_1', 'lizenzablauf_warnung_2']) {
+        const f = await fristFuer(ctx, db, { art, verband_id: verband });
+        tage.push(f.einheit === 'monate' ? Math.round(f.wert * 30.4) : f.wert);
+      }
+      stufen.set(verband, tage.sort((a, b) => b - a));
+    }
+    return stufen.get(verband);
+  };
+  for (const l of await daten.ablaufendeLizenzen(db, { bis: plusTage(heute, 400), tag: heute })) {
+    const tage = await fristen(l.ausgestellt_von_verband_id ?? djb);
+    // Die engste erreichte Stufe gilt; eine früher erreichte, aber nie gesendete Stufe entfällt
+    const rest = Math.round((new Date(`${l.gueltig_bis}T00:00:00Z`) - new Date(`${heute}T00:00:00Z`)) / 86_400_000);
+    const erreicht = tage.filter((t) => rest <= t);
+    if (!erreicht.length) continue;
+    const stufe = Math.min(...erreicht);
+    await inTransaktion(db, async (c) => {
+      if (await daten.warnungVorhanden(c, { lizenzId: l.id, gueltigBis: l.gueltig_bis, stufe })) return;
+      await daten.warnungMerken(c, { lizenzId: l.id, gueltigBis: l.gueltig_bis, stufe, jetzt: ctx.jetzt });
+      await benachrichtigung.senden(ctx, c, { empfaenger: await empfaengerVon(c, l.person_id), art: 'lizenz_laeuft_ab', daten: { lizenz: l.art_name, bis: l.gueltig_bis } });
+      gewarnt++;
+    });
+  }
+  return { gewarnt };
+}
+
+// ---- Zusammenführen (Story 3.11): Lizenzen wandern mit den Mitgliedschaften; einmalige Arten (Judopass) bleiben nur einmal ----
+/** Konflikte: eine einmalige Lizenzart, die beide wirksam besitzen. Standard: die führende Person behält. */
+export async function zusammenfuehrenKonflikte(ctx, db, { fuehrend, dublette }) {
+  const zeilen = await daten.einmaligeBeiBeiden(db, { personIds: [fuehrend, dublette], tag: tagVon(ctx.jetzt) });
+  const konflikte = [];
+  const sicht = (z) => ({ id: z.lizenz_id, nummer: z.nummer, gueltig_bis: z.gueltig_bis });
+  for (const schluessel of new Set(zeilen.map((z) => z.schluessel))) {
+    const f = zeilen.filter((z) => z.schluessel === schluessel && z.person_id === fuehrend).map(sicht);
+    const d = zeilen.filter((z) => z.schluessel === schluessel && z.person_id === dublette).map(sicht);
+    if (f.length && d.length) konflikte.push({ art: 'lizenz', lizenzart: schluessel, fuehrend: f, dublette: d, standard: 'fuehrend' });
+  }
+  return konflikte;
+}
+/** Die verlierende Seite je Konflikt wird widerrufen („Zusammengeführt“); alle anderen Lizenzen gehören danach der führenden Person. */
+export async function zusammenfuehrenLizenzen(ctx, db, { konflikte, wahl, fuehrend, dublette }) {
+  let widerrufen = 0;
+  for (const k of konflikte) {
+    const verlierer = (wahl[k.lizenzart] ?? k.standard) === 'fuehrend' ? k.dublette : k.fuehrend;
+    for (const l of verlierer) { await daten.widerrufen(db, { id: l.id, jetzt: ctx.jetzt, grund: 'Zusammengeführt', von: ctx.benutzer.id }); widerrufen++; }
+  }
+  await daten.lizenzenUmhaengen(db, { von: dublette, nach: fuehrend, vonBenutzer: ctx.benutzer.id });
+  return widerrufen;
 }

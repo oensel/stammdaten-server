@@ -185,7 +185,7 @@ export default function routen(v2) {
     schema: {
       body: objekt({
         person_ids: paar, grund: { ...text, maxLength: 500 },
-        entscheidungen: objekt({ stammdaten: { type: 'object', additionalProperties: WAHL }, passfoto: WAHL, heimatverein: WAHL }),
+        entscheidungen: objekt({ stammdaten: { type: 'object', additionalProperties: WAHL }, passfoto: WAHL, heimatverein: WAHL, lizenzen: { type: 'object', additionalProperties: WAHL } }),
       }, ['person_ids', 'grund']),
     },
     handler: (ctx, db, { body, konten }) => dienst.zusammenfuehren(ctx, db, { ...body, konten }),
@@ -199,4 +199,5 @@ export default function routen(v2) {
   });
   v2({ method: 'GET', url: '/ich/auskunft', handler: (ctx, db) => dienst.auskunftLesen(ctx, db) });
   v2({ method: 'GET', url: '/personen/:id/auskunft', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.auskunftLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/personen/:id/lizenzen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.lizenzenLesen(ctx, db, { id: params.id }) });
 }
