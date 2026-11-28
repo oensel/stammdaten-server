@@ -22,6 +22,7 @@ export const ARTEN = Object.freeze({
   zahlungsweise_gewechselt: ({ art, ab }) => ({ titel: 'Zahlungsweise eines Vereins', text: `Ein Verein zahlt ab ${ab} per ${art === 'lastschrift' ? 'Lastschrift' : 'Überweisung'}.` }),
   zahlungserinnerung: ({ referenz, betrag }) => ({ titel: 'Zahlungserinnerung', text: `Die Forderung ${referenz} über ${betrag} € ist noch offen. Bitte begleiche sie; es folgt keine weitere Mahnung.` }),
   mandat_laeuft_ab: ({ bis }) => ({ titel: 'SEPA-Mandat läuft ab', text: `Dein SEPA-Mandat verfällt am ${bis}, weil es lange nicht genutzt wurde. Bitte erteile es neu, wenn es weiter gelten soll.` }),
+  eltern_zahlung_beendet: () => ({ titel: 'Zahlung über das Konto der Eltern endet', text: 'Der Zugriff für die Zahlung offener Forderungen endet (Volljährigkeit). Die offenen Forderungen sind jetzt per Überweisung zu zahlen.' }),
   person_geloescht: () => ({ titel: 'Person gelöscht', text: 'Der Landesverband hat eine versehentlich angelegte, leere Person gelöscht.' }),
   transfer_eingegangen: () => ({ titel: 'Neuer Transfer', text: 'Ein Verein hat ein Mitglied an euch gesendet. Bitte annehmen oder ablehnen.' }),
   transfer_entschieden: ({ ergebnis }) => ({ titel: 'Transfer', text: `Der gesendete Transfer wurde ${ergebnis}.` }),

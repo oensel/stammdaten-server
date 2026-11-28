@@ -221,3 +221,25 @@ it('10.7: CAMT-Lesen erkennt Buchung, Betrag, Referenz und Storno; pain.008 hat 
   expect(x).toContain('LV &amp; Co');
   expect((x.match(/<DrctDbtTxInf>/g) ?? []).length).toBe(2);
 });
+
+it('10.2: Ein Elternteil zahlt für das Kind mit eigenem Konto; endet der Zugriff, geht die Forderung auf Überweisung und beide erfahren es', async () => {
+  const eltern = (await q(`select id from benutzer where benutzername = 'eltern1'`))[0].id;
+  const elternPerson = (await q(`insert into personen (vorname, nachname, geburtsdatum, heimatverein_id, benutzer_id) select 'Elke', 'Eltern', '1975-05-05', $1, $2 returning id`, [jc, eltern]).catch(async () => {
+    const [{ person_id }] = await q(`insert into mitglieder (verein_id, mitgliedsnr, vorname, nachname) values ($1, 77, 'Elke', 'Eltern') returning person_id`, [jc]);
+    await q(`update personen set geburtsdatum = '1975-05-05', benutzer_id = $2 where id = $1`, [person_id, eltern]);
+    return [{ id: person_id }];
+  }))[0].id;
+  await q(`insert into personen_zugriffe (person_id, benutzer_id, art, umfang, erteilt_am) values ($1, $2, 'erziehungsberechtigt', 'lesen', now()) on conflict do nothing`, [schuelerPerson, eltern]).catch(() => {});
+  const f = await forderung({ person: schuelerPerson, cent: 800, art: 'pruefungsgebuehr_kyu' });
+  const elternT = await tok('eltern1');
+  const r = await api('POST', `/v2/personen/${schuelerPerson}/forderungen/zahlung-uebernehmen`, null, elternT);
+  expect(r.body.forderungen).toBe(1);
+  expect((await q('select zahlungspflichtiger_person_id from forderungen where id = $1', [f.id]))[0].zahlungspflichtiger_person_id).toBe(elternPerson);
+  expect((await api('POST', `/v2/personen/${schuelerPerson}/forderungen/zahlung-uebernehmen`, null, trainerT)).status).toBe(404); // ohne Zugriff
+  // das Kind wird 18: der Zugriff ruht
+  await q(`update personen_zugriffe set ruht_seit = now() where person_id = $1 and benutzer_id = $2`, [schuelerPerson, eltern]);
+  expect(await lauf('elternzahlung', '2026-06-20')).toEqual({ beendet: 1 });
+  expect((await q('select zahlungspflichtiger_person_id, zahlungsweise from forderungen where id = $1', [f.id]))[0]).toEqual({ zahlungspflichtiger_person_id: null, zahlungsweise: 'ueberweisung' });
+  expect((await q(`select count(*)::int n from nachrichten where art = 'eltern_zahlung_beendet'`))[0].n).toBeGreaterThanOrEqual(1);
+  expect(await lauf('elternzahlung', '2026-06-21')).toEqual({ beendet: 0 });
+});

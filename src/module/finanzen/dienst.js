@@ -279,5 +279,5 @@ export const zahlstatusMelden = (ctx, db, { id, status }) => inTransaktion(db, a
 
 
 // Jobs des Moduls (Worker) und Abrechnung: die öffentliche Schnittstelle bleibt dienst.js
-export { mandateTageslauf, monatsabrechnung, umsaetzeAbrufen, zahlungserinnerungen } from './abrechnung.js';
+export { elternZahlungenPruefen, elternZahlungUebernehmen, mandateTageslauf, monatsabrechnung, umsaetzeAbrufen, zahlungserinnerungen } from './abrechnung.js';
 export { finanzMigration } from './zahlung.js';

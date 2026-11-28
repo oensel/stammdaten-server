@@ -130,7 +130,7 @@ export const zahlungsweiseSystem = (db, z) => db.query(
 // Rechnungslauf
 export const laufSperre = async (db, verbandId) => (await eine(db, `select pg_try_advisory_xact_lock(hashtextextended('rechnungslauf:' || $1::text, 0)) as ok`, [verbandId])).ok;
 export const personenforderungenOffen = async (db, verbandId) => (await db.query(
-  `select id, zahler_person_id, betrag_cent, art, referenz, leistungsdatum::text as leistungsdatum from forderungen
+  `select id, zahler_person_id, zahlungspflichtiger_person_id, betrag_cent, art, referenz, leistungsdatum::text as leistungsdatum from forderungen
     where empfaenger_verband_id = $1 and zahler_person_id is not null and status = 'offen' and rechnungslauf_id is null and abrechnung_id is null and betrag_cent > 0 order by leistungsdatum, id`, [verbandId])).rows;
 export const laufAnlegen = (db, { verbandId, von, einzugAm }) => eine(db, 'insert into rechnungslaeufe (verband_id, gestartet_von, einzug_am) values ($1,$2,$3::date) returning id', [verbandId, von, einzugAm]);
 export const laufDateien = (db, { id, dateien, fehlerliste }) => db.query('update rechnungslaeufe set dateien = $2::jsonb, fehlerliste = $3::jsonb where id = $1', [id, JSON.stringify(dateien), JSON.stringify(fehlerliste)]);
@@ -188,3 +188,12 @@ export const mandatNachReferenz = (db, referenz) => eine(db, 'select id from man
 export const zahlungsweiseErste = async (db, z) => (await db.query(
   `insert into verein_zahlungsweise (verein_id, verband_id, art, mandat_id, gueltig_ab, geaendert_von, grund) values ($1,$2,$3,$4,$5::date,null,'Migration') on conflict (verein_id, verband_id, gueltig_ab) do nothing`,
   [z.vereinId, z.verbandId, z.art, z.mandatId, z.gueltigAb])).rowCount === 1;
+
+// ---- Eltern zahlen für ihr Kind (Story 10.2) ----
+export const zahlungspflichtigeSetzen = async (db, { zahlerPersonId, zahlungspflichtigerId }) => (await db.query(
+  `update forderungen set zahlungspflichtiger_person_id = $2 where zahler_person_id = $1 and status in ('offen', 'zurueckgestellt') and rechnungslauf_id is null and abrechnung_id is null`, [zahlerPersonId, zahlungspflichtigerId])).rowCount;
+export const benutzerHatZugriff = async (db, { benutzerId, personId }) => (await eine(db, 'select benutzer_hat_zugriff($1, $2) as z', [benutzerId, personId])).z;
+export const elternForderungen = async (db) => (await db.query(
+  `select id, zahler_person_id, zahlungspflichtiger_person_id, rechnungslauf_id from forderungen where zahlungspflichtiger_person_id is not null and status in ('offen', 'abgerechnet', 'zurueckgestellt') order by id`)).rows;
+export const elternZahlungEnde = (db, id) => db.query(
+  `update forderungen set zahlungspflichtiger_person_id = null, zahlungsweise = case when rechnungslauf_id is null then 'ueberweisung' else zahlungsweise end, mandat_id = case when rechnungslauf_id is null then null else mandat_id end where id = $1`, [id]);

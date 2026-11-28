@@ -134,8 +134,9 @@ async function dateienBauen(ctx, c, { verbandId, einzugAm, forderungen, kek, msg
   const gl = await daten.verbandKonto(c, verbandId);
   const lastschrift = []; const ueberweisung = []; const fehler = []; const gewaehlt = [];
   for (const f of forderungen) {
-    const m = await daten.mandatDesPayers(c, { personId: f.zahler_person_id, vereinId: null, verbandId });
-    const b = await daten.personBuergerlich(c, f.zahler_person_id);
+    const zahlt = f.zahlungspflichtiger_person_id ?? f.zahler_person_id; // der Elternteil zahlt mit seinem eigenen Konto
+    const m = await daten.mandatDesPayers(c, { personId: zahlt, vereinId: null, verbandId });
+    const b = await daten.personBuergerlich(c, zahlt);
     if (m && m.art === 'core' && b.email) {
       const md = await daten.mandatMitKonto(c, m.id);
       lastschrift.push({ f, m, md }); gewaehlt.push({ id: f.id, zahlungsweise: 'lastschrift', mandatId: m.id });
@@ -324,3 +325,31 @@ export const sepaEinreichen = (ctx, db, { lauf_id, port, tan }) => inTransaktion
   await daten.laufStatus(c, { id: lauf_id, status: 'eingereicht', jetzt: ctx.jetzt });
   return { id: lauf_id, status: 'eingereicht' };
 });
+
+// ---- Eltern zahlen für ihr Kind (Story 10.2) ----
+/** Ein Elternteil mit wirksamem Zugriff übernimmt die offenen Forderungen seines Kindes: sie werden mit seinem Konto eingezogen. */
+export const elternZahlungUebernehmen = (ctx, db, { person_id }) => inTransaktion(db, async (c) => {
+  if (ctx.rechte.geraet || !ctx.benutzer?.person_id) throw notFound();
+  if (!await daten.benutzerHatZugriff(c, { benutzerId: ctx.benutzer.id, personId: person_id })) throw notFound();
+  return { forderungen: await daten.zahlungspflichtigeSetzen(c, { zahlerPersonId: person_id, zahlungspflichtigerId: ctx.benutzer.person_id }) };
+});
+
+/**
+ * Tageslauf: Endet der Zugriff des zahlenden Elternteils (das Kind wird 18 und der Zugriff ruht), gehen die offenen Forderungen auf Überweisung,
+ * und Elternteil und Kind werden benachrichtigt.
+ */
+export async function elternZahlungenPruefen(ctx, db) {
+  let beendet = 0;
+  for (const f of await daten.elternForderungen(db)) {
+    await inTransaktion(db, async (c) => {
+      const elternBenutzer = await daten.personBenutzer(c, f.zahlungspflichtiger_person_id);
+      if (elternBenutzer && await daten.benutzerHatZugriff(c, { benutzerId: elternBenutzer, personId: f.zahler_person_id })) return;
+      await daten.elternZahlungEnde(c, f.id);
+      const kind = await daten.personBenutzer(c, f.zahler_person_id);
+      const empf = [elternBenutzer, kind].filter(Boolean).map((benutzer_id) => ({ benutzer_id }));
+      if (empf.length) await benachrichtigung.senden(ctx, c, { empfaenger: empf, art: 'eltern_zahlung_beendet', daten: {} });
+      beendet++;
+    });
+  }
+  return { beendet };
+}

@@ -95,4 +95,5 @@ export default function routen(v2) {
   v2({ method: 'POST', url: '/forderungen/:id/ruecklastschrift', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.forderungRuecklastschrift(ctx, db, { id: params.id }) });
   v2({ method: 'GET', url: '/verbaende/:id/mahnungen', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.mahnungenExportieren(ctx, db, { verband_id: params.id }) });
   v2({ method: 'GET', url: '/verbaende/:id/klaerliste', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.klaerlisteLesen(ctx, db, { verband_id: params.id }) });
+  v2({ method: 'POST', url: '/personen/:id/forderungen/zahlung-uebernehmen', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.elternZahlungUebernehmen(ctx, db, { person_id: params.id }) });
 }
