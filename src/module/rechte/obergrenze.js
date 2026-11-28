@@ -6,6 +6,8 @@ const JE_RECHT = {
   verbandsbaum: 'verband:verwalten', fristen: 'verband:verwalten', verbandsrolle: 'verband:verwalten',
   lizenz_aussetzung: 'lizenzen:schreiben',
   fuehrungszeugnis: 'mitglieder:efz',
+  gebuehren: 'vereine:finanzen',
+  forderungen: 'forderungen:verein',
   personen: 'mitglieder:verwaltung', personen_zusammenfuehrung: 'mitglieder:verwaltung',
 };
 const LESEN_SCHREIBEN = {
