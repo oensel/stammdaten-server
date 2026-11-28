@@ -92,3 +92,39 @@ export const einmaligeBeiBeiden = async (db, { personIds, tag }) => (await db.qu
      from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
     where a.einmal_je_person and l.person_id = any($1::uuid[]) and l.geloescht_am is null and l.widerrufen_am is null and (l.gueltig_bis is null or l.gueltig_bis >= $2::date)
     order by a.schluessel, l.person_id, l.id`, [personIds, tag])).rows;
+
+// ---- Führungszeugnis-Einsichten (§ 72a SGB VIII): nur die Einsicht, kein Dokument ----
+const FZ = `l.id, l.person_id, l.eingesehen_von_verein_id as verein_id, l.ausgestellt_am::text as ausgestellt_am, l.eingesehen_am::text as eingesehen_am, l.gueltig_bis::text as gueltig_bis,
+  l.einschlaegig_verurteilt, l.taetigkeit_beendet_am::text as taetigkeit_beendet_am, l.loeschen_ab::text as loeschen_ab`;
+export const einsichtErfassen = (db, e) => eine(db,
+  `insert into lizenzen (lizenzart_id, person_id, ausgestellt_am, gueltig_von, gueltig_bis, einschlaegig_verurteilt, eingesehen_von_verein_id, eingesehen_am, geaendert_von)
+   select a.id, $1, $2::date, $3::date, $4::date, $5, $6, $3::date, $7 from lizenzarten a where a.schluessel = 'fuehrungszeugnis'
+   on conflict (person_id, lizenzart_id, eingesehen_von_verein_id) where eingesehen_von_verein_id is not null
+   do update set ausgestellt_am = excluded.ausgestellt_am, gueltig_von = excluded.gueltig_von, gueltig_bis = excluded.gueltig_bis, einschlaegig_verurteilt = excluded.einschlaegig_verurteilt,
+                 eingesehen_am = excluded.eingesehen_am, taetigkeit_beendet_am = null, loeschen_ab = null, erinnert_am = null, geaendert_von = excluded.geaendert_von
+   returning id`, [e.personId, e.ausgestelltAm, e.eingesehenAm, e.gueltigBis, e.verurteilt, e.vereinId, e.von]);
+export const einsichtLesen = (db, id) => eine(db, `select ${FZ} from lizenzen l where l.id = $1 and l.eingesehen_von_verein_id is not null and l.geloescht_am is null`, [id]);
+export const einsichtenDesVereins = async (db, vereinId) => (await db.query(
+  `select ${FZ} from lizenzen l where l.eingesehen_von_verein_id = $1 and l.geloescht_am is null order by l.eingesehen_am desc, l.id`, [vereinId])).rows;
+export const einsichtDesVereins = (db, { vereinId, personId }) => eine(db,
+  `select ${FZ} from lizenzen l where l.eingesehen_von_verein_id = $1 and l.person_id = $2 and l.geloescht_am is null`, [vereinId, personId]);
+export const einsichtenAndererVereine = async (db, { vereinId, personId, tag }) => (await db.query(
+  `select l.gueltig_bis::text as gueltig_bis from lizenzen l where l.person_id = $2 and l.eingesehen_von_verein_id is not null and l.eingesehen_von_verein_id <> $1
+      and l.geloescht_am is null and l.taetigkeit_beendet_am is null and l.gueltig_bis >= $3::date order by l.gueltig_bis desc`, [vereinId, personId, tag])).rows;
+export const taetigkeitBeenden = (db, { personId, vereinId, tag, loeschenAb }) => db.query(
+  `update lizenzen set taetigkeit_beendet_am = $3::date, loeschen_ab = $4::date
+    where person_id = $1 and eingesehen_von_verein_id = $2 and geloescht_am is null and taetigkeit_beendet_am is null`, [personId, vereinId, tag, loeschenAb]);
+export const einsichtFuerBeendenSperren = (db, { vereinId, personId }) => eine(db,
+  `select l.id from lizenzen l where l.eingesehen_von_verein_id = $1 and l.person_id = $2 and l.geloescht_am is null and l.taetigkeit_beendet_am is null for update`, [vereinId, personId]);
+export const faelligeLoeschungen = async (db, tag) => (await db.query(
+  `select id, person_id, eingesehen_von_verein_id as verein_id from lizenzen where eingesehen_von_verein_id is not null and loeschen_ab is not null and loeschen_ab <= $1::date order by id`, [tag])).rows;
+export const einsichtEndgueltigLoeschen = async (db, id) => {
+  await db.query('delete from lizenz_warnungen where lizenz_id = $1', [id]);
+  await db.query('delete from lizenz_aussetzungen where lizenz_id = $1', [id]);
+  await db.query('delete from lizenzen where id = $1', [id]);
+};
+/** Laufende Einsichten (Tätigkeit nicht beendet) mit dem Bezugsdatum der letzten Erinnerung bzw. Einsicht. */
+export const laufendeEinsichten = async (db) => (await db.query(
+  `select id, eingesehen_von_verein_id as verein_id, coalesce(erinnert_am, eingesehen_am)::text as bezug
+     from lizenzen where eingesehen_von_verein_id is not null and geloescht_am is null and taetigkeit_beendet_am is null order by id`)).rows;
+export const erinnert = (db, { id, tag }) => db.query('update lizenzen set erinnert_am = $2::date where id = $1', [id, tag]);

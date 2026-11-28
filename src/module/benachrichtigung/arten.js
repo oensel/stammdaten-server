@@ -14,6 +14,7 @@ export const ARTEN = Object.freeze({
   antrag_verfallen: ({ verein }) => ({ titel: 'Mitgliedschaftsantrag verfallen', text: `Der Antrag auf Mitgliedschaft im Verein ${verein} ist ohne Entscheidung verfallen.` }),
   person_zusammengefuehrt: () => ({ titel: 'Personen zusammengeführt', text: 'Der Landesverband hat zwei Datensätze derselben Person zusammengeführt. Die Mitgliedschaften bleiben bestehen.' }),
   lizenz_laeuft_ab: ({ lizenz, bis }) => ({ titel: 'Lizenz läuft ab', text: `Die Lizenz ${lizenz} läuft am ${bis} ab. Bitte rechtzeitig verlängern.` }),
+  fuehrungszeugnis_erinnerung: () => ({ titel: 'Führungszeugnis-Einsicht', text: 'Eine Einsicht ins erweiterte Führungszeugnis liegt über ein Jahr zurück. Bitte prüft, ob die Tätigkeit fortbesteht, und beendet sie sonst.' }),
   person_geloescht: () => ({ titel: 'Person gelöscht', text: 'Der Landesverband hat eine versehentlich angelegte, leere Person gelöscht.' }),
   transfer_eingegangen: () => ({ titel: 'Neuer Transfer', text: 'Ein Verein hat ein Mitglied an euch gesendet. Bitte annehmen oder ablehnen.' }),
   transfer_entschieden: ({ ergebnis }) => ({ titel: 'Transfer', text: `Der gesendete Transfer wurde ${ergebnis}.` }),

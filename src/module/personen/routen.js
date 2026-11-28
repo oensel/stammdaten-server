@@ -200,4 +200,13 @@ export default function routen(v2) {
   v2({ method: 'GET', url: '/ich/auskunft', handler: (ctx, db) => dienst.auskunftLesen(ctx, db) });
   v2({ method: 'GET', url: '/personen/:id/auskunft', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.auskunftLesen(ctx, db, { id: params.id }) });
   v2({ method: 'GET', url: '/personen/:id/lizenzen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.lizenzenLesen(ctx, db, { id: params.id }) });
+  const fz = objekt({ id: uuid, person_id: uuid }, ['id', 'person_id']);
+  v2({
+    method: 'POST', url: '/vereine/:id/fuehrungszeugnisse', status: 201,
+    schema: { params: mitId, body: objekt({ person_id: uuid, ausgestellt_am: datum, eingesehen_am: datum, einschlaegig_verurteilt: { type: 'boolean' } }, ['person_id', 'ausgestellt_am', 'einschlaegig_verurteilt']) },
+    handler: (ctx, db, { params, body }) => dienst.einsichtErfassen(ctx, db, { verein_id: params.id, ...body }),
+  });
+  v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.einsichtenLesen(ctx, db, { verein_id: params.id }) });
+  v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse/:person_id', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.einsichtAbfragen(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
+  v2({ method: 'POST', url: '/vereine/:id/fuehrungszeugnisse/:person_id/taetigkeit-beendet', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.taetigkeitBeenden(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
 }

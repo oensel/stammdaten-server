@@ -85,6 +85,30 @@ export async function personLesen(ctx, db, { id }) {
   return ansicht(ctx, person, await mitZielen(ctx, db, person));
 }
 
+// ---- Führungszeugnis-Einsicht (FR-29): Recht und Mitgliedschaft im Verein prüft personen, die Einsicht führt lizenzen ----
+async function einsichtVerein(ctx, c, verein_id, person_id, recht) {
+  await verlangeAuf(ctx, c, recht, { vereine: [verein_id] });
+  const m = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: verein_id });
+  if (!m || m.geloescht_am) throw notFound();
+}
+export const einsichtErfassen = (ctx, db, { verein_id, person_id, ...angaben }) => inTransaktion(db, async (c) => {
+  await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:ANLEGEN');
+  return lizenzen.einsichtErfassen(ctx, c, { verein_id, person_id, ...angaben });
+});
+export const einsichtenLesen = (ctx, db, { verein_id }) => inTransaktion(db, async (c) => {
+  await verlangeAuf(ctx, c, 'fuehrungszeugnis:LESEN', { vereine: [verein_id] });
+  return { einsichten: await lizenzen.einsichtenDesVereins(ctx, c, { verein_id }) };
+});
+export const einsichtAbfragen = (ctx, db, { verein_id, person_id }) => inTransaktion(db, async (c) => {
+  await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:LESEN');
+  return lizenzen.einsichtAbfragen(ctx, c, { verein_id, person_id });
+});
+export const taetigkeitBeenden = (ctx, db, { verein_id, person_id }) => inTransaktion(db, async (c) => {
+  await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:AENDERN');
+  if (!await lizenzen.taetigkeitBeendet(ctx, c, { verein_id, person_id })) throw notFound();
+  return lizenzen.einsichtAbfragen(ctx, c, { verein_id, person_id });
+});
+
 /** Lizenzen der Person (FR-18): wer die Person lesen darf, sieht ihre Lizenzen. */
 export async function lizenzenLesen(ctx, db, { id }) {
   await mitZielen(ctx, db, await daten.personLesen(db, id));
@@ -590,6 +614,7 @@ async function verlangeVerein(ctx, db, verein_id, recht) {
 /** Der Austritt wirkt ab dem Austrittstag: Vereinsrollen und Direktrechte des verknüpften Benutzers enden, die Zugehörigkeit als Mitglied bleibt. */
 async function vollzieheAustritt(ctx, c, m, konten) {
   const neu = await daten.austrittVollziehen(c, { id: m.id, von: ctx.benutzer?.id ?? null });
+  await lizenzen.taetigkeitBeendet(ctx, c, { verein_id: m.verein_id, person_id: m.person_id });
   await daten.gruppenAustragen(c, { mitgliedId: m.id, jetzt: ctx.jetzt, von: ctx.benutzer?.id ?? null });
   const person = await daten.personLesen(c, m.person_id);
   const z = await konten.zuMitglied(c, { verein_id: m.verein_id, mitglied_id: m.id, benutzer_id: person.benutzer_id });

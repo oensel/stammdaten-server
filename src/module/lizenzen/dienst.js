@@ -286,3 +286,65 @@ export async function zusammenfuehrenLizenzen(ctx, db, { konflikte, wahl, fuehre
   await daten.lizenzenUmhaengen(db, { von: dublette, nach: fuehrend, vonBenutzer: ctx.benutzer.id });
   return widerrufen;
 }
+
+// ---- Führungszeugnis-Einsicht (FR-29): wer, wann, Ausstellungsdatum, Ergebnis; kein Dokument ----
+const EINSICHT_GUELTIG_JAHRE = 5;
+const plusJahre = (tag, n) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + n); return tagVon(d); };
+const fristTage = (tag, f) => {
+  const d = new Date(`${tag}T00:00:00Z`);
+  if (f.einheit === 'monate') d.setUTCMonth(d.getUTCMonth() + f.wert); else d.setUTCDate(d.getUTCDate() + f.wert);
+  return tagVon(d);
+};
+
+/** Die Einsicht des Vereins: er sieht alle Angaben. Das Modul personen prüft vorher Recht und Mitgliedschaft. */
+export async function einsichtErfassen(ctx, db, { verein_id, person_id, ausgestellt_am, eingesehen_am = null, einschlaegig_verurteilt }) {
+  const heute = tagVon(ctx.jetzt);
+  const am = eingesehen_am ?? heute;
+  if (am > heute || ausgestellt_am > am) throw fehler(422, 'Die Daten sind nicht stimmig', 'zeitraum_ungueltig');
+  const { id } = await daten.einsichtErfassen(db, { personId: person_id, vereinId: verein_id, ausgestelltAm: ausgestellt_am, eingesehenAm: am, gueltigBis: plusJahre(am, EINSICHT_GUELTIG_JAHRE), verurteilt: einschlaegig_verurteilt, von: ctx.benutzer.id });
+  return daten.einsichtLesen(db, id);
+}
+
+export const einsichtenDesVereins = (_ctx, db, { verein_id }) => daten.einsichtenDesVereins(db, verein_id);
+
+/** Eigener Verein: alle Angaben; andere Vereine der Person: nur „liegt vor, gültig bis“. */
+export async function einsichtAbfragen(ctx, db, { verein_id, person_id }) {
+  const andere = await daten.einsichtenAndererVereine(db, { vereinId: verein_id, personId: person_id, tag: tagVon(ctx.jetzt) });
+  return { eigene: (await daten.einsichtDesVereins(db, { vereinId: verein_id, personId: person_id })) ?? null, andere: andere.length ? { liegt_vor: true, gueltig_bis: andere[0].gueltig_bis } : { liegt_vor: false, gueltig_bis: null } };
+}
+
+/** Die Tätigkeit im Verein endet: die Einsicht wird nach der Frist fuehrungszeugnis_loeschung endgültig gelöscht. */
+export async function taetigkeitBeendet(ctx, db, { verein_id, person_id, tag = null }) {
+  const ende = tag ?? tagVon(ctx.jetzt);
+  if (!await daten.einsichtFuerBeendenSperren(db, { vereinId: verein_id, personId: person_id })) return false;
+  const frist = await fristFuer(ctx, db, { art: 'fuehrungszeugnis_loeschung', verband_id: verein_id });
+  await daten.taetigkeitBeenden(db, { personId: person_id, vereinId: verein_id, tag: ende, loeschenAb: fristTage(ende, frist) });
+  return true;
+}
+
+/**
+ * Tageslauf: löscht Einsichten endgültig, deren Löschtag erreicht ist (inhaltsloser Hinweis nur im Audit), und erinnert die Vereine
+ * jährlich (Frist fuehrungszeugnis_erinnerung) an laufende Einsichten.
+ */
+export async function einsichtenPflegen(ctx, db, { adminsVon }) {
+  const heute = tagVon(ctx.jetzt);
+  let geloescht = 0; let erinnert = 0;
+  for (const e of await daten.faelligeLoeschungen(db, heute)) {
+    await inTransaktion(db, async (c) => {
+      await daten.einsichtEndgueltigLoeschen(c, e.id);
+      await audit.schreiben(ctx, c, { aktion: 'geloescht', objekt_art: 'fuehrungszeugnis_einsicht', objekt_id: e.id, alt: { person_id: e.person_id, verein_id: e.verein_id }, grund: 'Löschfrist nach Ende der Tätigkeit' });
+      geloescht++;
+    });
+  }
+  const fristen = new Map();
+  for (const e of await daten.laufendeEinsichten(db)) {
+    if (!fristen.has(e.verein_id)) fristen.set(e.verein_id, await fristFuer(ctx, db, { art: 'fuehrungszeugnis_erinnerung', verband_id: e.verein_id }));
+    if (fristTage(e.bezug, fristen.get(e.verein_id)) > heute) continue;
+    await inTransaktion(db, async (c) => {
+      await daten.erinnert(c, { id: e.id, tag: heute });
+      await benachrichtigung.senden(ctx, c, { empfaenger: await adminsVon(c, e.verein_id), art: 'fuehrungszeugnis_erinnerung', daten: {} });
+      erinnert++;
+    });
+  }
+  return { geloescht, erinnert };
+}
