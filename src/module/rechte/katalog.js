@@ -3,7 +3,7 @@ export const KATALOG = Object.freeze({
   mitglieder: ['LESEN', 'ANLEGEN', 'AENDERN', 'LOESCHEN', 'DELEGIEREN'],
   personen: ['SUCHEN'],
   personen_zusammenfuehrung: ['AENDERN'],
-  graduierung: ['LESEN', 'DELEGIEREN'],
+  graduierung: ['LESEN', 'ANLEGEN', 'DELEGIEREN'],
   pruefung: ['LESEN', 'ANLEGEN', 'AENDERN', 'LOESCHEN', 'DELEGIEREN'],
   pruefung_abnahme: ['AENDERN'],
   pruefung_abschluss: ['AENDERN'],

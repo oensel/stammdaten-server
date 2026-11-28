@@ -257,7 +257,7 @@ describe('Testlücken (21)', () => {
       lehrgangsfreigabe: 'lehrgang:LESEN lehrgang_freigabe:AENDERN',
       dan_pruefungsorganisation: 'pruefung:AENDERN pruefung:ANLEGEN pruefung:LESEN pruefung:LOESCHEN',
       verbandskassierer: 'forderungen:AENDERN forderungen:LESEN mandate:LESEN rechnungslauf:AENDERN rechnungslauf:ANLEGEN rechnungslauf:LESEN',
-      lv_admin: 'fristen:AENDERN fristen:LESEN gebuehren:AENDERN gebuehren:LESEN lehrgangstyp:AENDERN lehrgangstyp:ANLEGEN lehrgangstyp:LESEN lehrgangstyp:LOESCHEN lizenz:AENDERN lizenz:ANLEGEN lizenz_aussetzung:AENDERN lizenz_aussetzung:ANLEGEN verbandsrolle:ANLEGEN verbandsrolle:LESEN verbandsrolle:LOESCHEN',
+      lv_admin: 'fristen:AENDERN fristen:LESEN gebuehren:AENDERN gebuehren:LESEN graduierung:ANLEGEN graduierung:LESEN lehrgangstyp:AENDERN lehrgangstyp:ANLEGEN lehrgangstyp:LESEN lehrgangstyp:LOESCHEN lizenz:AENDERN lizenz:ANLEGEN lizenz_aussetzung:AENDERN lizenz_aussetzung:ANLEGEN verbandsrolle:ANLEGEN verbandsrolle:LESEN verbandsrolle:LOESCHEN',
     };
     soll.djb_admin = `${soll.lv_admin} verbandsbaum:AENDERN verbandsbaum:LESEN`.split(' ').sort().join(' ');
     const ist = Object.fromEntries((await q(`select r.schluessel, coalesce(string_agg(b.recht || ':' || b.operation, ' '), '') as x

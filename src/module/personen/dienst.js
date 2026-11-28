@@ -2,6 +2,7 @@ import { inTransaktion } from '../../db.js';
 import { badRequest, conflict, fehler, notFound, tooMany } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
+import * as graduierung from '../graduierung/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
 import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
 import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
@@ -22,6 +23,7 @@ export async function personAnlegen(ctx, db, { verein_id, person, eintritt = nul
     const von = ctx.benutzer.id;
     const { id: person_id } = await daten.personAnlegen(c, { ...person, vereinId: verein_id, judopassId: judopass_id, von });
     const mitgliedschaft = await daten.mitgliedschaftAnlegen(c, { personId: person_id, vereinId: verein_id, vorname: person.vorname, nachname: person.nachname, eintritt, von });
+    await graduierung.neunterKyu(ctx, c, { person_id, mitglied_id: mitgliedschaft.id, verein_id, datum: eintritt ?? ctx.jetzt.toISOString().slice(0, 10) });
     if (judopass_id) {
       const lv = await landesverbandVon(ctx, c, { verein_id });
       await daten.aufgabeAnlegen(c, { art: 'person_zusammenfuehren', verbandId: lv?.id ?? null, personId: person_id, jetzt: ctx.jetzt, von });
@@ -107,6 +109,22 @@ export const taetigkeitBeenden = (ctx, db, { verein_id, person_id }) => inTransa
   await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:AENDERN');
   if (!await lizenzen.taetigkeitBeendet(ctx, c, { verein_id, person_id })) throw notFound();
   return lizenzen.einsichtAbfragen(ctx, c, { verein_id, person_id });
+});
+
+/** Graduierungen der Person (FR-18): wer die Person lesen darf, sieht ihre Grade. */
+export async function graduierungenLesen(ctx, db, { id }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return { graduierungen: await graduierung.graduierungenVon(ctx, db, { person_id: id }) };
+}
+
+/** Nacherfassung alter Urkunden: nur Admins (graduierung:ANLEGEN); der Verein muss eine Mitgliedschaft der Person sein. */
+export const graduierungNacherfassen = (ctx, db, { id, verein_id, ...angaben }) => inTransaktion(db, async (c) => {
+  const person = await daten.personLesen(c, id);
+  if (!person) throw notFound();
+  await verlangeAuf(ctx, c, 'graduierung:ANLEGEN', { vereine: [verein_id], heimatverein_id: person.heimatverein_id });
+  const m = await daten.mitgliedschaftIn(c, { personId: id, vereinId: verein_id });
+  if (!m || m.geloescht_am) throw notFound();
+  return graduierung.nacherfassen(ctx, c, { person_id: id, mitglied_id: m.id, verein_id, ...angaben });
 });
 
 /** Lizenzen der Person (FR-18): wer die Person lesen darf, sieht ihre Lizenzen. */
@@ -546,7 +564,8 @@ export async function antragEntscheiden(ctx, db, { verein_id, id, version, entsc
     if (entscheidung === 'annehmen') {
       await antragsVerein(ctx, c, verein_id);
       if (!await antragGilt(ctx, c, a, konten)) throw conflict('Der Antragsteller vertritt die Person nicht mehr; der Antrag ist neu zu stellen', 'antrag_hinfaellig');
-      if (!personId) personId = (await daten.personAnlegen(c, { ...a.angaben, vereinId: verein_id, von })).id;
+      let neuePerson = false;
+      if (!personId) { personId = (await daten.personAnlegen(c, { ...a.angaben, vereinId: verein_id, von })).id; neuePerson = true; }
       else await daten.personSperren(c, personId);
       const alt = await daten.mitgliedschaftIn(c, { personId, vereinId: verein_id });
       if (alt) {
@@ -554,6 +573,7 @@ export async function antragEntscheiden(ctx, db, { verein_id, id, version, entsc
         if (!reaktivieren) throw conflict('Die Person war schon Mitglied; zum Reaktivieren bestätigen', 'mitglied_ausgetreten');
         mitgliedschaft = await daten.mitgliedschaftReaktivieren(c, { id: alt.id, eintritt, von });
       } else mitgliedschaft = await daten.mitgliedschaftAnlegen(c, { personId, vereinId: verein_id, vorname: a.vorname, nachname: a.nachname, eintritt, von });
+      if (neuePerson) await graduierung.neunterKyu(ctx, c, { person_id: personId, mitglied_id: mitgliedschaft.id, verein_id, datum: eintritt ?? heute(ctx) });
     }
     const status = entscheidung === 'annehmen' ? 'angenommen' : 'abgelehnt';
     const neu = await daten.antragEntscheiden(c, { id, status, personId, grund, von, jetzt: ctx.jetzt });
@@ -982,6 +1002,7 @@ export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, gru
     if (wahl.passfoto) await daten.passfotoLoeschen(c, { personId: wahl.passfoto === 'dublette' ? f.id : d.id, jetzt: ctx.jetzt, von });
     await daten.dokumenteUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
     const zugriffe = await daten.zugriffeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
+    await graduierung.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id });
     const mitgliedschaften = await daten.mitgliedschaftenUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
     await daten.antraegeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
     if (wahl.heimatverein === 'dublette') await daten.heimatSetzenOhnePruefung(c, { id: f.id, vereinId: d.heimatverein_id, von });

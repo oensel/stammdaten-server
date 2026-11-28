@@ -14,6 +14,7 @@ import abgleichRoutes from './routes/abgleich.js';
 import graduierungenRoutes from './routes/graduierungen.js';
 import rechteRoutes from './routes/rechte.js';
 import anwendungenRoutes from './routes/anwendungen.js';
+import graduierungRouten from './module/graduierung/routen.js';
 import finanzenRouten from './module/finanzen/routen.js';
 import lizenzRouten from './module/lizenzen/routen.js';
 import organisationRouten from './module/organisation/routen.js';
@@ -63,7 +64,7 @@ export async function buildApp(overrides = {}) {
   await app.register(abgleichRoutes);
   await app.register(graduierungenRoutes);
   await app.register(rechteRoutes);
-  await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, finanzenRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, ...(overrides.v2Routen || [])]) definiere(v2); });
+  await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, finanzenRouten, graduierungRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, ...(overrides.v2Routen || [])]) definiere(v2); });
 
   app.addHook('onClose', async () => { if (!overrides.pool) await app.pool.end(); });
   return app;

@@ -209,4 +209,16 @@ export default function routen(v2) {
   v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.einsichtenLesen(ctx, db, { verein_id: params.id }) });
   v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse/:person_id', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.einsichtAbfragen(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
   v2({ method: 'POST', url: '/vereine/:id/fuehrungszeugnisse/:person_id/taetigkeit-beendet', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.taetigkeitBeenden(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
+  v2({ method: 'GET', url: '/personen/:id/graduierungen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.graduierungenLesen(ctx, db, { id: params.id }) });
+  v2({
+    method: 'POST', url: '/personen/:id/graduierungen', status: 201,
+    schema: {
+      params: mitId,
+      body: objekt({
+        verein_id: uuid, art: { type: 'string', enum: ['kyu', 'dan'] }, stufe: { type: 'integer', minimum: 1, maximum: 10 }, datum,
+        urkunden_nr: { type: 'string', minLength: 1, maxLength: 40 }, pruefer: text, ort: text,
+      }, ['verein_id', 'art', 'stufe', 'datum']),
+    },
+    handler: (ctx, db, { params, body }) => dienst.graduierungNacherfassen(ctx, db, { id: params.id, ...body }),
+  });
 }
