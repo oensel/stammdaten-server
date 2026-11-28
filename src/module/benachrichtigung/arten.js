@@ -20,6 +20,8 @@ export const ARTEN = Object.freeze({
   mandat_erteilt: ({ referenz }) => ({ titel: 'SEPA-Mandat erteilt', text: `Dein SEPA-Lastschriftmandat (Referenz ${referenz}) wurde erteilt. Du kannst es jederzeit widerrufen.` }),
   mandat_b2b: ({ referenz }) => ({ titel: 'B2B-Mandat: Bankbestätigung nötig', text: `Das B2B-Firmenlastschriftmandat (Referenz ${referenz}) wartet auf die Bestätigung durch eure Bank. Bitte reicht das Mandat dort ein; bis dahin zahlt ihr per Überweisung.` }),
   zahlungsweise_gewechselt: ({ art, ab }) => ({ titel: 'Zahlungsweise eines Vereins', text: `Ein Verein zahlt ab ${ab} per ${art === 'lastschrift' ? 'Lastschrift' : 'Überweisung'}.` }),
+  zahlungserinnerung: ({ referenz, betrag }) => ({ titel: 'Zahlungserinnerung', text: `Die Forderung ${referenz} über ${betrag} € ist noch offen. Bitte begleiche sie; es folgt keine weitere Mahnung.` }),
+  mandat_laeuft_ab: ({ bis }) => ({ titel: 'SEPA-Mandat läuft ab', text: `Dein SEPA-Mandat verfällt am ${bis}, weil es lange nicht genutzt wurde. Bitte erteile es neu, wenn es weiter gelten soll.` }),
   person_geloescht: () => ({ titel: 'Person gelöscht', text: 'Der Landesverband hat eine versehentlich angelegte, leere Person gelöscht.' }),
   transfer_eingegangen: () => ({ titel: 'Neuer Transfer', text: 'Ein Verein hat ein Mitglied an euch gesendet. Bitte annehmen oder ablehnen.' }),
   transfer_entschieden: ({ ergebnis }) => ({ titel: 'Transfer', text: `Der gesendete Transfer wurde ${ergebnis}.` }),

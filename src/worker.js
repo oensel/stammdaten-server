@@ -7,7 +7,7 @@ import { createMailer } from './mailer.js';
 import { verlangeAktuellesSchema } from './migrate.js';
 import { versendeMails } from './module/benachrichtigung/dienst.js';
 import { graduierungenNachfrist } from './module/graduierung/dienst.js';
-import { zurueckgestellteNachtragen } from './module/finanzen/dienst.js';
+import { mandateTageslauf, monatsabrechnung, zahlungserinnerungen, zurueckgestellteNachtragen } from './module/finanzen/dienst.js';
 import { ablaufWarnen, einsichtenPflegen } from './module/lizenzen/dienst.js';
 import { antragsfristen, austritteVollziehen, transfersVollziehen, volljaehrigkeitPruefen } from './module/personen/dienst.js';
 import { systemCtx } from './pipeline/ctx.js';
@@ -22,6 +22,9 @@ const JOBS = {
   transfers: (ctx, pool) => transfersVollziehen(ctx, pool, { konten: { zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen } }),
   fuehrungszeugnisse: (ctx, pool) => einsichtenPflegen(ctx, pool, { adminsVon: ladeVereinsAdmins }),
   graduierungen: (ctx, pool) => graduierungenNachfrist(ctx, pool, { empfaengerVon: ladePersonEmpfaenger }),
+  monatsabrechnung: (ctx, pool) => monatsabrechnung(ctx, pool, { kek: loadConfig().schluesselKek }),
+  zahlungserinnerung: (ctx, pool) => zahlungserinnerungen(ctx, pool),
+  mandate: (ctx, pool) => mandateTageslauf(ctx, pool),
   forderungspreise: (ctx, pool) => zurueckgestellteNachtragen(ctx, pool),
   lizenzablauf: (ctx, pool) => ablaufWarnen(ctx, pool, { empfaengerVon: ladePersonEmpfaenger }),
   antragsfristen: (ctx, pool) => antragsfristen(ctx, pool, { adminsVon: ladeVereinsAdmins }),

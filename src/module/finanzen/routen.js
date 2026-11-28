@@ -1,4 +1,5 @@
 import * as dienst from './dienst.js';
+import * as abrechnung from './abrechnung.js';
 import * as zahlung from './zahlung.js';
 
 const uuid = { type: 'string', format: 'uuid' };
@@ -79,4 +80,19 @@ export default function routen(v2) {
     handler: (ctx, db, { params, body }) => zahlung.glaeubigerFestlegen(ctx, db, { verband_id: params.id, ...body }),
   });
   v2({ method: 'GET', url: '/verbaende/:id/glaeubiger', schema: { params: mitId }, handler: (ctx, db, { params }) => zahlung.glaeubigerStatus(ctx, db, { verband_id: params.id }) });
+  // ---- Abrechnung und Rechnungslauf ----
+  v2({ method: 'GET', url: '/verbaende/:id/abrechnungen', schema: { params: mitId, querystring: objekt({ status: { type: 'string', maxLength: 20 } }) }, handler: (ctx, db, { params, query: { status } }) => abrechnung.abrechnungenLesen(ctx, db, { verband_id: params.id, status: status ?? null }) });
+  v2({ method: 'GET', url: '/abrechnungen/:id/beleg', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.abrechnungBeleg(ctx, db, { id: params.id }) });
+  v2({ method: 'POST', url: '/abrechnungen/:id/status', schema: { params: mitId, body: objekt({ ziel: { type: 'string', enum: ['versendet', 'eingezogen', 'bezahlt', 'storniert'] } }, ['ziel']) }, handler: (ctx, db, { params, body }) => abrechnung.abrechnungWeiter(ctx, db, { id: params.id, ziel: body.ziel }) });
+  v2({ method: 'POST', url: '/abrechnungen/:id/ruecklastschrift', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.abrechnungRuecklastschrift(ctx, db, { id: params.id }) });
+  v2({
+    method: 'POST', url: '/verbaende/:id/rechnungslaeufe', status: 201, schema: { params: mitId, body: objekt({ einzug_am: datum }, ['einzug_am']) },
+    handler: (ctx, db, { params, body, cfg }) => abrechnung.rechnungslaufStarten(ctx, db, { verband_id: params.id, einzug_am: body.einzug_am, kek: cfg.schluesselKek }),
+  });
+  v2({ method: 'GET', url: '/rechnungslaeufe/:id', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.rechnungslaufLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'POST', url: '/rechnungslaeufe/:id/einreichen', schema: { params: mitId }, handler: (ctx, db, { params, cfg }) => abrechnung.rechnungslaufEinreichen(ctx, db, { id: params.id, kek: cfg.schluesselKek }) });
+  v2({ method: 'POST', url: '/rechnungslaeufe/:id/storno', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.rechnungslaufStornieren(ctx, db, { id: params.id }) });
+  v2({ method: 'POST', url: '/forderungen/:id/ruecklastschrift', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.forderungRuecklastschrift(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/verbaende/:id/mahnungen', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.mahnungenExportieren(ctx, db, { verband_id: params.id }) });
+  v2({ method: 'GET', url: '/verbaende/:id/klaerliste', schema: { params: mitId }, handler: (ctx, db, { params }) => abrechnung.klaerlisteLesen(ctx, db, { verband_id: params.id }) });
 }
