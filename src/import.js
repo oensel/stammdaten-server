@@ -158,7 +158,7 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
   const bericht = {
     zeilen: zeilen.length,
     mitglieder: { neu: 0, aktualisiert: 0, fehler: 0 }, graduierungen: 0, lizenzen: 0,
-    fehler: [], warnungen: [],
+    fehler: [], warnungen: [], konflikte: [],
   };
   let nr = (await db.query('select coalesce(max(mitgliedsnr), 0) as n from mitglieder where verein_id = $1', [vereinId])).rows[0].n;
   const gesehen = new Set();
@@ -185,6 +185,18 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
         [mitgliedId, m.vorname, m.nachname, m.geburtsdatum, m.geschlecht, m.nationalitaet, m.strasse, m.plz, m.ort, m.land, m.email, m.telefon, benutzerId]);
       bericht.mitglieder.aktualisiert++;
     } else {
+      // Treffer nur nach Name und Geburtsdatum: nie automatisch zusammenführen, sondern auf die Konfliktliste (FR-79)
+      const aehnlich = m.geburtsdatum ? (await db.query(
+        `select id from mitglieder where verein_id = $1 and lower(vorname) = lower($2) and lower(nachname) = lower($3) and geburtsdatum = $4
+            and geloescht_am is null and anonymisiert_am is null and (djb_id is null or djb_id is distinct from $5) limit 1`,
+        [vereinId, m.vorname, m.nachname, m.geburtsdatum, m.djb_id])).rows[0] : null;
+      if (aehnlich) {
+        await db.query(
+          `insert into import_konflikte (quelle, verein_id, quelle_ref, zeile, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ('djb-import',$1,$2,$3,$4,$5,$6,$7)`,
+          [vereinId, m.djb_id, o._zeile, m.vorname, m.nachname, m.geburtsdatum, aehnlich.id]);
+        bericht.konflikte.push({ zeile: o._zeile, djb_id: m.djb_id, mitglied_id: aehnlich.id });
+        continue;
+      }
       nr += 1;
       mitgliedId = (await db.query(
         `insert into mitglieder (verein_id, mitgliedsnr, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email,
