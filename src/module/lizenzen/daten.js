@@ -128,3 +128,10 @@ export const laufendeEinsichten = async (db) => (await db.query(
   `select id, eingesehen_von_verein_id as verein_id, coalesce(erinnert_am, eingesehen_am)::text as bezug
      from lizenzen where eingesehen_von_verein_id is not null and geloescht_am is null and taetigkeit_beendet_am is null order by id`)).rows;
 export const erinnert = (db, { id, tag }) => db.query('update lizenzen set erinnert_am = $2::date where id = $1', [id, tag]);
+
+// ---- Abgleich /v2: Lizenzen der Personen in den Vereinen der App; Arten außerhalb des Abgleichs (Führungszeugnis) erscheinen nie ----
+export const abgleichLizenzen = async (db, { vereine, von, bis, limit, arten }) => (await db.query(
+  `select l.id, l.person_id, l.mitglied_id, a.schluessel as art, l.nummer, l.gueltig_von::text as gueltig_von, l.gueltig_bis::text as gueltig_bis, l.widerrufen_am, l.geloescht_am, l.change_xid::text::bigint as _x
+     from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
+    where a.im_abgleich and ($4::text[] is null or a.schluessel = any($4::text[])) and (l.verein_id = any($1::uuid[]) or person_in_vereinen(l.person_id, $1::uuid[]))
+      and l.change_xid::text::bigint >= $2::bigint and l.change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis, arten])).rows;

@@ -348,3 +348,8 @@ export async function einsichtenPflegen(ctx, db, { adminsVon }) {
   }
   return { geloescht, erinnert };
 }
+
+/** Änderungen der Lizenzen seit `cursor` bis `grenze` für die Vereine der App, begrenzt auf deren Lizenzarten (Story 7.3). */
+export async function aenderungenSeit(_ctx, db, { cursor, grenze, limit, vereine, lizenz_arten }) {
+  return { lizenzen: await daten.abgleichLizenzen(db, { vereine, von: cursor, bis: grenze, limit, arten: lizenz_arten ?? null }) };
+}

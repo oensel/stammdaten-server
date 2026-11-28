@@ -1138,3 +1138,22 @@ export const auskunftLesen = (ctx, db, { id = null } = {}) => inTransaktion(db, 
   for (const p of gewaehlt) personen.push(await auskunftSammeln(ctx, c, p));
   return { erstellt_am: ctx.jetzt.toISOString(), personen };
 });
+
+// ---- Abgleich /v2 (Story 7.2): das Modul abgleich ruft das mit seiner Lesetransaktion ----
+/** Änderungen seit `cursor` bis `grenze` (beide einschließlich) für die Vereine der App: Personen (samt Verweisen), Mitgliedschaften, Gruppen. Ohne Kontaktdaten. */
+export async function aenderungenSeit(ctx, db, { cursor, grenze, limit, vereine, scopes }) {
+  const p = { vereine, von: cursor, bis: grenze, limit };
+  const s = new Set(scopes);
+  const r = { personen: [], mitgliedschaften: [], gruppen: [], mitglied_gruppen: [] };
+  if (s.has('mitglieder:lesen')) {
+    const ausgetretene = s.has('mitglieder:ausgetretene');
+    r.personen = (await daten.abgleichPersonen(db, { ...p, geburtsdatum: s.has('mitglieder:person') })).map(({ nur_ausgetreten: aus, ...z }) => (
+      aus && !ausgetretene && !z.zusammengefuehrt_in ? { ...z, vorname: null, nachname: null, ...('geburtsdatum' in z ? { geburtsdatum: null } : {}), ausgetreten: true } : z));
+    r.mitgliedschaften = await daten.abgleichMitgliedschaften(db, p);
+  }
+  if (s.has('gruppen:lesen')) {
+    r.gruppen = await daten.abgleichGruppen(db, p);
+    r.mitglied_gruppen = await daten.abgleichMitgliedGruppen(db, p);
+  }
+  return r;
+}

@@ -1,5 +1,5 @@
 // Anfrage-Pipeline für /v2 (AD-2, AD-9): Token → Kontext → ctx → genau ein Dienst; Fehler als Problem-JSON.
-import { aufMitgliedsrolle, kontoAktiv, ladeAnwendung, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
+import { aufMitgliedsrolle, kontoAktiv, ladeAnwendung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
 import { badRequest, errorHandler, fehler, notFound } from '../errors.js';
 import { wirksameScopes } from '../scopes.js';
 import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
@@ -96,7 +96,11 @@ export async function registriereV2(app, definiere) {
     // Anmeldung vor Körper und Schema: Unangemeldete erfahren nichts über die Route
     scope.addHook('onRequest', async (req) => { 
       if (req.is404) return;
-      req.ctx = req.routeOptions.config.oeffentlich ? systemCtx('oeffentlich', { jetzt: app.cfg.uhr() }) : await ladeCtx(app, req);
+      const cfgRoute = req.routeOptions.config;
+      if (cfgRoute.anwendung) {
+        const { anw, vereine } = await ladeAnwendungsKontext(app, req);
+        req.ctx = baueCtx({ benutzer: null, kontext: null, anwendung: anw.schluessel, jetzt: app.cfg.uhr(), rechte: { app_scopes: anw.client_scopes, anwendung_vereine: vereine, lizenz_arten: anw.lizenz_arten } });
+      } else req.ctx = cfgRoute.oeffentlich ? systemCtx('oeffentlich', { jetzt: app.cfg.uhr() }) : await ladeCtx(app, req);
     });
     // Review 24: IDs sind kleingeschrieben, Großbuchstaben in einer UUID sind dieselbe ID (sonst 404 bzw. Vergleich verfehlt)
     scope.addHook('preValidation', async (req) => {
@@ -104,8 +108,8 @@ export async function registriereV2(app, definiere) {
         if (teil && typeof teil === 'object' && !Buffer.isBuffer(teil)) for (const [k, v] of Object.entries(teil)) if (typeof v === 'string' && /(^|_)id$/.test(k) && UUID.test(v)) teil[k] = v.toLowerCase();
       }
     });
-    definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, bodyLimit, handler }) => scope.route({
-      method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich },
+    definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, anwendung = false, bodyLimit, handler }) => scope.route({
+      method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich, anwendung },
       handler: async (req, reply) => {
         const ergebnis = await handler(req.ctx, app.pool, { params: req.params, query: req.query, body: req.body, cfg: app.cfg, konten: konten(app), ...(ifMatch ? { version: leseIfMatch(req) } : {}) });
         if (ergebnis?.datei) {

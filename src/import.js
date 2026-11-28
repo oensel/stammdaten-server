@@ -198,7 +198,7 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
       await db.query(
         `insert into graduierungen (verein_id, mitglied_id, art, stufe, datum, urkunden_nr, quelle, geaendert_von)
          values ($1,$2,$3,$4,$5,$6,'import',$7)
-         on conflict (mitglied_id, art, stufe) do update set datum = coalesce(excluded.datum, graduierungen.datum),
+         on conflict (mitglied_id, art, stufe) where geloescht_am is null and zurueckgenommen_am is null do update set datum = coalesce(excluded.datum, graduierungen.datum),
            urkunden_nr = coalesce(excluded.urkunden_nr, graduierungen.urkunden_nr), geloescht_am = null, geaendert_am = now(), geaendert_von = excluded.geaendert_von`,
         [vereinId, mitgliedId, gr.art, gr.stufe, gr.datum, gr.urkunden_nr, benutzerId]);
       bericht.graduierungen++;

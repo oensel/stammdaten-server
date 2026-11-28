@@ -341,6 +341,18 @@ export async function pruefeAnwendungsToken(app, req, { vereinId, scope = null }
   return { anw, claims };
 }
 
+/** Client-Credentials-Token einer App für /v2: Anwendung, Obergrenze und alle freigegebenen Vereine. */
+export async function ladeAnwendungsKontext(app, req) {
+  const m = HEADER_RE.exec(req.headers.authorization || '');
+  const claims = m && verifyJwt(m[1], app.keys, { iss: app.cfg.issuer });
+  if (!claims) throw unauthorized();
+  if (!claims.client) throw forbidden('Dieser Endpunkt ist nur für Anwendungen (client_credentials) gedacht', 'nur_anwendung');
+  const anw = (await app.pool.query('select id, schluessel, client_scopes, lizenz_arten from anwendungen where schluessel = $1 and aktiv', [claims.aud])).rows[0];
+  if (!anw) throw unauthorized();
+  const vereine = (await app.pool.query('select verein_id from anwendung_vereine where anwendung_id = $1 order by 1', [anw.id])).rows.map((r) => r.verein_id);
+  return { anw, vereine };
+}
+
 /** Freigegebene Vereins-Admins: [{ benutzer_id }], als Empfänger von Benachrichtigungen (Worker und Pipeline reichen sie hinein). */
 /** Empfänger für Hinweise zu einer Person: ihr Konto und die Admins ihres Heimatvereins. */
 export const ladePersonEmpfaenger = async (db, personId) => (await db.query(

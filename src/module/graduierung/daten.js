@@ -156,3 +156,8 @@ export const graduierungenZuruecknehmen = async (db, { pruefungId, jetzt, grund,
   `update graduierungen set zurueckgenommen_am = $2, zurueckgenommen_grund = $3, geaendert_von = $4 where pruefung_id = $1 and zurueckgenommen_am is null and geloescht_am is null returning id`,
   [pruefungId, jetzt, grund, von])).rows.map((r) => r.id);
 export const teilnehmerGraduierungenLoesen = (db, pruefungId) => db.query('update pruefung_teilnehmer set graduierung_id = null where pruefung_id = $1', [pruefungId]);
+
+// ---- Abgleich /v2 ----
+export const abgleichGraduierungen = async (db, { vereine, von, bis, limit }) => (await db.query(
+  `select id, person_id, mitglied_id, verein_id, art, stufe, datum::text as datum, urkunden_nr, quelle, geloescht_am, zurueckgenommen_am, change_xid::text::bigint as _x from graduierungen
+    where verein_id = any($1::uuid[]) and change_xid::text::bigint >= $2::bigint and change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;

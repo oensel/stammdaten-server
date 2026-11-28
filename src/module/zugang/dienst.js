@@ -245,3 +245,59 @@ export async function kontoBestaetigen(ctx, db, { token, passwort_neu, sitzungen
     return { ok: true };
   });
 }
+
+// ---- Anwendungsregister (FR-67, Story 7.1): nur der Super-Admin ----
+const ANWENDUNG_VERSTOSS = {
+  anwendungen_port_uq: [409, 'Dieser Port wird schon von einer anderen Anwendung genutzt', 'port_vergeben'],
+  anwendungen_schluessel_key: [409, 'Diesen Schlüssel gibt es schon', 'schluessel_vorhanden'],
+  anwendungen_check: [422, 'Die Client-Scopes müssen Teil der Scopes sein', 'client_scopes_ungueltig'],
+  anwendung_vereine_verein_id_fkey: [404, 'Verein nicht gefunden', 'nicht_gefunden'],
+};
+async function schreibeA(db, fn) {
+  try {
+    return await inTransaktion(db, fn);
+  } catch (e) {
+    const v = Object.hasOwn(ANWENDUNG_VERSTOSS, e.constraint ?? '') && ANWENDUNG_VERSTOSS[e.constraint];
+    throw v ? fehler(...v) : e;
+  }
+}
+const nurSuperAdmin = (ctx) => { if (!ctx.rechte.super_admin || ctx.rechte.geraet) throw notFound(); };
+const anwendungSicht = (a) => { const { id, ...rest } = a; return rest; };
+
+export async function anwendungenLesen(ctx, db) {
+  nurSuperAdmin(ctx);
+  return { anwendungen: await daten.anwendungenLesen(db) };
+}
+
+/** Das Client-Secret wird erzeugt und nur in dieser Antwort genannt; gespeichert ist nur der Hash. */
+export const anwendungAnlegen = (ctx, db, { schluessel, name, scopes = [], client_scopes = [], lizenz_arten = null, redirect_uris = [], port = null, url = null }) => schreibeA(db, async (c) => {
+  nurSuperAdmin(ctx);
+  const secret = neuesToken();
+  await daten.anwendungAnlegen(c, { schluessel, name, secretHash: await hashSecret(secret), scopes, clientScopes: client_scopes, lizenzArten: lizenz_arten, redirectUris: redirect_uris, port, url });
+  const neu = anwendungSicht(await daten.anwendungLesen(c, schluessel));
+  await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'anwendung', neu });
+  return { ...neu, client_secret: secret };
+});
+
+export const anwendungAendern = (ctx, db, { schluessel, aenderung }) => schreibeA(db, async (c) => {
+  nurSuperAdmin(ctx);
+  const alt = await daten.anwendungSperren(c, schluessel);
+  if (!alt) throw notFound();
+  const n = { ...alt, ...aenderung };
+  await daten.anwendungAendern(c, { schluessel, name: n.name, scopes: n.scopes, clientScopes: n.client_scopes, lizenzArten: n.lizenz_arten, redirectUris: n.redirect_uris, port: n.port, url: n.url, aktiv: n.aktiv, jetzt: ctx.jetzt });
+  const neu = anwendungSicht(await daten.anwendungLesen(c, schluessel));
+  await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'anwendung', alt: anwendungSicht(alt), neu });
+  return neu;
+});
+
+/** Die Freigabe wirkt sofort: Client-Credentials-Tokens und Abgleich lesen anwendung_vereine bei jedem Aufruf. */
+export const freigabeSetzen = (ctx, db, { schluessel, verein_id, freigeben }) => schreibeA(db, async (c) => {
+  nurSuperAdmin(ctx);
+  const a = await daten.anwendungSperren(c, schluessel);
+  if (!a) throw notFound();
+  const geaendert = freigeben ? await daten.freigabeSetzen(c, { anwendungId: a.id, vereinId: verein_id }) : await daten.freigabeEntfernen(c, { anwendungId: a.id, vereinId: verein_id });
+  if (geaendert) {
+    await audit.schreiben(ctx, c, { aktion: freigeben ? 'recht_vergeben' : 'recht_entzogen', objekt_art: 'anwendung_freigabe', objekt_id: a.id, [freigeben ? 'neu' : 'alt']: { anwendung: schluessel, verein_id } });
+  }
+  return { anwendung: schluessel, verein_id, freigegeben: freigeben };
+});

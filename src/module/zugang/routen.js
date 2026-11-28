@@ -59,4 +59,27 @@ export default function routen(v2) {
     },
     handler: (ctx, db, { params, body, version }) => dienst.zugehoerigkeitEntscheiden(ctx, db, { ...params, ...body, version }),
   });
+  const scope = { type: 'string', pattern: '^[a-z_]+:[a-z_]+$' };
+  const anwendung = {
+    name: { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' }, scopes: { type: 'array', items: scope, uniqueItems: true }, client_scopes: { type: 'array', items: scope, uniqueItems: true },
+    lizenz_arten: { type: ['array', 'null'], items: { type: 'string', maxLength: 60 } }, redirect_uris: { type: 'array', items: { type: 'string', format: 'uri', maxLength: 300 } },
+    port: { type: ['integer', 'null'], minimum: 1, maximum: 65535 }, url: { type: ['string', 'null'], format: 'uri', maxLength: 300 },
+  };
+  const schluessel = { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' };
+  v2({ method: 'GET', url: '/anwendungen', handler: (ctx, db) => dienst.anwendungenLesen(ctx, db) });
+  v2({
+    method: 'POST', url: '/anwendungen', status: 201, schema: { body: objekt({ ...anwendung, schluessel }, ['schluessel', 'name']) },
+    handler: (ctx, db, { body }) => dienst.anwendungAnlegen(ctx, db, body),
+  });
+  v2({
+    method: 'PATCH', url: '/anwendungen/:schluessel',
+    schema: { params: objekt({ schluessel }, ['schluessel']), body: { ...objekt({ ...anwendung, aktiv: { type: 'boolean' } }), minProperties: 1 } },
+    handler: (ctx, db, { params, body }) => dienst.anwendungAendern(ctx, db, { schluessel: params.schluessel, aenderung: body }),
+  });
+  for (const [method, freigeben] of [['PUT', true], ['DELETE', false]]) {
+    v2({
+      method, url: '/anwendungen/:schluessel/vereine/:verein_id', schema: { params: objekt({ schluessel, verein_id: uuid }, ['schluessel', 'verein_id']) },
+      handler: (ctx, db, { params }) => dienst.freigabeSetzen(ctx, db, { schluessel: params.schluessel, verein_id: params.verein_id, freigeben }),
+    });
+  }
 }

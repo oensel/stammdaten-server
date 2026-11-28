@@ -525,3 +525,8 @@ export const pruefungKorrigieren = (ctx, db, { id, grund }) => schreibeP(db, asy
   await audit.schreiben(ctx, c, { aktion: 'pruefung_korrigiert', objekt_art: 'pruefung', objekt_id: id, alt: { status: p.status }, neu: { status: 'korrigiert', graduierungen: grade, module_zurueckgenommen: module, forderungen }, grund });
   return { ...pruefungSicht(await daten.pruefungLesen(c, id)), graduierungen_zurueckgenommen: grade.length, module_zurueckgenommen: module, forderungen };
 });
+
+/** Änderungen der Graduierungen seit `cursor` bis `grenze` für die Vereine der App (Story 7.3). */
+export async function aenderungenSeit(_ctx, db, { cursor, grenze, limit, vereine }) {
+  return { graduierungen: await daten.abgleichGraduierungen(db, { vereine, von: cursor, bis: grenze, limit }) };
+}
