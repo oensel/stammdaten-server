@@ -252,7 +252,7 @@ describe('Testlücken (21)', () => {
   it('Seed-Matrix: Rollen haben genau die vorgesehenen Rechte', async () => {
     const soll = {
       trainer: 'graduierung:LESEN lehrgang_teilnahme:LESEN mannschaft:AENDERN mannschaft:ANLEGEN mannschaft:LESEN mannschaft:LOESCHEN mitglieder:LESEN pruefung:AENDERN pruefung:ANLEGEN pruefung:LESEN pruefung:LOESCHEN turnier_meldung:AENDERN turnier_meldung:ANLEGEN turnier_meldung:LESEN',
-      kassierer: 'beitraege:AENDERN beitraege:LESEN ueberweisung:AENDERN ueberweisung:ANLEGEN ueberweisung:LESEN',
+      kassierer: 'beitraege:AENDERN beitraege:LESEN forderungen:AENDERN forderungen:LESEN ueberweisung:AENDERN ueberweisung:ANLEGEN ueberweisung:LESEN',
       mitglied: '', super_admin: '',
       lehrgangsfreigabe: 'lehrgang:LESEN lehrgang_freigabe:AENDERN',
       dan_pruefungsorganisation: 'pruefung:AENDERN pruefung:ANLEGEN pruefung:LESEN pruefung:LOESCHEN',

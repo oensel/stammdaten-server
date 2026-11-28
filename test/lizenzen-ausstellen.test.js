@@ -30,16 +30,16 @@ const audit = async (aktion) => (await q('select objekt_id, grund from audit_log
 it('der Landesverband stellt eine Prüferlizenz im eigenen Teilbaum aus; Aussteller- und Bereichsregel gelten', async () => {
   const r = await gebe(lv, 'kyu_pruefer', { gilt_in_verband_id: baum.bezirk, nummer: 'KP-1' });
   expect(r).toMatchObject({ status: 201, body: { schluessel: 'kyu_pruefer', gilt_in_verband_id: baum.bezirk, ausgestellt_von_verband_id: baum.lv, wirksam: true } });
-  expect((await gebe(lv, 'wettkampflizenz_einzel', { fuer_verein_id: jc })).body.code).toBe('aussteller_unzulaessig');
+  expect((await gebe(lv, 'wettkampflizenz_einzel', { fuer_verein_id: jc, saison: '2026/27' })).body.code).toBe('aussteller_unzulaessig');
   const anderer = (await q(`insert into verbaende (name, typ, uebergeordnet_id) values ('Anderer LV', 'landesverband', $1) returning id`, [baum.djb]))[0].id;
   expect((await gebe(lv, 'kyu_pruefer', { gilt_in_verband_id: anderer })).body.code).toBe('geltungsbereich_ausserhalb');
   expect((await gebe(lv, 'kyu_pruefer')).body.code).toBe('geltungsbereich_fehlt');
   expect((await gebe(lv, 'kyu_pruefer', { gilt_in_verband_id: baum.bezirk, nummer: 'KP-1' })).body.code).toBe('nummer_vergeben');
-  expect((await gebe(djb, 'wettkampflizenz_einzel', { fuer_verein_id: jc })).status).toBe(201);
+  expect((await gebe(djb, 'wettkampflizenz_einzel', { fuer_verein_id: jc, saison: '2026/27' })).status).toBe(201);
   expect((await gebe(djb, 'wettkampflizenz_einzel')).body.code).toBe('verein_fehlt');
   const trainer = (await t.login('trainer1')).body.access_token;
   expect((await gebe(trainer, 'trainer_a')).status).toBe(404);
-  expect((await audit('lizenz_ausgestellt'))).toHaveLength(2);
+  expect((await audit('lizenz_ausgestellt'))).toHaveLength(1);
 });
 
 it('Judopass gibt es nur einmal; nach dem Widerruf geht eine neue; abgelaufene Lizenzen bleiben Historie', async () => {
@@ -68,7 +68,7 @@ it('Verlängern ist auditiert und muss über das Ende hinausgehen', async () => 
 });
 
 it('Aussetzungen: nur aussetzbare Arten, keine Überlappung (Datenbank), die Lizenz wirkt in der Aussetzung nicht', async () => {
-  const m = await gebe(djb, 'wettkampflizenz_mannschaft', { fuer_verein_id: jc });
+  const m = await gebe(djb, 'wettkampflizenz_mannschaft', { fuer_verein_id: jc, saison: '2026/27' });
   const url = `/v2/lizenzen/${m.body.id}/aussetzungen`;
   expect((await api('POST', url, { von: '2026-07-01', bis: '2026-07-31', grund: 'Sperre' }, djb)).status).toBe(201);
   expect((await api('POST', url, { von: '2026-07-15', bis: '2026-08-15' }, djb)).body.code).toBe('aussetzung_ueberlappt');

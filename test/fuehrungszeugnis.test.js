@@ -73,8 +73,6 @@ it('Ende der Tätigkeit: nach der Frist (90 Tage) ist die Einsicht endgültig ge
   const a = await q(`select objekt_id, grund from audit_log where aktion = 'geloescht' and objekt_art = 'fuehrungszeugnis_einsicht'`);
   expect(a).toEqual([{ objekt_id: r.body.id, grund: 'Löschfrist nach Ende der Tätigkeit' }]);
 });
-  expect([200, 204, 404]).toContain(austritt.statusCode);
-});
 
 it('jährliche Erinnerung an laufende Einsichten, einmal je Jahr', async () => {
   await erfasse();
