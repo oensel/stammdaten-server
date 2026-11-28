@@ -145,6 +145,10 @@ export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, numme
     } else if (gilt_in_verband_id) throw fehler(422, 'Diese Lizenzart gilt bundesweit', 'geltungsbereich_unzulaessig');
     if (art.braucht_verein && !fuer_verein_id) throw fehler(422, 'Die Lizenz gilt für einen Verein; der Verein fehlt', 'verein_fehlt');
     if (!art.braucht_verein && fuer_verein_id) throw fehler(422, 'Diese Lizenzart gilt nicht für einen Verein', 'verein_unzulaessig');
+    if (art.braucht_verein) {
+      if (!saison) throw fehler(422, 'Ein Startrecht gilt für eine Saison; die Saison fehlt', 'saison_fehlt');
+      if (await daten.startrechtVorhanden(c, { personId: person_id, lizenzartId: lizenzart_id, saison })) throw conflict('Die Person hat in dieser Saison schon ein Startrecht dieser Art', 'startrecht_vorhanden');
+    }
     const heute = tagVon(ctx.jetzt);
     const von = gueltig_von ?? heute;
     const bis = gueltig_bis ?? (art.standard_laufzeit_monate ? plusMonate(von, art.standard_laufzeit_monate) : null);
@@ -157,7 +161,7 @@ export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, numme
       ausgestelltVonVerbandId: ctx.kontext.id, fuerVereinId: fuer_verein_id, saison, aussteller: null, ausgestelltAm: heute, von: ctx.benutzer.id,
     });
     const neu = await daten.lizenzLesen(c, id);
-    await audit.schreiben(ctx, c, { aktion: 'lizenz_ausgestellt', objekt_art: 'lizenz', objekt_id: id, neu });
+    await audit.schreiben(ctx, c, { aktion: art.braucht_verein ? 'startrecht_geaendert' : 'lizenz_ausgestellt', objekt_art: 'lizenz', objekt_id: id, neu });
     return lizenzSicht(neu, heute);
   });
 }
@@ -201,6 +205,25 @@ export const lizenzAussetzen = (ctx, db, { id, von, bis = null, grund = null }) 
   await daten.aussetzungAnlegen(c, { lizenzId: id, von, bis, grund, vonBenutzer: ctx.benutzer.id });
   const neu = await daten.lizenzLesen(c, id);
   await audit.schreiben(ctx, c, { aktion: 'lizenz_ausgesetzt', objekt_art: 'lizenz', objekt_id: id, alt, neu, grund });
+  return lizenzSicht(neu, tagVon(ctx.jetzt));
+});
+
+/**
+ * Mannschaftsstartrecht: Der DJB ändert den Verein in der Saison. Es entsteht eine neue Lizenzzeile, die alte wird widerrufen und bleibt als Historie.
+ * Mannschaftsmitgliedschaften mit der alten Lizenz enden damit (Epic 12).
+ */
+export const startrechtVereinAendern = (ctx, db, { id, verein_id }) => schreibe(db, async (c) => {
+  const alt = await eigeneLizenz(ctx, c, id, 'lizenz:AENDERN');
+  if (alt.schluessel !== 'wettkampflizenz_mannschaft') throw fehler(422, 'Nur das Mannschaftsstartrecht lässt sich in der Saison ändern', 'nicht_aenderbar');
+  if (alt.widerrufen_am) throw conflict('Das Startrecht ist widerrufen', 'status_unzulaessig');
+  if (alt.fuer_verein_id === verein_id) throw fehler(422, 'Der Verein ist schon eingetragen', 'unveraendert');
+  await daten.widerrufen(c, { id, jetzt: ctx.jetzt, grund: 'Verein geändert', von: ctx.benutzer.id });
+  const { id: neuId } = await daten.lizenzAnlegen(c, {
+    lizenzartId: alt.lizenzart_id, personId: alt.person_id, nummer: alt.nummer, bezeichnung: alt.bezeichnung, gueltigVon: alt.gueltig_von, gueltigBis: alt.gueltig_bis,
+    giltInVerbandId: alt.gilt_in_verband_id, ausgestelltVonVerbandId: ctx.kontext.id, fuerVereinId: verein_id, saison: alt.saison, aussteller: null, ausgestelltAm: tagVon(ctx.jetzt), von: ctx.benutzer.id,
+  });
+  const neu = await daten.lizenzLesen(c, neuId);
+  await audit.schreiben(ctx, c, { aktion: 'startrecht_geaendert', objekt_art: 'lizenz', objekt_id: neuId, alt, neu, grund: 'Verein geändert' });
   return lizenzSicht(neu, tagVon(ctx.jetzt));
 });
 

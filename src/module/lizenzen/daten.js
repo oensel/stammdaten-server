@@ -80,6 +80,10 @@ export const warnungVorhanden = async (db, { lizenzId, gueltigBis, stufe }) => !
 export const warnungMerken = (db, { lizenzId, gueltigBis, stufe, jetzt }) => db.query(
   'insert into lizenz_warnungen (lizenz_id, gueltig_bis, stufe, gesendet_am) values ($1,$2::date,$3,$4) on conflict do nothing', [lizenzId, gueltigBis, stufe, jetzt]);
 
+/** Startrecht der Art für die Person in der Saison (nicht widerrufen). */
+export const startrechtVorhanden = async (db, { personId, lizenzartId, saison }) => !!(await eine(db,
+  'select 1 as x from lizenzen where person_id = $1 and lizenzart_id = $2 and saison = $3 and widerrufen_am is null and geloescht_am is null', [personId, lizenzartId, saison]));
+
 // ---- Zusammenführen ----
 export const lizenzenUmhaengen = (db, { von, nach, vonBenutzer }) => db.query('update lizenzen set person_id = $2, geaendert_von = $3 where person_id = $1', [von, nach, vonBenutzer]);
 /** Wirksame Lizenzen einmaliger Arten (Judopass) beider Personen. */

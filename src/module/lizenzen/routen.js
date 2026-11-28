@@ -32,6 +32,7 @@ export default function routen(v2) {
     },
     handler: (ctx, db, { params, body }) => dienst.lizenzAusstellen(ctx, db, { person_id: params.id, ...body }),
   });
+  v2({ method: 'POST', url: '/lizenzen/:id/verein', schema: { params: mitId, body: objekt({ verein_id: uuid }, ['verein_id']) }, handler: (ctx, db, { params, body }) => dienst.startrechtVereinAendern(ctx, db, { id: params.id, verein_id: body.verein_id }) });
   v2({ method: 'POST', url: '/lizenzen/:id/widerruf', schema: { params: mitId, body: objekt({ grund: text }, ['grund']) }, handler: (ctx, db, { params, body }) => dienst.lizenzWiderrufen(ctx, db, { id: params.id, grund: body.grund }) });
   v2({ method: 'POST', url: '/lizenzen/:id/verlaengerung', schema: { params: mitId, body: objekt({ gueltig_bis: datum }, ['gueltig_bis']) }, handler: (ctx, db, { params, body }) => dienst.lizenzVerlaengern(ctx, db, { id: params.id, gueltig_bis: body.gueltig_bis }) });
   v2({
