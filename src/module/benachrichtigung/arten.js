@@ -16,6 +16,7 @@ export const ARTEN = Object.freeze({
   lizenz_laeuft_ab: ({ lizenz, bis }) => ({ titel: 'Lizenz läuft ab', text: `Die Lizenz ${lizenz} läuft am ${bis} ab. Bitte rechtzeitig verlängern.` }),
   fuehrungszeugnis_erinnerung: () => ({ titel: 'Führungszeugnis-Einsicht', text: 'Eine Einsicht ins erweiterte Führungszeugnis liegt über ein Jahr zurück. Bitte prüft, ob die Tätigkeit fortbesteht, und beendet sie sonst.' }),
   forderung_zurueckgestellt: ({ gebuehr, datum }) => ({ titel: 'Forderung zurückgestellt', text: `Für die Gebühr ${gebuehr} (Leistung am ${datum}) ist kein Preis hinterlegt. Die Forderung ist zurückgestellt, bis ein Preis festgelegt wird.` }),
+  graduierung_geburtsdatum_fehlt: () => ({ titel: 'Geburtsdatum fehlt', text: 'Für eine Graduierung nach bestandener Prüfung fehlt das Geburtsdatum. Bitte tragt es nach, sonst kann das Mindestalter nicht geprüft werden.' }),
   person_geloescht: () => ({ titel: 'Person gelöscht', text: 'Der Landesverband hat eine versehentlich angelegte, leere Person gelöscht.' }),
   transfer_eingegangen: () => ({ titel: 'Neuer Transfer', text: 'Ein Verein hat ein Mitglied an euch gesendet. Bitte annehmen oder ablehnen.' }),
   transfer_entschieden: ({ ergebnis }) => ({ titel: 'Transfer', text: `Der gesendete Transfer wurde ${ergebnis}.` }),

@@ -218,6 +218,18 @@ export async function forderungErstatten(ctx, db, { id, grund }) {
   return daten.forderungLesen(db, gid);
 }
 
+/** Korrektur durch das auslösende Modul: Forderungen zu den Bezügen werden storniert, bei Zahlung per Gutschrift ausgeglichen (zurückgebuchte und erlassene bleiben). */
+export async function forderungenKorrigieren(ctx, db, { bezug_art, bezug_ids, grund }) {
+  verlangeTransaktion(db, 'finanzen.forderungenKorrigieren');
+  const r = { storniert: 0, erstattet: 0 };
+  if (!bezug_ids.length) return r;
+  for (const f of await daten.forderungenZuBezug(db, { bezugArt: bezug_art, bezugIds: bezug_ids })) {
+    if (STORNIERBAR.includes(f.status)) { await forderungStornieren(ctx, db, { id: f.id, grund }); r.storniert++; }
+    else if (['bezahlt', 'eingezogen'].includes(f.status)) { await forderungErstatten(ctx, db, { id: f.id, grund }); r.erstattet++; }
+  }
+  return r;
+}
+
 /** Job: zurückgestellte Forderungen erhalten den ersten ab dem Leistungsdatum gültigen Preis und werden offen (Preis 0: es bleibt keine Forderung). */
 export async function zurueckgestellteNachtragen(ctx, db) {
   let nachgetragen = 0;

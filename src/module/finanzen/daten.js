@@ -45,4 +45,6 @@ export const verlaufAnlegen = (db, v) => db.query(
 export const verlaufLesen = async (db, id) => (await db.query('select von_status, nach_status, grund, benutzer_id, zeitpunkt from forderung_verlauf where forderung_id = $1 order by id', [id])).rows;
 export const forderungenDesVereins = async (db, { vereinId, status }) => (await db.query(
   `select ${FORDERUNG} from forderungen where empfaenger_verein_id = $1 and ($2::text is null or status = $2) order by erstellt_am, id`, [vereinId, status])).rows;
+export const forderungenZuBezug = async (db, { bezugArt, bezugIds }) => (await db.query(
+  `select id, status from forderungen where bezug_art = $1 and bezug_id = any($2::uuid[]) and gutschrift_fuer_id is null and status <> 'storniert' order by id for update`, [bezugArt, bezugIds])).rows;
 export const zurueckgestellte = async (db) => (await db.query(`select ${FORDERUNG} from forderungen where status = 'zurueckgestellt' order by erstellt_am, id`)).rows;

@@ -6,6 +6,7 @@ import { createPool, mitSperre } from './db.js';
 import { createMailer } from './mailer.js';
 import { verlangeAktuellesSchema } from './migrate.js';
 import { versendeMails } from './module/benachrichtigung/dienst.js';
+import { graduierungenNachfrist } from './module/graduierung/dienst.js';
 import { zurueckgestellteNachtragen } from './module/finanzen/dienst.js';
 import { ablaufWarnen, einsichtenPflegen } from './module/lizenzen/dienst.js';
 import { antragsfristen, austritteVollziehen, transfersVollziehen, volljaehrigkeitPruefen } from './module/personen/dienst.js';
@@ -20,6 +21,7 @@ const JOBS = {
   austritte: (ctx, pool) => austritteVollziehen(ctx, pool, { konten: { zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen } }),
   transfers: (ctx, pool) => transfersVollziehen(ctx, pool, { konten: { zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen } }),
   fuehrungszeugnisse: (ctx, pool) => einsichtenPflegen(ctx, pool, { adminsVon: ladeVereinsAdmins }),
+  graduierungen: (ctx, pool) => graduierungenNachfrist(ctx, pool, { empfaengerVon: ladePersonEmpfaenger }),
   forderungspreise: (ctx, pool) => zurueckgestellteNachtragen(ctx, pool),
   lizenzablauf: (ctx, pool) => ablaufWarnen(ctx, pool, { empfaengerVon: ladePersonEmpfaenger }),
   antragsfristen: (ctx, pool) => antragsfristen(ctx, pool, { adminsVon: ladeVereinsAdmins }),

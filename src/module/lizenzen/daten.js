@@ -52,8 +52,8 @@ export const lizenzSperren = async (db, id) => {
   if (!(await eine(db, 'select id from lizenzen where id = $1 and geloescht_am is null for update', [id]))) return undefined;
   return lizenzLesen(db, id);
 };
-export const lizenzenVon = async (db, personId) => (await db.query(
-  `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where l.person_id = $1 and l.geloescht_am is null order by l.gueltig_bis desc nulls first, l.id`, [personId])).rows;
+export const lizenzenVon = async (db, personId, gradart = null) => (await db.query(
+  `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where l.person_id = $1 and l.geloescht_am is null and ($2::text is null or a.gradart = $2) order by l.gueltig_bis desc nulls first, l.id`, [personId, gradart])).rows;
 export const lizenzAnlegen = (db, l) => eine(db,
   `insert into lizenzen (lizenzart_id, person_id, nummer, bezeichnung, gueltig_von, gueltig_bis, gilt_in_verband_id, ausgestellt_von_verband_id, fuer_verein_id, saison, aussteller, ausgestellt_am, geaendert_von)
    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12::date,$13) returning id`,

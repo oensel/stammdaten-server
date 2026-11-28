@@ -19,6 +19,16 @@ const mitId = objekt({ id: uuid }, ['id']);
 const person = objekt({ id: uuid, person_id: uuid }, ['id', 'person_id']);
 
 export default function routen(v2) {
+  v2({
+    method: 'GET', url: '/pruefungen',
+    schema: { querystring: objekt({ verein_id: uuid, verband_id: uuid, art: PRUEFUNG.art, status: { type: 'string', enum: ['geplant', 'durchgefuehrt', 'abgeschlossen', 'abgesagt', 'korrigiert'] } }) },
+    handler: (ctx, db, { query: { verein_id, verband_id, art, status } }) => dienst.pruefungenLesen(ctx, db, { verein_id, verband_id, art, status }),
+  });
+  v2({
+    method: 'POST', url: '/pruefungen/:id/korrektur',
+    schema: { params: mitId, body: objekt({ grund: { type: 'string', minLength: 1, maxLength: 500, pattern: '\\S' } }, ['grund']) },
+    handler: (ctx, db, { params, body }) => dienst.pruefungKorrigieren(ctx, db, { id: params.id, grund: body.grund }),
+  });
   v2({ method: 'POST', url: '/pruefungen', status: 201, schema: { body: objekt(PRUEFUNG, ['art']) }, handler: (ctx, db, { body }) => dienst.pruefungAnlegen(ctx, db, body) });
   v2({ method: 'GET', url: '/pruefungen/:id', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.pruefungLesen(ctx, db, { id: params.id }) });
   v2({

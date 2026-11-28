@@ -199,7 +199,7 @@ export default function routen(v2) {
   });
   v2({ method: 'GET', url: '/ich/auskunft', handler: (ctx, db) => dienst.auskunftLesen(ctx, db) });
   v2({ method: 'GET', url: '/personen/:id/auskunft', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.auskunftLesen(ctx, db, { id: params.id }) });
-  v2({ method: 'GET', url: '/personen/:id/lizenzen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.lizenzenLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/personen/:id/lizenzen', schema: { params: mitId, querystring: objekt({ gradart: { type: 'string', enum: ['kyu', 'dan'] } }) }, handler: (ctx, db, { params, query: { gradart } }) => dienst.lizenzenLesen(ctx, db, { id: params.id, gradart }) });
   const fz = objekt({ id: uuid, person_id: uuid }, ['id', 'person_id']);
   v2({
     method: 'POST', url: '/vereine/:id/fuehrungszeugnisse', status: 201,
@@ -209,7 +209,8 @@ export default function routen(v2) {
   v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.einsichtenLesen(ctx, db, { verein_id: params.id }) });
   v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse/:person_id', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.einsichtAbfragen(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
   v2({ method: 'POST', url: '/vereine/:id/fuehrungszeugnisse/:person_id/taetigkeit-beendet', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.taetigkeitBeenden(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
-  v2({ method: 'GET', url: '/personen/:id/graduierungen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.graduierungenLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/personen/:id/graduierungen', schema: { params: mitId, querystring: objekt({ art: { type: 'string', enum: ['kyu', 'dan'] } }) }, handler: (ctx, db, { params, query: { art } }) => dienst.graduierungenLesen(ctx, db, { id: params.id, art }) });
+  v2({ method: 'GET', url: '/personen/:id/modulfortschritt', schema: { params: mitId, querystring: objekt({ art: { type: 'string', enum: ['kyu', 'dan'] } }) }, handler: (ctx, db, { params, query: { art } }) => dienst.modulfortschrittLesen(ctx, db, { id: params.id, art }) });
   v2({
     method: 'POST', url: '/personen/:id/graduierungen', status: 201,
     schema: {

@@ -1,7 +1,8 @@
 import { inTransaktion, verlangeTransaktion } from '../../db.js';
 import { conflict, fehler, notFound } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
-import { forderungErzeugen } from '../finanzen/dienst.js';
+import * as benachrichtigung from '../benachrichtigung/dienst.js';
+import { forderungenKorrigieren, forderungErzeugen } from '../finanzen/dienst.js';
 import { darf, ladeZiel } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
@@ -377,7 +378,7 @@ export async function pflichtModuleErfuellt(c, { personId, ordnungId, art, stufe
 }
 
 /** Erzeugt die Graduierung samt Gebühr, falls nichts mehr fehlt. Der Aufrufer hat Pflichtmodule, Wartezeit und Mindestalter geprüft. */
-export async function graduierungErzeugen(ctx, c, { teilnehmer, pruefung, datum, bezugVerein }) {
+export async function graduierungErzeugen(ctx, c, { teilnehmer, pruefung, datum, bezugVerein, leistungsdatum = null }) {
   const mitgliedId = await daten.mitgliedZu(c, { personId: teilnehmer.person_id, vereinId: teilnehmer.verein_id });
   const r = await erfassen(ctx, c, {
     person_id: teilnehmer.person_id, mitglied_id: mitgliedId, verein_id: teilnehmer.verein_id, art: teilnehmer.angestrebt_art, stufe: teilnehmer.angestrebt_stufe,
@@ -385,7 +386,7 @@ export async function graduierungErzeugen(ctx, c, { teilnehmer, pruefung, datum,
   });
   if (r.ergebnis === 'angelegt') {
     await forderungErzeugen(ctx, c, {
-      art: `graduierungsgebuehr_${teilnehmer.angestrebt_art}`, bezug_art: 'graduierung', bezug_id: r.graduierung.id, verein_id: bezugVerein, datum,
+      art: `graduierungsgebuehr_${teilnehmer.angestrebt_art}`, bezug_art: 'graduierung', bezug_id: r.graduierung.id, verein_id: bezugVerein, datum: leistungsdatum ?? datum,
       person_id: teilnehmer.person_id, ziel_stufe: teilnehmer.angestrebt_stufe,
     });
   }
@@ -434,4 +435,93 @@ export const pruefungAbschliessen = (ctx, db, { id }) => schreibeP(db, async (c)
   }
   await daten.pruefungStatus(c, { id, status: 'abgeschlossen', von: ctx.benutzer.id, jetzt: ctx.jetzt });
   return { ...pruefungSicht(await daten.pruefungLesen(c, id)), teilnehmer: await daten.teilnehmerVon(c, id), ergebnisse };
+});
+
+// ---- Tageslauf: Graduierung nach Wartezeit und Mindestalter (FR-36, SYS-INT-009) ----
+/**
+ * Für Prüflinge, deren Pflichtmodule bestanden sind, die Graduierung aber noch fehlt (Wartezeit oder Mindestalter): am frühesten Tag entsteht sie genau einmal, mit Urkunden-Nr. und Gebühr.
+ * Bezugsprüfung ist die Prüfung des letzten Moduls (abgeschlossen, nicht korrigiert); fehlt das Geburtsdatum, entsteht nichts und der Heimatverein erhält eine Meldung.
+ * `empfaengerVon(db, personId)`: Empfänger der Meldung.
+ */
+export async function graduierungenNachfrist(ctx, db, { empfaengerVon }) {
+  const heute = tagVon(ctx.jetzt);
+  let erzeugt = 0; let gemeldet = 0;
+  for (const k of await daten.offeneGraduierungen(db)) {
+    await inTransaktion(db, async (c) => {
+      const p = await daten.pruefungSperren(c, k.pruefung_id);
+      if (p?.status !== 'abgeschlossen') return;
+      const bezugVerein = await daten.heimatverein(c, k.person_id);
+      if (!bezugVerein) return; // Person gelöscht oder zusammengeführt
+      if (!await pflichtModuleErfuellt(c, { personId: k.person_id, ordnungId: k.pruefungsordnung_id, art: k.angestrebt_art, stufe: k.angestrebt_stufe })) return;
+      const frueh = await fruehesterTag(c, { personId: k.person_id, ordnungId: k.pruefungsordnung_id, art: k.angestrebt_art, stufe: k.angestrebt_stufe, letzterGradDatum: await daten.letzterGradDatum(c, k.person_id) });
+      if (frueh.grund) {
+        if (!k.meldung_am) {
+          await daten.teilnehmerMeldung(c, { id: k.id, jetzt: ctx.jetzt });
+          await benachrichtigung.senden(ctx, c, { empfaenger: await empfaengerVon(c, k.person_id), art: 'graduierung_geburtsdatum_fehlt', daten: {} });
+          gemeldet++;
+        }
+        return;
+      }
+      const tag = frueh.tag && frueh.tag > k.datum ? frueh.tag : k.datum;
+      if (tag > heute) return;
+      const g = await graduierungErzeugen(ctx, c, { teilnehmer: { person_id: k.person_id, verein_id: k.verein_id, angestrebt_art: k.angestrebt_art, angestrebt_stufe: k.angestrebt_stufe }, pruefung: { id: k.pruefung_id }, datum: tag, leistungsdatum: k.datum, bezugVerein });
+      await daten.teilnehmerGraduierung(c, { id: k.id, graduierungId: g.id });
+      erzeugt++;
+    });
+  }
+  return { erzeugt, gemeldet };
+}
+
+// ---- Modulfortschritt (FR-36) ----
+/** Bestandene und fehlende Module des nächsten Grades samt „Wartezeit endet am …“; `art` filtert nach Gradart. */
+export async function modulfortschritt(ctx, db, { person_id, art = null }) {
+  const grade = await daten.gradeVon(db, person_id);
+  const ziel = naechsterGrad(grade);
+  if (!ziel || (art && ziel.art !== art)) return { fortschritt: null };
+  const ordnung = await daten.ordnungGueltigAm(db, { art: ziel.art, datum: tagVon(ctx.jetzt) });
+  if (!ordnung) return { fortschritt: { ziel, ordnung_id: null, module: [], wartezeit_endet_am: null, mindestalter_erreicht_am: null } };
+  const bestanden = new Set(await daten.bestandeneModulIds(db, person_id));
+  const module = (await daten.moduleDesGrades(db, { ordnungId: ordnung.id, art: ziel.art, stufe: ziel.stufe })).map((m) => ({ ...m, bestanden: bestanden.has(m.id) }));
+  const v = await daten.voraussetzungVon(db, { ordnungId: ordnung.id, art: ziel.art, stufe: ziel.stufe });
+  const letzter = await daten.letzterGradDatum(db, person_id);
+  const geb = v?.mindestalter_jahre ? await daten.geburtsdatum(db, person_id) : null;
+  return {
+    fortschritt: {
+      ziel, ordnung_id: ordnung.id, module,
+      wartezeit_endet_am: v?.wartezeit_monate && letzter ? monateZu(letzter, v.wartezeit_monate) : null,
+      mindestalter_erreicht_am: geb ? jahreZu(geb, v.mindestalter_jahre) : null,
+    },
+  };
+}
+
+export const graduierungenVonArt = (_ctx, db, { person_id, art = null }) => daten.gradeVon(db, person_id).then((g) => (art ? g.filter((x) => x.art === art) : g));
+
+export async function pruefungenLesen(ctx, db, { verein_id = null, verband_id = null, art = null, status = null }) {
+  if (!verein_id === !verband_id) throw fehler(422, 'Genau einen Träger angeben', 'traeger_ungueltig');
+  if (!await erlaubt(ctx, db, 'pruefung:LESEN', { verein_id, verband_id, art: art ?? 'kyu', ist_1_kyu_pruefung: false }, [])) throw notFound();
+  return { pruefungen: await daten.pruefungenLesen(db, { vereinId: verein_id, verbandId: verband_id, art, status }) };
+}
+
+// ---- Korrektur (FR-39) ----
+/**
+ * Nimmt eine abgeschlossene Prüfung zurück: Modulergebnisse und Graduierungen (auch die vom Tageslauf erzeugten) gelten als zurückgenommen und geben den Schlüssel frei,
+ * die Forderungen werden storniert bzw. per Gutschrift ausgeglichen. Danach lässt sich die Prüfung neu erfassen (korrigiert → durchgeführt).
+ */
+export const pruefungKorrigieren = (ctx, db, { id, grund }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, id);
+  const teilnehmer = await daten.teilnehmerVon(c, id);
+  for (const t of teilnehmer) if (!await erlaubt(ctx, c, 'pruefung_abschluss:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }])) throw notFound();
+  if (p.status !== 'abgeschlossen') throw conflict('Nur abgeschlossene Prüfungen lassen sich korrigieren', 'status_unzulaessig');
+  const grade = await daten.graduierungenZuruecknehmen(c, { pruefungId: id, jetzt: ctx.jetzt, grund, von: ctx.benutzer.id });
+  const module = await daten.modulErgebnisseZuruecknehmen(c, { pruefungId: id, jetzt: ctx.jetzt });
+  await daten.teilnehmerGraduierungenLoesen(c, id);
+  const t1 = await daten.teilnehmerIdsVon(c, id);
+  const forderungen = { storniert: 0, erstattet: 0 };
+  for (const [bezug_art, bezug_ids] of [['pruefung_teilnehmer', t1.map((x) => x.id)], ['pruefung_teilnehmer_modul', await daten.teilnehmerModulIdsVon(c, id)], ['graduierung', grade]]) {
+    const r = await forderungenKorrigieren(ctx, c, { bezug_art, bezug_ids, grund });
+    forderungen.storniert += r.storniert; forderungen.erstattet += r.erstattet;
+  }
+  await daten.pruefungStatus(c, { id, status: 'korrigiert', von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  await audit.schreiben(ctx, c, { aktion: 'pruefung_korrigiert', objekt_art: 'pruefung', objekt_id: id, alt: { status: p.status }, neu: { status: 'korrigiert', graduierungen: grade, module_zurueckgenommen: module, forderungen }, grund });
+  return { ...pruefungSicht(await daten.pruefungLesen(c, id)), graduierungen_zurueckgenommen: grade.length, module_zurueckgenommen: module, forderungen };
 });

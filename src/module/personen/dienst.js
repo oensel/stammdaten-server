@@ -112,9 +112,15 @@ export const taetigkeitBeenden = (ctx, db, { verein_id, person_id }) => inTransa
 });
 
 /** Graduierungen der Person (FR-18): wer die Person lesen darf, sieht ihre Grade. */
-export async function graduierungenLesen(ctx, db, { id }) {
+export async function graduierungenLesen(ctx, db, { id, art = null }) {
   await mitZielen(ctx, db, await daten.personLesen(db, id));
-  return { graduierungen: await graduierung.graduierungenVon(ctx, db, { person_id: id }) };
+  return { graduierungen: await graduierung.graduierungenVonArt(ctx, db, { person_id: id, art }) };
+}
+
+/** Modulfortschritt (FR-36): sichtbar für wer die Person lesen darf (Person, Eltern, Verein, Verbände im Rahmen ihrer Rechte). */
+export async function modulfortschrittLesen(ctx, db, { id, art = null }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return graduierung.modulfortschritt(ctx, db, { person_id: id, art });
 }
 
 /** Nacherfassung alter Urkunden: nur Admins (graduierung:ANLEGEN); der Verein muss eine Mitgliedschaft der Person sein. */
@@ -128,9 +134,9 @@ export const graduierungNacherfassen = (ctx, db, { id, verein_id, ...angaben }) 
 });
 
 /** Lizenzen der Person (FR-18): wer die Person lesen darf, sieht ihre Lizenzen. */
-export async function lizenzenLesen(ctx, db, { id }) {
+export async function lizenzenLesen(ctx, db, { id, gradart = null }) {
   await mitZielen(ctx, db, await daten.personLesen(db, id));
-  return lizenzen.lizenzenVon(ctx, db, { person_id: id });
+  return lizenzen.lizenzenVon(ctx, db, { person_id: id, gradart });
 }
 
 /** FR-5: Kontaktdaten ändern Heimatverein, Person ab 14 und Benutzer mit Zugriff; andere Vereine lesen nur. */

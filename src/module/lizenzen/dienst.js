@@ -125,9 +125,9 @@ export const wirksam = (l, tag) => !l.widerrufen_am && !l.geloescht_am && (!l.gu
 const lizenzSicht = (l, tag) => { const { geloescht_am, ...rest } = l; return { ...rest, wirksam: wirksam(l, tag) }; };
 
 /** Lizenzen einer Person für den Aufrufer, der die Person schon lesen darf (das Modul personen prüft das). */
-export async function lizenzenVon(ctx, db, { person_id }) {
+export async function lizenzenVon(ctx, db, { person_id, gradart = null }) {
   const tag = tagVon(ctx.jetzt);
-  return { lizenzen: (await daten.lizenzenVon(db, person_id)).map((l) => lizenzSicht(l, tag)) };
+  return { lizenzen: (await daten.lizenzenVon(db, person_id, gradart)).map((l) => lizenzSicht(l, tag)) };
 }
 
 /** Der ausstellende Verband ist der aktive Verbandskontext; seine Ebene muss die Lizenzart erlauben. */

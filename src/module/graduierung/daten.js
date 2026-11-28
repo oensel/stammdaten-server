@@ -130,3 +130,29 @@ export const geburtsdatum = async (db, personId) => (await eine(db, 'select pers
 export const heimatverein = async (db, personId) => (await eine(db, 'select person_heimatverein($1) as v', [personId])).v;
 export const mitgliedZu = async (db, { personId, vereinId }) => (await eine(db, 'select person_mitglied($1, $2) as id', [personId, vereinId])).id;
 export const vereinImTraeger = async (db, { verbandId, vereinId }) => !!(await eine(db, 'select 1 as x from verband_pfade where vorfahr_id = $1 and nachfahr_id = $2', [verbandId, vereinId]));
+
+// ---- Tageslauf, Fortschritt und Korrektur ----
+/** Je Person und angestrebtem Grad die Prüfung des zuletzt abgelegten Moduls; ohne Graduierung, Bezugsprüfung abgeschlossen. */
+export const offeneGraduierungen = async (db) => (await db.query(
+  `select distinct on (t.person_id, t.angestrebt_art, t.angestrebt_stufe)
+          t.id, t.person_id, t.verein_id, t.angestrebt_art, t.angestrebt_stufe, t.meldung_am, p.id as pruefung_id, p.datum::text as datum, p.pruefungsordnung_id, p.verein_id as pruefung_verein_id
+     from pruefung_teilnehmer t join pruefungen p on p.id = t.pruefung_id
+    where t.graduierung_id is null and p.status = 'abgeschlossen'
+      and not exists (select 1 from graduierungen g where g.person_id = t.person_id and g.art = t.angestrebt_art and g.stufe = t.angestrebt_stufe and g.geloescht_am is null and g.zurueckgenommen_am is null)
+    order by t.person_id, t.angestrebt_art, t.angestrebt_stufe, p.datum desc, p.id`)).rows;
+export const teilnehmerMeldung = (db, { id, jetzt }) => db.query('update pruefung_teilnehmer set meldung_am = $2 where id = $1', [id, jetzt]);
+export const letzterGradDatum = async (db, personId) => (await eine(db, `select max(datum)::text as d from graduierungen where person_id = $1 and automatisch = false and geloescht_am is null and zurueckgenommen_am is null`, [personId])).d;
+export const pruefungenLesen = async (db, { vereinId, verbandId, art, status }) => (await db.query(
+  `select ${PRUEFUNG} from pruefungen p where ($1::uuid is null or p.verein_id = $1) and ($2::uuid is null or p.verband_id = $2) and ($3::text is null or p.art = $3) and ($4::text is null or p.status = $4)
+    order by p.datum desc nulls first, p.id`, [vereinId, verbandId, art, status])).rows;
+
+export const teilnehmerIdsVon = async (db, pruefungId) => (await db.query('select id, graduierung_id from pruefung_teilnehmer where pruefung_id = $1', [pruefungId])).rows;
+export const teilnehmerModulIdsVon = async (db, pruefungId) => (await db.query(
+  'select m.id from pruefung_teilnehmer_module m join pruefung_teilnehmer t on t.id = m.teilnehmer_id where t.pruefung_id = $1', [pruefungId])).rows.map((r) => r.id);
+export const modulErgebnisseZuruecknehmen = async (db, { pruefungId, jetzt }) => (await db.query(
+  'update modul_ergebnisse set geloescht_am = $2 where pruefung_id = $1 and geloescht_am is null returning id', [pruefungId, jetzt])).rowCount;
+/** Graduierungen mit Bezug auf diese Prüfung (auch vom Tageslauf erzeugte) werden zurückgenommen und geben ihren Schlüssel frei. */
+export const graduierungenZuruecknehmen = async (db, { pruefungId, jetzt, grund, von }) => (await db.query(
+  `update graduierungen set zurueckgenommen_am = $2, zurueckgenommen_grund = $3, geaendert_von = $4 where pruefung_id = $1 and zurueckgenommen_am is null and geloescht_am is null returning id`,
+  [pruefungId, jetzt, grund, von])).rows.map((r) => r.id);
+export const teilnehmerGraduierungenLoesen = (db, pruefungId) => db.query('update pruefung_teilnehmer set graduierung_id = null where pruefung_id = $1', [pruefungId]);
