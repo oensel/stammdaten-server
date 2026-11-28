@@ -75,3 +75,58 @@ export const gleicheModuleAlsAnrechnung = (db, { vorgaengerId, neueId }) => db.q
     where a.pruefungsordnung_id = $1 and n.pruefungsordnung_id = $2 on conflict do nothing`, [vorgaengerId, neueId]);
 export const anrechnungenDerOrdnung = async (db, ordnungId) => (await db.query(
   'select a.altes_modul_id, a.neues_modul_id from modul_anrechnungen a join module n on n.id = a.neues_modul_id where n.pruefungsordnung_id = $1', [ordnungId])).rows;
+
+// ---- Prüfungen ----
+const PRUEFUNG = 'p.id, p.verein_id, p.verband_id, p.art, p.pruefungsordnung_id, p.titel, p.datum::text as datum, p.ort, p.ist_1_kyu_pruefung, p.status, p.angelegt_von, p.abgeschlossen_von, p.abgeschlossen_am, p.change_seq';
+export const pruefungLesen = (db, id) => eine(db, `select ${PRUEFUNG} from pruefungen p where p.id = $1`, [id]);
+export const pruefungSperren = (db, id) => eine(db, `select ${PRUEFUNG} from pruefungen p where p.id = $1 for update`, [id]);
+export const pruefungAnlegen = (db, p) => eine(db,
+  `insert into pruefungen (verein_id, verband_id, art, titel, datum, ort, ist_1_kyu_pruefung, pruefungsordnung_id, angelegt_von, geaendert_von) values ($1,$2,$3,$4,$5::date,$6,$7,$8,$9,$9) returning id`,
+  [p.vereinId, p.verbandId, p.art, p.titel, p.datum, p.ort, p.ist1Kyu, p.ordnungId, p.von]);
+export const pruefungStatus = (db, { id, status, datum, ordnungId, von, jetzt }) => db.query(
+  `update pruefungen set status = $2, datum = coalesce($3::date, datum), pruefungsordnung_id = coalesce($4, pruefungsordnung_id), geaendert_von = $5,
+          abgeschlossen_von = case when $2 = 'abgeschlossen' then $5 else abgeschlossen_von end, abgeschlossen_am = case when $2 = 'abgeschlossen' then $6::timestamptz else abgeschlossen_am end where id = $1`,
+  [id, status, datum ?? null, ordnungId ?? null, von, jetzt]);
+export const pruefungPlanen = (db, { id, datum, ort, titel, von }) => db.query(
+  'update pruefungen set datum = coalesce($2::date, datum), ort = coalesce($3, ort), titel = coalesce($4, titel), geaendert_von = $5 where id = $1', [id, datum, ort, titel, von]);
+export const teilnehmerVon = async (db, pruefungId) => (await db.query(
+  `select t.id, t.person_id, t.verein_id, t.angestrebt_art, t.angestrebt_stufe, t.graduierung_id,
+          coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'modul_id', m.modul_id, 'schluessel', o.schluessel, 'name', o.name, 'ergebnis', m.ergebnis) order by o.sortierung, o.schluessel)
+                      from pruefung_teilnehmer_module m join module o on o.id = m.modul_id where m.teilnehmer_id = t.id), '[]'::jsonb) as module
+     from pruefung_teilnehmer t where t.pruefung_id = $1 order by t.id`, [pruefungId])).rows;
+export const teilnehmerLesen = (db, { pruefungId, personId }) => eine(db, 'select id, person_id, verein_id, angestrebt_art, angestrebt_stufe, graduierung_id from pruefung_teilnehmer where pruefung_id = $1 and person_id = $2', [pruefungId, personId]);
+export const teilnehmerAnlegen = (db, t) => eine(db,
+  'insert into pruefung_teilnehmer (pruefung_id, person_id, verein_id, angestrebt_art, angestrebt_stufe) values ($1,$2,$3,$4,$5) returning id', [t.pruefungId, t.personId, t.vereinId, t.art, t.stufe]);
+export const teilnehmerModulAnlegen = (db, { teilnehmerId, modulId }) => db.query('insert into pruefung_teilnehmer_module (teilnehmer_id, modul_id) values ($1,$2)', [teilnehmerId, modulId]);
+export const teilnehmerEntfernen = async (db, { pruefungId, personId }) => {
+  const t = await teilnehmerLesen(db, { pruefungId, personId });
+  if (!t) return false;
+  await db.query('delete from pruefung_teilnehmer_module where teilnehmer_id = $1', [t.id]);
+  await db.query('delete from pruefung_teilnehmer where id = $1', [t.id]);
+  return true;
+};
+export const ergebnisSetzen = (db, { teilnehmerId, modulId, ergebnis, von }) => eine(db,
+  'update pruefung_teilnehmer_module set ergebnis = $3, abgenommen_von = $4 where teilnehmer_id = $1 and modul_id = $2 returning id', [teilnehmerId, modulId, ergebnis, von]);
+export const ergebnisseAnzahl = async (db, pruefungId) => (await eine(db,
+  `select count(*) filter (where m.ergebnis is not null)::int as erfasst, count(*)::int as alle
+     from pruefung_teilnehmer_module m join pruefung_teilnehmer t on t.id = m.teilnehmer_id where t.pruefung_id = $1`, [pruefungId]));
+export const teilnehmerAbgenommen = (db, { id, von }) => db.query('update pruefung_teilnehmer set abgenommen_von = $2 where id = $1', [id, von]);
+export const teilnehmerGraduierung = (db, { id, graduierungId }) => db.query('update pruefung_teilnehmer set graduierung_id = $2 where id = $1', [id, graduierungId]);
+
+// ---- Module und Fortschritt ----
+/** Bestandene Module der Person, auch über die Anrechnungstabelle als Module einer neuen Ordnung. */
+export const bestandeneModulIds = async (db, personId) => (await db.query(
+  `select modul_id as id from modul_ergebnisse where person_id = $1 and geloescht_am is null
+   union select a.neues_modul_id from modul_anrechnungen a join modul_ergebnisse e on e.modul_id = a.altes_modul_id where e.person_id = $1 and e.geloescht_am is null`, [personId])).rows.map((r) => r.id);
+export const modulErgebnisSpeichern = (db, e) => db.query(
+  `insert into modul_ergebnisse (person_id, modul_id, bestanden_am, pruefung_id, abgenommen_von, quelle) values ($1,$2,$3::date,$4,$5,'pruefung') on conflict (person_id, modul_id) where geloescht_am is null do nothing`,
+  [e.personId, e.modulId, e.datum, e.pruefungId, e.von]);
+export const moduleDesGrades = async (db, { ordnungId, art, stufe }) => (await db.query(
+  'select id, schluessel, name, pflicht, sortierung from module where pruefungsordnung_id = $1 and ziel_art = $2 and ziel_stufe = $3 order by sortierung, schluessel', [ordnungId, art, stufe])).rows;
+export const modulMitOrdnung = (db, id) => eine(db, 'select id, pruefungsordnung_id, ziel_art, ziel_stufe, schluessel, name from module where id = $1', [id]);
+export const voraussetzungVon = (db, { ordnungId, art, stufe }) => eine(db,
+  'select wartezeit_monate, mindestalter_jahre from grad_voraussetzungen where pruefungsordnung_id = $1 and ziel_art = $2 and ziel_stufe = $3', [ordnungId, art, stufe]);
+export const geburtsdatum = async (db, personId) => (await eine(db, 'select person_geburtsdatum($1)::text as d', [personId])).d;
+export const heimatverein = async (db, personId) => (await eine(db, 'select person_heimatverein($1) as v', [personId])).v;
+export const mitgliedZu = async (db, { personId, vereinId }) => (await eine(db, 'select person_mitglied($1, $2) as id', [personId, vereinId])).id;
+export const vereinImTraeger = async (db, { verbandId, vereinId }) => !!(await eine(db, 'select 1 as x from verband_pfade where vorfahr_id = $1 and nachfahr_id = $2', [verbandId, vereinId]));

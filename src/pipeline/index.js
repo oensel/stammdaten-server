@@ -36,7 +36,7 @@ async function ladeCtx(app, req) {
   const alleVerbandsrollen = claims.geraet_id ? [] : await ladeVerbandsrollen(null, app.pool, { benutzer_id: benutzer.id });
   const app_scopes = anwendung.scopes;
   const geraet = !!claims.geraet_id; const unbestaetigt = !!benutzer.unbestaetigt;
-  const basis = { benutzer: Object.freeze({ id: benutzer.id }), anwendung: anwendung.schluessel, jetzt };
+  const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null }), anwendung: anwendung.schluessel, jetzt };
   const vereinId = gewaehlt || claims.verein_id;
   // FR-15: genau ein Kontext. Verbandsrollen wirken nur im Kontext ihres Verbands, Vereinsrechte nur im Verein.
   if (!gewaehlt && claims.kontext?.art === 'verband') {

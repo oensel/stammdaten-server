@@ -1,6 +1,7 @@
 import { inTransaktion, verlangeTransaktion } from '../../db.js';
 import { conflict, fehler, notFound } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
+import { forderungErzeugen } from '../finanzen/dienst.js';
 import { darf, ladeZiel } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
@@ -205,4 +206,232 @@ export const anrechnungAnlegen = (ctx, db, { altes_modul_id, neues_modul_id }) =
   await nurDjb(ctx, c, 'pruefungsordnung:AENDERN');
   await daten.anrechnungAnlegen(c, { alt: altes_modul_id, neu: neues_modul_id });
   return { altes_modul_id, neues_modul_id };
+});
+
+// ---- Prüfungen (FR-36, FR-38, FR-39, FR-46) ----
+const PRUEFUNG_VERSTOSS = {
+  pruefung_teilnehmer_mitglied_fkey: [422, 'Die Person ist kein Mitglied dieses Vereins', 'kein_mitglied'],
+  pruefung_teilnehmer_pruefung_id_person_id_key: [409, 'Die Person ist schon angemeldet', 'schon_angemeldet'],
+};
+async function schreibeP(db, fn) {
+  try {
+    return await inTransaktion(db, fn);
+  } catch (e) {
+    const v = Object.hasOwn(PRUEFUNG_VERSTOSS, e.constraint ?? '') && PRUEFUNG_VERSTOSS[e.constraint];
+    throw v ? fehler(...v) : e;
+  }
+}
+
+/** Nächster Grad nach den vorhandenen: Kyu 8 … 1, dann Dan 1 …; ohne Grad der 8. Kyu (den 9. hat jede Person). */
+export function naechsterGrad(grade) {
+  const dans = grade.filter((g) => g.art === 'dan').map((g) => g.stufe);
+  if (dans.length) return Math.max(...dans) >= 10 ? null : { art: 'dan', stufe: Math.max(...dans) + 1 };
+  const kyus = grade.filter((g) => g.art === 'kyu').map((g) => g.stufe);
+  if (!kyus.length) return { art: 'kyu', stufe: 8 };
+  const min = Math.min(...kyus);
+  return min === 1 ? { art: 'dan', stufe: 1 } : { art: 'kyu', stufe: min - 1 };
+}
+
+// Werte, die der Wertfilter einer Lizenz oder Rolle sieht: der Grad (die Grade), zu dem geprüft wird
+const wertePruefung = (p) => (p.art === 'dan' ? [{ art: 'dan', stufe: 1 }] : p.ist_1_kyu_pruefung ? [{ art: 'kyu', stufe: 1 }] : [{ art: 'kyu', stufe: 8 }, { art: 'kyu', stufe: 2 }]);
+async function zielFuer(ctx, db, p, werte) {
+  return ladeZiel(ctx, db, { ...(p.verein_id ? { vereine: [p.verein_id] } : { verbaende: [p.verband_id] }), werte });
+}
+const erlaubt = async (ctx, db, recht, p, werte = wertePruefung(p)) => !ctx.rechte.geraet && darf(ctx, recht, await zielFuer(ctx, db, p, werte));
+async function verlange(ctx, db, recht, p, werte) {
+  if (!await erlaubt(ctx, db, recht, p, werte)) throw notFound();
+}
+
+const pruefungSicht = (p) => ({ ...p });
+
+/**
+ * Zuständigkeit (FR-38, E105): 8.–2. Kyu legt im Verein an, wer pruefung:ANLEGEN für Kyu 8–2 hat (Trainer, Kyu-Prüfer); die 1.-Kyu-Prüfung gehört zum Kreis
+ * (Kreis-Dan-Vorsitzender), Dan-Prüfungen zu Bezirk oder Landesverband (Bezirks-Dan-Beauftragter, Dan-Prüfungsorganisation).
+ */
+export const pruefungAnlegen = (ctx, db, { verein_id = null, verband_id = null, art, ist_1_kyu_pruefung = false, datum = null, ort = null, titel = null }) => schreibeP(db, async (c) => {
+  if (!ctx.kontext) throw notFound();
+  if (!verein_id === !verband_id) throw fehler(422, 'Genau einen Träger angeben: Verein oder Verband', 'traeger_ungueltig');
+  if (art === 'dan' && (verein_id || ist_1_kyu_pruefung)) throw fehler(422, 'Dan-Prüfungen gehören zu einem Verband', 'traeger_ungueltig');
+  if (art === 'kyu' && ist_1_kyu_pruefung === !!verein_id) throw fehler(422, 'Die 1.-Kyu-Prüfung gehört zum Kreis, die übrigen Kyu-Prüfungen zum Verein', 'traeger_ungueltig');
+  const p = { verein_id, verband_id, art, ist_1_kyu_pruefung };
+  await verlange(ctx, c, 'pruefung:ANLEGEN', p);
+  const ordnung = datum ? await daten.ordnungGueltigAm(c, { art, datum }) : null;
+  const { id } = await daten.pruefungAnlegen(c, { vereinId: verein_id, verbandId: verband_id, art, titel, datum, ort, ist1Kyu: ist_1_kyu_pruefung, ordnungId: ordnung?.id ?? null, von: ctx.benutzer.id });
+  return pruefungSicht(await daten.pruefungLesen(c, id));
+});
+
+async function lade(ctx, c, id, { sperren = true } = {}) {
+  const p = await (sperren ? daten.pruefungSperren(c, id) : daten.pruefungLesen(c, id));
+  if (!p) throw notFound();
+  return p;
+}
+
+export async function pruefungLesen(ctx, db, { id }) {
+  const p = await lade(ctx, db, id, { sperren: false });
+  await verlange(ctx, db, 'pruefung:LESEN', p);
+  return { ...pruefungSicht(p), teilnehmer: await daten.teilnehmerVon(db, id) };
+}
+
+export const pruefungPlanen = (ctx, db, { id, datum = null, ort = null, titel = null }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, id);
+  await verlange(ctx, c, 'pruefung:AENDERN', p);
+  if (p.status !== 'geplant') throw conflict('Nur geplante Prüfungen lassen sich ändern', 'status_unzulaessig');
+  await daten.pruefungPlanen(c, { id, datum, ort, titel, von: ctx.benutzer.id });
+  return pruefungSicht(await daten.pruefungLesen(c, id));
+});
+
+/** Hinweis der Statusfolge (FR-39): geplant → durchgeführt → abgeschlossen bzw. → abgesagt. */
+export const pruefungDurchfuehren = (ctx, db, { id }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, id);
+  await verlange(ctx, c, 'pruefung:AENDERN', p);
+  if (!['geplant', 'korrigiert'].includes(p.status)) throw conflict('Die Prüfung ist nicht geplant', 'status_unzulaessig');
+  if (!p.datum) throw fehler(422, 'Die Prüfung braucht ein Datum', 'datum_fehlt');
+  const ordnung = await daten.ordnungGueltigAm(c, { art: p.art, datum: p.datum });
+  if (!ordnung) throw fehler(422, 'Zum Prüfungsdatum gilt keine Prüfungsordnung', 'keine_ordnung');
+  if (p.pruefungsordnung_id && p.pruefungsordnung_id !== ordnung.id) throw fehler(422, 'Das Datum liegt in einer anderen Prüfungsordnung als die Anmeldungen; Teilnehmer neu anmelden', 'ordnung_gewechselt');
+  await daten.pruefungStatus(c, { id, status: 'durchgefuehrt', ordnungId: ordnung.id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  return pruefungSicht(await daten.pruefungLesen(c, id));
+});
+
+export const pruefungAbsagen = (ctx, db, { id }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, id);
+  await verlange(ctx, c, 'pruefung:LOESCHEN', p);
+  if (!['geplant', 'durchgefuehrt'].includes(p.status)) throw conflict('Die Prüfung lässt sich nicht mehr absagen', 'status_unzulaessig');
+  if ((await daten.ergebnisseAnzahl(c, id)).erfasst > 0) throw conflict('Es sind schon Ergebnisse erfasst', 'ergebnisse_vorhanden');
+  await daten.pruefungStatus(c, { id, status: 'abgesagt', von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  return pruefungSicht(await daten.pruefungLesen(c, id));
+});
+
+/**
+ * Anmeldung nur im Status „geplant“: der Prüfling meldet sich mit den noch fehlenden Modulen seines nächsten Grades an. Niemand prüft sich selbst.
+ * `module`: Auswahl aus den fehlenden Modulen; ohne Angabe alle.
+ */
+export const teilnehmerAnmelden = (ctx, db, { pruefung_id, person_id, verein_id, module = null }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, pruefung_id);
+  if (p.status !== 'geplant') throw conflict('Anmelden geht nur bei geplanten Prüfungen', 'status_unzulaessig');
+  const grade = await daten.gradeVon(c, person_id);
+  if (ctx.benutzer.person_id && ctx.benutzer.person_id === person_id) throw fehler(422, 'Niemand prüft sich selbst', 'selbstpruefung');
+  const ziel = naechsterGrad(grade);
+  if (!ziel || ziel.art !== p.art) throw fehler(422, 'Der nächste Grad der Person passt nicht zu dieser Prüfung', 'grad_passt_nicht');
+  if (p.art === 'kyu' && (ziel.stufe === 1) !== p.ist_1_kyu_pruefung) throw fehler(422, ziel.stufe === 1 ? 'Der 1. Kyu wird in einer eigenen Prüfung des Kreises abgelegt' : 'Der 1. Kyu ist in dieser Prüfung ausgeschlossen', 'grad_passt_nicht');
+  await verlange(ctx, c, 'pruefung:ANLEGEN', p, [{ art: ziel.art, stufe: ziel.stufe }]);
+  if (p.verband_id && !await daten.vereinImTraeger(c, { verbandId: p.verband_id, vereinId: verein_id })) throw fehler(422, 'Der Verein liegt nicht im Bereich der Prüfung', 'verein_ausserhalb');
+  if (p.verein_id && p.verein_id !== verein_id) throw fehler(422, 'Die Person nimmt über einen anderen Verein teil', 'verein_ausserhalb');
+  const ordnung = p.pruefungsordnung_id ? { id: p.pruefungsordnung_id } : await daten.ordnungGueltigAm(c, { art: p.art, datum: p.datum ?? tagVon(ctx.jetzt) });
+  if (!ordnung) throw fehler(422, 'Es gilt keine Prüfungsordnung', 'keine_ordnung');
+  const bestanden = new Set(await daten.bestandeneModulIds(c, person_id));
+  const fehlend = (await daten.moduleDesGrades(c, { ordnungId: ordnung.id, art: ziel.art, stufe: ziel.stufe })).filter((m) => !bestanden.has(m.id));
+  const wahl = module ? module.map((m) => fehlend.find((f) => f.id === m) ?? (() => { throw fehler(422, 'Dieses Modul ist nicht wählbar: bestanden oder nicht Teil des Grades', 'modul_nicht_waehlbar'); })()) : fehlend;
+  if (!wahl.length) throw fehler(422, 'Es sind keine Module offen', 'keine_module_offen');
+  const { id } = await daten.teilnehmerAnlegen(c, { pruefungId: pruefung_id, personId: person_id, vereinId: verein_id, art: ziel.art, stufe: ziel.stufe });
+  for (const m of wahl) await daten.teilnehmerModulAnlegen(c, { teilnehmerId: id, modulId: m.id });
+  if (!p.pruefungsordnung_id) await daten.pruefungStatus(c, { id: pruefung_id, status: 'geplant', ordnungId: ordnung.id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  return { id, angestrebt: ziel, module: wahl.map((m) => ({ id: m.id, schluessel: m.schluessel, name: m.name })) };
+});
+
+export const teilnehmerAbmelden = (ctx, db, { pruefung_id, person_id }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, pruefung_id);
+  await verlange(ctx, c, 'pruefung:AENDERN', p);
+  if (p.status !== 'geplant') throw conflict('Abmelden geht nur bei geplanten Prüfungen', 'status_unzulaessig');
+  if (!await daten.teilnehmerEntfernen(c, { pruefungId: pruefung_id, personId: person_id })) throw notFound();
+  return { abgemeldet: true };
+});
+
+/** Ergebnis je Modul (Abnahme): nur in durchgeführten Prüfungen, nur für Grade, die der Prüfer abnehmen darf; nie für sich selbst. */
+export const ergebnisErfassen = (ctx, db, { pruefung_id, person_id, modul_id, ergebnis }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, pruefung_id);
+  if (p.status !== 'durchgefuehrt') throw conflict('Ergebnisse gibt es nur bei durchgeführten Prüfungen', 'status_unzulaessig');
+  const t = await daten.teilnehmerLesen(c, { pruefungId: pruefung_id, personId: person_id });
+  if (!t) throw notFound();
+  if (ctx.benutzer.person_id === person_id) throw fehler(422, 'Niemand prüft sich selbst', 'selbstpruefung');
+  await verlange(ctx, c, 'pruefung_abnahme:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }]);
+  const r = await daten.ergebnisSetzen(c, { teilnehmerId: t.id, modulId: modul_id, ergebnis, von: ctx.benutzer.id });
+  if (!r) throw notFound();
+  await daten.teilnehmerAbgenommen(c, { id: t.id, von: ctx.benutzer.id });
+  return { modul_id, ergebnis };
+});
+
+const monateZu = (tag, n) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + n); return tagVon(d); };
+const jahreZu = (tag, n) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCFullYear(d.getUTCFullYear() + n); return tagVon(d); };
+
+/**
+ * Frühester Tag, an dem die Graduierung entstehen darf: Wartezeit seit dem letzten Grad und Mindestalter (der spätere Tag). null = nicht bestimmbar (Geburtsdatum fehlt).
+ */
+export async function fruehesterTag(c, { personId, ordnungId, art, stufe, letzterGradDatum }) {
+  const v = await daten.voraussetzungVon(c, { ordnungId, art, stufe });
+  const tage = [];
+  if (v?.wartezeit_monate && letzterGradDatum) tage.push(monateZu(letzterGradDatum, v.wartezeit_monate));
+  if (v?.mindestalter_jahre) {
+    const geb = await daten.geburtsdatum(c, personId);
+    if (!geb) return { tag: null, grund: 'geburtsdatum_fehlt' };
+    tage.push(jahreZu(geb, v.mindestalter_jahre));
+  }
+  return { tag: tage.length ? tage.sort().at(-1) : null, grund: null };
+}
+
+/** Sind alle Pflichtmodule des Grades (auch angerechnet) bestanden? */
+export async function pflichtModuleErfuellt(c, { personId, ordnungId, art, stufe }) {
+  const bestanden = new Set(await daten.bestandeneModulIds(c, personId));
+  const pflicht = (await daten.moduleDesGrades(c, { ordnungId, art, stufe })).filter((m) => m.pflicht);
+  return pflicht.length > 0 && pflicht.every((m) => bestanden.has(m.id));
+}
+
+/** Erzeugt die Graduierung samt Gebühr, falls nichts mehr fehlt. Der Aufrufer hat Pflichtmodule, Wartezeit und Mindestalter geprüft. */
+export async function graduierungErzeugen(ctx, c, { teilnehmer, pruefung, datum, bezugVerein }) {
+  const mitgliedId = await daten.mitgliedZu(c, { personId: teilnehmer.person_id, vereinId: teilnehmer.verein_id });
+  const r = await erfassen(ctx, c, {
+    person_id: teilnehmer.person_id, mitglied_id: mitgliedId, verein_id: teilnehmer.verein_id, art: teilnehmer.angestrebt_art, stufe: teilnehmer.angestrebt_stufe,
+    datum, quelle: 'pruefung', pruefung_id: pruefung.id,
+  });
+  if (r.ergebnis === 'angelegt') {
+    await forderungErzeugen(ctx, c, {
+      art: `graduierungsgebuehr_${teilnehmer.angestrebt_art}`, bezug_art: 'graduierung', bezug_id: r.graduierung.id, verein_id: bezugVerein, datum,
+      person_id: teilnehmer.person_id, ziel_stufe: teilnehmer.angestrebt_stufe,
+    });
+  }
+  return r.graduierung;
+}
+
+/**
+ * Abschluss in einer Transaktion (SYS-INT-008): Modulergebnisse, Graduierung, Prüfungs-, Modul- und Graduierungsgebühr. Scheitert eine Forderung, wird alles zurückgerollt.
+ * Idempotent: eine abgeschlossene Prüfung liefert ihr Ergebnis, ohne etwas zu doppeln. Wer abgenommen hat, darf auch abschließen.
+ */
+export const pruefungAbschliessen = (ctx, db, { id }) => schreibeP(db, async (c) => {
+  const p = await lade(ctx, c, id);
+  if (p.status === 'abgeschlossen') return { ...pruefungSicht(p), teilnehmer: await daten.teilnehmerVon(c, id), bereits_abgeschlossen: true };
+  if (p.status !== 'durchgefuehrt') throw conflict('Nur durchgeführte Prüfungen lassen sich abschließen', 'status_unzulaessig');
+  const teilnehmer = await daten.teilnehmerVon(c, id);
+  if (!teilnehmer.length) throw fehler(422, 'Die Prüfung hat keine Teilnehmer', 'keine_teilnehmer');
+  for (const t of teilnehmer) {
+    if (ctx.benutzer.person_id === t.person_id) throw fehler(422, 'Niemand schließt die eigene Prüfung ab', 'selbstpruefung');
+    if (!await erlaubt(ctx, c, 'pruefung_abschluss:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }])) throw notFound();
+    if (t.module.some((m) => m.ergebnis === null)) throw fehler(422, 'Es fehlen Ergebnisse', 'ergebnisse_fehlen');
+  }
+  const ergebnisse = [];
+  for (const t of teilnehmer) {
+    const bezugVerein = await daten.heimatverein(c, t.person_id);
+    const bestandenVorher = new Set(await daten.bestandeneModulIds(c, t.person_id));
+    const letzter = (await daten.gradeVon(c, t.person_id)).filter((g) => !g.automatisch).map((g) => g.datum).sort().at(-1) ?? null;
+    if (t.angestrebt_art === 'kyu') {
+      await forderungErzeugen(ctx, c, { art: 'pruefungsgebuehr_kyu', bezug_art: 'pruefung_teilnehmer', bezug_id: t.id, verein_id: bezugVerein, datum: p.datum, person_id: t.person_id });
+    }
+    for (const m of t.module) {
+      if (bestandenVorher.has(m.modul_id) || m.ergebnis === 'nicht_erschienen') continue; // anderswo schon bestanden: übersprungen, ohne Gebühr
+      if (m.ergebnis === 'bestanden') await daten.modulErgebnisSpeichern(c, { personId: t.person_id, modulId: m.modul_id, datum: p.datum, pruefungId: id, von: ctx.benutzer.id });
+      await forderungErzeugen(ctx, c, {
+        art: `modulgebuehr_${t.angestrebt_art}`, bezug_art: 'pruefung_teilnehmer_modul', bezug_id: m.id, verein_id: bezugVerein, datum: p.datum, person_id: t.person_id, modul: m.schluessel, ziel_stufe: t.angestrebt_stufe,
+      });
+    }
+    let graduierung = null;
+    if (await pflichtModuleErfuellt(c, { personId: t.person_id, ordnungId: p.pruefungsordnung_id, art: t.angestrebt_art, stufe: t.angestrebt_stufe })) {
+      const frueh = await fruehesterTag(c, { personId: t.person_id, ordnungId: p.pruefungsordnung_id, art: t.angestrebt_art, stufe: t.angestrebt_stufe, letzterGradDatum: letzter });
+      if (frueh.grund === null && (!frueh.tag || frueh.tag <= p.datum)) {
+        graduierung = await graduierungErzeugen(ctx, c, { teilnehmer: { ...t, person_id: t.person_id }, pruefung: p, datum: p.datum, bezugVerein });
+        await daten.teilnehmerGraduierung(c, { id: t.id, graduierungId: graduierung.id });
+      }
+    }
+    ergebnisse.push({ person_id: t.person_id, graduierung_id: graduierung?.id ?? null });
+  }
+  await daten.pruefungStatus(c, { id, status: 'abgeschlossen', von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  return { ...pruefungSicht(await daten.pruefungLesen(c, id)), teilnehmer: await daten.teilnehmerVon(c, id), ergebnisse };
 });

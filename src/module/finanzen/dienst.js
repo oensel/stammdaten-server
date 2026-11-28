@@ -164,9 +164,11 @@ export async function forderungErzeugen(ctx, db, anlass, { adminsVon = null } = 
   const r = await preisAufloesen(ctx, db, { art, bezug_id: verein_id, datum, modul, ziel_stufe, veranstalter });
   if (r && r.preis_cent === 0) return null;
   const empfaenger = r?.empfaenger ?? await standardEmpfaenger(db, art, verein_id, veranstalter);
+  const zahlerArt = zahler?.art ?? (r?.zahler ?? (await daten.artLesen(db, art)).standard_zahler);
+  const zahlerParteien = zahler ?? (zahlerArt === 'verein' ? { art: 'verein', id: verein_id } : { art: 'person', id: person_id });
   if (!empfaenger) throw new Error('Für die Forderung ist kein Empfänger auflösbar');
   const f = {
-    art, bezugArt: bezug_art, bezugId: bezug_id, personId: person_id, zahlerVereinId: zahler.art === 'verein' ? zahler.id : null, zahlerPersonId: zahler.art === 'person' ? zahler.id : null,
+    art, bezugArt: bezug_art, bezugId: bezug_id, personId: person_id, zahlerVereinId: zahlerParteien.art === 'verein' ? zahlerParteien.id : null, zahlerPersonId: zahlerParteien.art === 'person' ? zahlerParteien.id : null,
     empfaengerVereinId: empfaenger.art === 'verein' ? empfaenger.id : null, empfaengerVerbandId: empfaenger.art === 'verband' ? empfaenger.id : null,
     bezugsvereinId: verein_id, leistungsdatum: datum, betragCent: r?.preis_cent ?? null, modul, zielStufe: ziel_stufe, gutschriftFuerId: null, status: r ? 'offen' : 'zurueckgestellt',
   };
