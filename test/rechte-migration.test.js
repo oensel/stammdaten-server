@@ -27,7 +27,7 @@ it('der Vergleich liefert je Zugehörigkeit, was hinzukommt und was fehlt; bekan
   });
   const nach = Object.fromEntries(r.eintraege.map((e) => [e.benutzer_id, e]));
   expect(nach['b-mitglied-'].mehr).toEqual([]);
-  expect(nach['b-mitglied-kassierer'].mehr).toEqual(['forderungen:verein']); // neu in Epic 5: Vereinsforderungen für Dojo Master Pro; steht bewusst in der Unterschiedsliste
+  expect(nach['b-mitglied-kassierer'].mehr).toEqual(['forderungen:verein', 'zahlungen:mandate']); // neu in Epic 5 und 10: Vereinsforderungen und Vereinsmandate für Dojo Master Pro; steht bewusst in der Unterschiedsliste
   expect(nach['b-mitglied-kassenpruefer'].mehr).toEqual([]);
   for (const e of r.eintraege) expect(e.nachher.length).toBeGreaterThanOrEqual(0);
 });

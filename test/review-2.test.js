@@ -252,11 +252,11 @@ describe('Testlücken (21)', () => {
   it('Seed-Matrix: Rollen haben genau die vorgesehenen Rechte', async () => {
     const soll = {
       trainer: 'graduierung:LESEN lehrgang_teilnahme:LESEN mannschaft:AENDERN mannschaft:ANLEGEN mannschaft:LESEN mannschaft:LOESCHEN mitglieder:LESEN pruefung:AENDERN pruefung:ANLEGEN pruefung:LESEN pruefung:LOESCHEN turnier_meldung:AENDERN turnier_meldung:ANLEGEN turnier_meldung:LESEN',
-      kassierer: 'beitraege:AENDERN beitraege:LESEN forderungen:AENDERN forderungen:LESEN ueberweisung:AENDERN ueberweisung:ANLEGEN ueberweisung:LESEN',
+      kassierer: 'beitraege:AENDERN beitraege:LESEN forderungen:AENDERN forderungen:LESEN mandate:LESEN ueberweisung:AENDERN ueberweisung:ANLEGEN ueberweisung:LESEN',
       mitglied: '', super_admin: '',
       lehrgangsfreigabe: 'lehrgang:LESEN lehrgang_freigabe:AENDERN',
       dan_pruefungsorganisation: 'pruefung:AENDERN pruefung:ANLEGEN pruefung:LESEN pruefung:LOESCHEN',
-      verbandskassierer: 'forderungen:AENDERN forderungen:LESEN mandate:LESEN rechnungslauf:AENDERN rechnungslauf:ANLEGEN rechnungslauf:LESEN',
+      verbandskassierer: 'fints:ANLEGEN fints:LESEN forderungen:AENDERN forderungen:LESEN mandate:LESEN rechnungslauf:AENDERN rechnungslauf:ANLEGEN rechnungslauf:LESEN',
       lv_admin: 'fristen:AENDERN fristen:LESEN gebuehren:AENDERN gebuehren:LESEN graduierung:ANLEGEN graduierung:LESEN lehrgangstyp:AENDERN lehrgangstyp:ANLEGEN lehrgangstyp:LESEN lehrgangstyp:LOESCHEN lizenz:AENDERN lizenz:ANLEGEN lizenz_aussetzung:AENDERN lizenz_aussetzung:ANLEGEN verbandsrolle:ANLEGEN verbandsrolle:LESEN verbandsrolle:LOESCHEN',
     };
     soll.djb_admin = `${soll.lv_admin} verbandsbaum:AENDERN verbandsbaum:LESEN pruefungsordnung:AENDERN pruefungsordnung:ANLEGEN pruefungsordnung:LESEN`.split(' ').sort().join(' ');

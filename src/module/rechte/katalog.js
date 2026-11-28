@@ -19,6 +19,7 @@ export const KATALOG = Object.freeze({
   lizenz_aussetzung: ['ANLEGEN', 'AENDERN'],
   pruefungsordnung: ['LESEN', 'ANLEGEN', 'AENDERN'],
   fuehrungszeugnis: ['LESEN', 'ANLEGEN', 'AENDERN'],
+  fints: ['LESEN', 'ANLEGEN'],
   judopass_antrag: ['LESEN', 'ANLEGEN', 'AENDERN'],
   zahlungsweise: ['LESEN', 'AENDERN'],
   gebuehren: ['LESEN', 'AENDERN'],
