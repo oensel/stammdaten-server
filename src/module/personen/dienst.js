@@ -94,6 +94,9 @@ export const kontaktAendern = (ctx, db, { id, version, aenderung }) => inTransak
   return ansicht(ctx, await daten.kontaktAendern(c, { ...alt, ...aenderung, von: ctx.benutzer.id }), z);
 });
 
+/** Für andere Module: die Person, die zu einem Benutzerkonto gehört (oder null). */
+export const personIdZuKonto = async (_ctx, db, { benutzer_id }) => (await daten.personZuKonto(db, benutzer_id))?.id ?? null;
+
 /** Eigene Person und Personen mit wirksamem Zugriff, unabhängig vom Kontext (FR-15, FR-18). */
 export async function meinePersonen(ctx, db) {
   const tag = heute(ctx);

@@ -9,7 +9,7 @@ export const AKTIONEN = Object.freeze([
   'pruefung_korrigiert',
   'lehrgang_abgeschlossen', 'lehrgang_freigegeben', 'lehrgang_selbst_freigegeben',
   'stellvertreter_ernannt', 'stellvertreter_entzogen', 'stellvertreter_abgewiesen',
-  'lizenz_verlaengert',
+  'lizenz_verlaengert', 'lizenzart_geaendert',
   'bankdaten_notfallzugriff',
   'gebuehrenregel_geaendert', 'entscheidungsebene_geaendert',
 ]);

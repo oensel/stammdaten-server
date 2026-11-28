@@ -6,6 +6,7 @@ import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
 import { baueCtx, systemCtx } from './ctx.js';
 import { link } from '../einmal.js';
 import { entschluessele, verschluessele } from '../keys.js';
+import * as lizenz from '../module/lizenzen/dienst.js';
 import * as zugang from '../module/zugang/dienst.js';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -43,7 +44,7 @@ async function ladeCtx(app, req) {
     // frisch geprüft: Rolle und Zugehörigkeit zu einem Verein (FR-14)
     if (!verbandsrollen.length || !await ladeVerbandskontext(app.pool, benutzer, claims.kontext.id)) throw notFound();
     const kontext = Object.freeze({ art: 'verband', id: claims.kontext.id });
-    const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen });
+    const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen, lizenzquellen: await lizenz.lizenzquellen(null, app.pool, { benutzerId: benutzer.id, jetzt }) });
     return baueCtx({ ...basis, kontext, rechte: {
       app_scopes, unbestaetigt, quellen, verbandsrollen, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
       scopes: benutzer.ist_super_admin ? wirksameScopes({ superAdmin: true }, anwendung.scopes) : [],
@@ -65,7 +66,7 @@ async function ladeCtx(app, req) {
     ...basis, kontext,
     rechte: {
       app_scopes, geraet, unbestaetigt,
-      quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte }),
+      quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte, lizenzquellen: geraet ? [] : await lizenz.lizenzquellen(null, app.pool, { benutzerId: benutzer.id, jetzt }) }),
       rolle: k.rolle, rechte: k.rechte, super_admin: k.super_admin,
       scopes: wirksameScopes({ rolle: k.rolle, rechte: k.rechte, superAdmin: k.super_admin }, anwendung.scopes),
     },

@@ -8,6 +8,7 @@ import { scopeFuer } from './obergrenze.js';
 import { BASISRECHTE, KATALOG, kennt } from './katalog.js';
 
 export { darf, darfFelder, listenbereich, projiziere };
+export { kennt };
 
 /** Aktive Verbandsrollen eines Benutzers; die Pipeline lädt sie einmal in ctx.rechte.verbandsrollen (ctx ist dann noch null). */
 export const ladeVerbandsrollen = (_ctx, db, { benutzer_id }) => daten.verbandsrollen(db, benutzer_id);
@@ -38,11 +39,14 @@ export async function beendeKonto(ctx, db, { benutzer_id }) {
 }
 
 /** Hat der Benutzer eine eigene Vereinsrolle oder wirksame Delegation (nur_verband: nur Delegationen für Verbände)? */
+/** Für andere Module: Datenfilter nach ID (Lizenzarten verweisen auf sie). */
+export const datenfilterNachIds = (_ctx, db, { ids }) => daten.datenfilterNachIds(db, ids);
+
 export const hatVereinssonderrechte = (ctx, db, { benutzer_id, nur_verband = false }) =>
   daten.hatSonderrechte(db, { benutzerId: benutzer_id, nurVerband: nur_verband, heute: tag(ctx.jetzt) });
 
 /** Quellen des aktiven Kontexts; die Pipeline lädt sie einmal in ctx.rechte.quellen. Das Ist-Recht `pruefer` wird Lizenz, keine Rolle. */
-export async function ladeQuellen(_ctx, db, { kontext, benutzerId, jetzt, rolle, rechte = [], verbandsrollen = [] }) {
+export async function ladeQuellen(_ctx, db, { kontext, benutzerId, jetzt, rolle, rechte = [], verbandsrollen = [], lizenzquellen = [] }) {
   if (!kontext) return [];
   const art = kontext.art === 'verein' ? 'vereinsrolle' : 'verbandsrolle';
   const schluessel = art === 'vereinsrolle' ? [rolle, ...rechte.filter((r) => r !== 'pruefer')] : verbandsrollen.map((r) => r.rolle);
@@ -60,7 +64,12 @@ export async function ladeQuellen(_ctx, db, { kontext, benutzerId, jetzt, rolle,
     ? (await daten.delegationenAlsQuellen(db, { benutzerId, kontext, heute: jetzt.toISOString().slice(0, 10) }))
       .map((d) => ({ art: 'direkt', schluessel: 'delegation', rechte: [d.recht], bereich, filter: d.filter ? { [d.recht]: d.filter } : {} }))
     : [];
+  // Lizenzen gewähren Rechte im Verbandskontext ihres Bereichs und in jedem Verein darunter (E104)
+  const vorfahren = kontext.art === 'verein' && lizenzquellen.length ? ((await daten.vorfahren(db, [kontext.id]))[kontext.id] ?? []) : [];
+  const lizenzen = lizenzquellen.map((l) => imKontext({ art: 'lizenz', schluessel: l.schluessel, rechte: l.rechte, filter: l.filter,
+    bereich: Object.freeze(kontext.art === 'verband' && l.bereich.id === kontext.id && ebene ? { art: 'verband', id: l.bereich.id, ebene } : { art: 'verband', id: l.bereich.id }) }, kontext, vorfahren));
   return [
+    ...lizenzen,
     ...rollen.map((r) => imKontext({ art, schluessel: r.schluessel, rechte: r.rechte, bereich, filter: r.filter, ...(r.stellvertreter ? { stellvertreter: true } : {}) }, kontext)),
     ...delegiert.map((q) => imKontext(q, kontext)),
   ].filter(Boolean).map(Object.freeze);

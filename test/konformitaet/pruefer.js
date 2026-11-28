@@ -4,13 +4,13 @@ import path from 'node:path';
 /** Erlaubte Abhängigkeiten (Spine-Diagramm). `rechte` ist die unterste Schicht; Blattmodule darf jeder rufen. */
 export const PFEILE = {
   zugang: ['rechte'], organisation: ['rechte'], personen: ['organisation', 'rechte'], rechte: [],
-  lizenzen: ['rechte'], graduierung: ['rechte', 'finanzen'], finanzen: ['rechte'],
+  lizenzen: ['rechte', 'personen'], graduierung: ['rechte', 'finanzen'], finanzen: ['rechte'],
   lehrgaenge: ['rechte', 'finanzen', 'lizenzen', 'graduierung'], kalender: ['rechte', 'finanzen', 'lizenzen'],
   judopass: ['rechte', 'finanzen', 'lizenzen'], abgleich: ['personen', 'graduierung', 'lizenzen'],
   benachrichtigung: [], audit: [],
 };
 const BLATT = ['benachrichtigung', 'audit'];
-const PIPELINE = ['zugang', 'rechte'];
+const PIPELINE = ['zugang', 'rechte', 'lizenzen'];
 const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'benachrichtigung'];
 // Tabellennamen, die auch Spaltennamen sind; für sie gilt nur die Prüfung an Tabellenpositionen
 const MEHRDEUTIG = ['rechte'];
