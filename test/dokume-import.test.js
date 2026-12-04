@@ -162,3 +162,19 @@ describe('Daten von der Browser-Erweiterung (kein DokuMe-Aufruf im Server)', () 
     expect((await imp({ verein_id: verein, profil: 55758, daten: {} }, appTok)).status).toBe(400);
   });
 });
+
+describe('DokuMe-Vereinsnummer am Verein (vereine.dokume_profil)', () => {
+  it('der erste Import verknüpft; Apps lesen sie über GET /v2/dokume/verein; ein anderer DokuMe-Verein → 409', async () => {
+    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const v = await t.api('GET', `/v2/dokume/verein?verein_id=${verein}`, undefined, appTok);
+    expect(v.status).toBe(200);
+    expect(v.body).toMatchObject({ verein_id: verein, dokume_profil: 55758 }); // aus den Importen oben
+    const r = await imp({ verein_id: verein, profil: 99999, daten: { mitglieder: MITGLIEDER } }, appTok);
+    expect(r.status).toBe(409);
+    expect(r.body.code).toBe('dokume_fremder_verein');
+    // dieselbe Nummer an einem zweiten Verein → 409
+    const zweiter = (await t.pool.query(`insert into vereine (name, ist_mandant, verband_id) select 'Zweiter', true, verband_id from vereine where id = $1 returning id`, [verein])).rows[0].id;
+    await expect(t.pool.query('update vereine set dokume_profil = 55758 where id = $1', [zweiter])).rejects.toThrow();
+    expect((await t.api('GET', `/v2/dokume/verein?verein_id=${verein}`, undefined, admin)).status).toBeGreaterThanOrEqual(400);
+  });
+});

@@ -127,6 +127,15 @@ export async function abmelden(ctx, _db, { verein_id, sitzung }) {
 }
 
 /** Guthaben des Vereins aus dem letzten DokuMe-Import (alle Arten); jede App wählt selbst, was sie braucht */
+/** DokuMe-Verknüpfung des Vereins (GET /v2/dokume/verein) → { verein_id, name, dokume_profil|null } */
+export async function verein(ctx, db, { verein_id }) {
+  if (!(ctx.rechte.anwendung_vereine || []).includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  if (!(ctx.rechte.app_scopes || []).includes('vereine:lesen')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+  const v = (await db.query('select id, name, dokume_profil from vereine where id = $1', [verein_id])).rows[0];
+  if (!v) throw fehler(404, 'Verein nicht gefunden', 'nicht_gefunden');
+  return { verein_id: v.id, name: v.name, dokume_profil: v.dokume_profil ?? null };
+}
+
 export async function guthaben(ctx, db, { verein_id }) {
   if (!(ctx.rechte.anwendung_vereine || []).includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
   if (!(ctx.rechte.app_scopes || []).includes('vereine:lesen')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');

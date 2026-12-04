@@ -218,6 +218,10 @@ Anschrift, E-Mail usw.
 nur für die fest freigegebenen Pfade (Prüfung anlegen/lesen/löschen, Prüflinge, Prüfer, Prüfersuche, Zugriffsinfo; nie `…/pay`, sonst 403 `dokume_nicht_freigegeben`) ·
 `POST /v2/dokume/abmelden { verein_id, sitzung }`. `POST /mitglieder/import-dokume` nimmt statt `token` auch `sitzung`.
 
+**DokuMe-Verknüpfung des Vereins** – `GET /v2/dokume/verein?verein_id=` (App-Token, Scope `vereine:lesen`) → `{ verein_id, name, dokume_profil }`.
+`vereine.dokume_profil` (DokuMe-Vereinsnummer, eindeutig) setzt der erste DokuMe-Import; danach fest: ein Import mit anderem `profil` → 409
+`dokume_fremder_verein`, dieselbe Nummer an einem zweiten Verein → 409 `dokume_profil_vergeben`. Die Apps übernehmen sie von hier (führend).
+
 **Guthaben des Vereins** – `GET /v2/dokume/guthaben?verein_id=` (App-Token, Scope `vereine:lesen`): alle Guthabenarten aus dem letzten DokuMe-Import
 (`POST /mitglieder/import-dokume`), z. B. Kyumarken, 8.-Kyu-Marken, Beitragsmarken je Jahr, JudoPass. Antwort `{ stand_am, guthaben: [{ schluessel, produkt_id, name, zusatz, menge, quelle, stand_am }] }`;
 jede App wählt selbst, was sie braucht.

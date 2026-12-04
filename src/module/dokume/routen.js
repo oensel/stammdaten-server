@@ -32,6 +32,10 @@ export default function routen(v2) {
     handler: (ctx, db, { body }) => dienst.abmelden(ctx, db, body),
   });
   v2({
+    method: 'GET', url: '/dokume/verein', anwendung: true, schema: { querystring: objekt({ verein_id: uuid }, ['verein_id']) },
+    handler: (ctx, db, { query: q }) => dienst.verein(ctx, db, q),
+  });
+  v2({
     method: 'GET', url: '/dokume/guthaben', anwendung: true, schema: { querystring: objekt({ verein_id: uuid }, ['verein_id']) },
     handler: (ctx, db, { query: q }) => dienst.guthaben(ctx, db, q),
   });

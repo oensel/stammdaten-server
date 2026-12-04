@@ -101,7 +101,10 @@ export default async function mitgliederRoutes(app) {
     }
     const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
     const token = b.daten ? null : b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
-    let profil = b.profil;
+    /* DokuMe-Vereinsnummer: einmal gesetzt, gilt nur noch diese (vereine.dokume_profil, Migration 059) */
+    const fest = (await pool.query('select dokume_profil from vereine where id = $1', [vereinId])).rows[0]?.dokume_profil ?? null;
+    if (fest && b.profil && b.profil !== fest) throw conflict('In DokuMe ist ein anderer Verein geöffnet als der verknüpfte', 'dokume_fremder_verein', { dokume_profil: fest });
+    let profil = b.profil || fest;
     if (!profil) {
       const vereine = await dokumeVereine({ token, ...cfg });
       const name = normName(await vereinsname(pool, vereinId));
@@ -119,6 +122,11 @@ export default async function mitgliederRoutes(app) {
     let bericht;
     try {
       await tx(pool, async (db) => {
+        if (!fest) { // erste Verknüpfung; dieselbe Nummer darf nicht schon an einem anderen Verein hängen
+          const belegt = (await db.query('select id from vereine where dokume_profil = $1 and id <> $2', [profil, vereinId])).rows[0];
+          if (belegt) throw conflict('Dieser DokuMe-Verein ist schon mit einem anderen Verein verknüpft', 'dokume_profil_vergeben');
+          await db.query('update vereine set dokume_profil = $2 where id = $1 and dokume_profil is null', [vereinId, profil]);
+        }
         bericht = await importiere(db, vereinId, daten, benutzerId);
         bericht.konten_verknuepft = await kontenVerknuepfen(db, vereinId);
         bericht.pruefer = await prueferAusLizenz(db, vereinId); // Recht „pruefer“ = Graduierungslizenz aus DokuMe
@@ -137,7 +145,7 @@ export default async function mitgliederRoutes(app) {
       }
       catch (e) { guthaben = { fehler: e.message }; }
     }
-    return { trockenlauf: !!b.pruefen, profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
+    return { trockenlauf: !!b.pruefen, profil, dokume_profil: b.pruefen ? fest : profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
   });
 
   /* ---------- Lesen ---------- */
