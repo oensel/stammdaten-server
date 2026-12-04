@@ -21,7 +21,7 @@ import lehrgaengeRouten from './module/lehrgaenge/routen.js';
 import abgleichRouten from './module/abgleich/routen.js';
 import finanzenRouten from './module/finanzen/routen.js';
 import lizenzRouten from './module/lizenzen/routen.js';
-import organisationRouten from './module/organisation/routen.js';
+import organisationRouten, { bruecke as organisation } from './module/organisation/routen.js';
 import personenRouten from './module/personen/routen.js';
 import rechteV2Routen from './module/rechte/routen.js';
 import zugangV2Routen from './module/zugang/routen.js';
@@ -40,6 +40,8 @@ export async function buildApp(overrides = {}) {
     guthabenAktualisieren: (db, a) => dokume.guthabenAktualisieren(db, { ...a, cfg, jetzt: cfg.uhr() }),
     guthabenSpeichern: (db, a) => dokume.guthabenSpeichern(db, { ...a, jetzt: cfg.uhr() }),
   });
+  // Brücke für den DokuMe-Import (Altcode): DokuMe-Vereinsnummer am Verein (Modul organisation)
+  app.decorate('organisation', organisation);
   app.decorate('pool', overrides.pool || createPool(cfg.databaseUrl));
   app.decorate('keys', await ladeSchluessel(app.pool, cfg.schluesselKek));
   app.decorate('mailer', overrides.mailer || createMailer(cfg, app.log));

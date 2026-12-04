@@ -218,6 +218,15 @@ Anschrift, E-Mail usw.
 nur für die fest freigegebenen Pfade (Prüfung anlegen/lesen/löschen, Prüflinge, Prüfer, Prüfersuche, Zugriffsinfo; nie `…/pay`, sonst 403 `dokume_nicht_freigegeben`) ·
 `POST /v2/dokume/abmelden { verein_id, sitzung }`. `POST /mitglieder/import-dokume` nimmt statt `token` auch `sitzung`.
 
+**Registrierung über DokuMe** (öffentlich, ohne Freigabe; Kyu-Manager-Pro `docs/PLAN-dokume-abgleich.md`):
+`POST /v2/registrierung/start { anwendung, benutzername, passwort }` → `{ auftrag, gueltig_bis }` (Einmal-Auftrag, 15 Min., nur im Speicher);
+`POST /v2/registrierung/dokume { auftrag, person: { dokume_benutzer_id, vorname?, nachname? }, verein: { profil, name, vereinsnummer?, lv? }, administrator, konto_vereine }`
+(von der Browser-Erweiterung in der DokuMe-Sitzung gelesen) → Konto (Rolle `admin`, wenn `administrator`, sonst `mitglied`), Verein über `dokume_profil`;
+fehlt er, legt ihn nur ein DokuMe-Administrator an (sonst 409 `verein_nicht_registriert`) – im Sammel-Kreis „Ohne Kreis (DokuMe, <LV>)“, fehlende Ebenen
+werden angelegt; die aufrufende App wird für den Verein freigegeben. 409 `dokume_verein_fremd` / `konto_vorhanden` (ein DokuMe-Konto = ein Konto,
+`benutzer.dokume_benutzer_id`) / `schon_vorhanden`; 403 `auftrag_ungueltig`. `GET /v2/registrierung/stand?auftrag=` → `{ status: offen|fertig|unbekannt, … }`.
+Die Rolle „Administrator“ prüft der Server nicht selbst bei DokuMe (nur die Erweiterung kann lesen).
+
 **DokuMe-Verknüpfung des Vereins** – `GET /v2/dokume/verein?verein_id=` (App-Token, Scope `vereine:lesen`) → `{ verein_id, name, dokume_profil }`.
 `vereine.dokume_profil` (DokuMe-Vereinsnummer, eindeutig) setzt der erste DokuMe-Import; danach fest: ein Import mit anderem `profil` → 409
 `dokume_fremder_verein`, dieselbe Nummer an einem zweiten Verein → 409 `dokume_profil_vergeben`. Die Apps übernehmen sie von hier (führend).

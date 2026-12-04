@@ -5,6 +5,7 @@ import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { beendeDirektrechte, ladeVerbandsrollen, verlangeAuf, wirksameBerechtigungen } from '../rechte/dienst.js';
 import * as daten from './daten.js';
+import * as org from '../organisation/dienst.js';
 
 const MAX_OFFEN = 100; // offene Anfragen je Verein: begrenzt Missbrauch eines weitergegebenen Codes
 
@@ -301,3 +302,68 @@ export const freigabeSetzen = (ctx, db, { schluessel, verein_id, freigeben }) =>
   }
   return { anwendung: schluessel, verein_id, freigegeben: freigeben };
 });
+
+// ---- Registrierung über DokuMe (Kyu-Manager-Pro docs/PLAN-dokume-abgleich.md, Schritt 3) ----
+// Die App (Registrierungsseite) holt mit Benutzername + Passwort einen Einmal-Auftrag; die Browser-Erweiterung liest in der
+// DokuMe-Sitzung des Nutzers Person, Vereine des Kontos und die Rolle „Administrator“ und schickt sie mit dem Auftrag hierher.
+// Keine Freigabe: Konto (und, nur für DokuMe-Administratoren, der Verein) entstehen sofort. Aufträge nur im Speicher, 15 Min.
+const REG_MS = 15 * 60_000; const REG_MAX = 1000;
+const registrierungen = new Map(); // sha256(auftrag) → { anwendung, benutzername, hash, bis, ergebnis? }
+const regAufraeumen = (jetzt) => { for (const [k, r] of registrierungen) if (r.bis < jetzt) registrierungen.delete(k); };
+
+export async function registrierungStarten(ctx, db, { anwendung, benutzername, passwort }) {
+  const jetzt = ctx.jetzt.getTime();
+  regAufraeumen(jetzt);
+  if (registrierungen.size >= REG_MAX) throw tooMany('Zu viele offene Registrierungen – bitte später erneut');
+  pruefeNeuesPasswort(passwort, benutzername);
+  const anw = await daten.anwendungLesen(db, anwendung);
+  if (!anw || anw.aktiv === false) throw notFound('Anwendung unbekannt');
+  if (await daten.kontoFuerAnmeldung(db, { kennung: benutzername.trim(), jetzt: ctx.jetzt })) throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
+  const auftrag = neuesToken();
+  registrierungen.set(sha256(auftrag), { anwendung, benutzername: benutzername.trim(), hash: await hashSecret(passwort), bis: jetzt + REG_MS });
+  return { auftrag, gueltig_bis: new Date(jetzt + REG_MS).toISOString() };
+}
+
+/** Stand für die wartende Registrierungsseite: offen | fertig (+ Ergebnis) | unbekannt */
+export function registrierungStand(ctx, db, { auftrag }) {
+  regAufraeumen(ctx.jetzt.getTime());
+  const r = registrierungen.get(sha256(auftrag));
+  if (!r) return { status: 'unbekannt' };
+  return r.ergebnis ? { status: 'fertig', ...r.ergebnis } : { status: 'offen' };
+}
+
+export async function registrierungAusDokume(ctx, db, { auftrag, person, verein, administrator, konto_vereine }) {
+  regAufraeumen(ctx.jetzt.getTime());
+  const schluessel = sha256(auftrag);
+  const r = registrierungen.get(schluessel);
+  if (!r || r.ergebnis) throw fehler(403, 'Registrierung ungültig oder abgelaufen – bitte in der App neu starten', 'auftrag_ungueltig');
+  if (!konto_vereine.some((v) => v.profil === verein.profil)) throw conflict('Dieser DokuMe-Verein gehört nicht zu deinem DokuMe-Konto', 'dokume_verein_fremd');
+  try {
+    const ergebnis = await inTransaktion(db, async (c) => {
+      if (await daten.kontoZuDokume(c, String(person.dokume_benutzer_id))) throw conflict('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
+      let v = await org.vereinZuDokume(ctx, c, { dokume_profil: verein.profil });
+      let verein_neu = false;
+      if (!v) {
+        if (!administrator) throw conflict('Euer Verein ist noch nicht registriert – das muss zuerst ein Administrator des Vereins in DokuMe tun', 'verein_nicht_registriert');
+        v = await org.vereinAusDokumeAnlegen(ctx, c, { name: verein.name, vereinsnummer: verein.vereinsnummer ?? null, dokume_profil: verein.profil, lv: verein.lv ?? null });
+        verein_neu = true;
+      }
+      const { id } = await daten.kontoAusDokume(c, { benutzername: r.benutzername, vorname: person.vorname ?? null, nachname: person.nachname ?? null, hash: r.hash, dokumeId: String(person.dokume_benutzer_id), vereinId: v.id });
+      const rolle = administrator ? 'admin' : 'mitglied';
+      const z = await daten.zugehoerigkeitAusDokume(c, { benutzerId: id, vereinId: v.id, rolle, jetzt: ctx.jetzt });
+      await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'vereinszugehoerigkeit', objekt_id: z.id, neu: { benutzer_id: id, verein_id: v.id, rolle, status: 'freigegeben', quelle: 'dokume' } });
+      const anw = await daten.anwendungLesen(c, r.anwendung);
+      if (anw && await daten.freigabeSetzen(c, { anwendungId: anw.id, vereinId: v.id })) {
+        await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'anwendung_freigabe', objekt_id: anw.id, neu: { anwendung: r.anwendung, verein_id: v.id, quelle: 'dokume' } });
+      }
+      return { benutzer_id: id, benutzername: r.benutzername, verein_id: v.id, verein: v.name, verein_neu, rolle };
+    });
+    r.ergebnis = ergebnis; // für registrierungStand; der Auftrag ist damit verbraucht
+    return ergebnis;
+  } catch (e) {
+    if (e.constraint === 'benutzer_benutzername_uq') throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
+    if (e.constraint === 'benutzer_dokume_benutzer_id_uq') throw conflict('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
+    if (e.constraint === 'vereine_dokume_profil_eindeutig') throw conflict('Der Verein wurde gerade registriert – bitte erneut versuchen', 'erneut_versuchen');
+    throw e;
+  }
+}

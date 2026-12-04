@@ -29,6 +29,29 @@ export default function routen(v2) {
     },
     handler: (ctx, db, { body }) => dienst.registrieren(ctx, db, body),
   });
+  const profil = { type: 'integer', minimum: 1 };
+  v2({
+    method: 'POST', url: '/registrierung/start', status: 201, oeffentlich: true,
+    schema: { body: objekt({ anwendung: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' }, benutzername: { type: 'string', minLength: 3, maxLength: 60, pattern: '^[A-Za-z0-9._@-]+$' }, passwort: { type: 'string', maxLength: 200 } }, ['anwendung', 'benutzername', 'passwort']) },
+    handler: (ctx, db, { body }) => dienst.registrierungStarten(ctx, db, body),
+  });
+  v2({
+    method: 'GET', url: '/registrierung/stand', oeffentlich: true, schema: { querystring: objekt({ auftrag: token }, ['auftrag']) },
+    handler: (ctx, db, { query: q }) => dienst.registrierungStand(ctx, db, q),
+  });
+  v2({
+    method: 'POST', url: '/registrierung/dokume', status: 201, oeffentlich: true,
+    schema: {
+      body: objekt({
+        auftrag: token,
+        person: objekt({ dokume_benutzer_id: { type: ['string', 'integer'] }, vorname: { type: 'string', maxLength: 100 }, nachname: { type: 'string', maxLength: 100 } }, ['dokume_benutzer_id']),
+        verein: objekt({ profil, name: { type: 'string', minLength: 1, maxLength: 200 }, vereinsnummer: { type: ['string', 'null'], maxLength: 40 }, lv: { type: ['string', 'null'], maxLength: 20 } }, ['profil', 'name']),
+        administrator: { type: 'boolean' },
+        konto_vereine: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', required: ['profil'], properties: { profil, name: { type: 'string', maxLength: 200 } } } },
+      }, ['auftrag', 'person', 'verein', 'administrator', 'konto_vereine']),
+    },
+    handler: (ctx, db, { body }) => dienst.registrierungAusDokume(ctx, db, body),
+  });
   v2({
     method: 'POST', url: '/auth/konto-bestaetigen', oeffentlich: true, schema: { body: objekt({ token, passwort_neu: { type: 'string', maxLength: 200 } }, ['token', 'passwort_neu']) },
     handler: (ctx, db, { body, konten }) => dienst.kontoBestaetigen(ctx, db, { ...body, sitzungenBeenden: konten.sitzungenBeenden }),

@@ -1,5 +1,8 @@
 import * as dienst from './dienst.js';
 
+/** Brücke für den DokuMe-Import im Altcode (app.js → routes/mitglieder.js) */
+export const bruecke = { dokumeProfilLesen: dienst.dokumeProfilLesen, dokumeProfilVerknuepfen: dienst.dokumeProfilVerknuepfen };
+
 const uuid = { type: 'string', format: 'uuid' };
 const uuidOderNull = { type: ['string', 'null'], format: 'uuid' };
 const text = { type: 'string', minLength: 1, maxLength: 200, pattern: '\\S' };
@@ -11,6 +14,10 @@ const verband = { name: text, kurzname: textOderNull, uebergeordnet_id: uuidOder
 const verein = { name: text, kurzname: textOderNull, vereinsnummer: textOderNull, ort: textOderNull, verband_id: uuidOderNull };
 
 export default function routen(v2) {
+  v2({
+    method: 'GET', url: '/dokume/verein', anwendung: true, schema: { querystring: objekt({ verein_id: uuid }, ['verein_id']) },
+    handler: (ctx, db, { query: q }) => dienst.dokumeVereinLesen(ctx, db, q),
+  });
   v2({ method: 'GET', url: '/verbandsbaum', handler: (ctx, db) => dienst.baumLesen(ctx, db) });
   v2({
     method: 'POST', url: '/verbaende', status: 201,

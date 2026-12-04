@@ -108,6 +108,13 @@ export const kontoAnlegen = (db, b) => eine(db,
 export const zugehoerigkeitAnlegen = (db, z) => eine(db,
   `insert into benutzer_vereine (benutzer_id, verein_id, rolle, mitglied_id, status, angefragt_ueber, entschieden_von, entschieden_am, geaendert_von)
    values ($1,$2,'mitglied',$3,'freigegeben','verwaltung',$4,$5,$4) returning id`, [z.benutzerId, z.vereinId, z.mitgliedId, z.von, z.jetzt]);
+export const kontoZuDokume = (db, dokumeId) => eine(db, 'select id, benutzername from benutzer where dokume_benutzer_id = $1 and geloescht_am is null', [dokumeId]);
+export const kontoAusDokume = (db, b) => eine(db,
+  'insert into benutzer (benutzername, vorname, nachname, passwort_hash, dokume_benutzer_id, heimatverein_id) values ($1,$2,$3,$4,$5,$6) returning id',
+  [b.benutzername, b.vorname, b.nachname, b.hash, b.dokumeId, b.vereinId]);
+export const zugehoerigkeitAusDokume = (db, z) => eine(db,
+  `insert into benutzer_vereine (benutzer_id, verein_id, rolle, status, angefragt_ueber, entschieden_am) values ($1,$2,$3,'freigegeben','dokume',$4) returning id`,
+  [z.benutzerId, z.vereinId, z.rolle, z.jetzt]);
 export const fremdVergabe = (db, id) => eine(db,
   'select fremd_vergeben_durch, sichere_email as eigene from benutzer where id = $1 and fremd_vergeben_am is not null', [id]);
 export const sichereAdressen = async (db, ids) => (await db.query(

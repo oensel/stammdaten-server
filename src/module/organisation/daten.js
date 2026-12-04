@@ -20,6 +20,16 @@ export const verbandAendern = (db, v) => eine(db,
 export const vereinAnlegen = (db, v) => eine(db,
   `insert into vereine (name, kurzname, vereinsnummer, ort, verband_id, geaendert_von) values ($1,$2,$3,$4,$5,$6) returning ${VEREIN}`,
   [v.name, v.kurzname, v.vereinsnummer, v.ort, v.verband_id, v.geaendert_von]);
+export const vereinAusDokume = (db, v) => eine(db,
+  `insert into vereine (name, vereinsnummer, ist_mandant, dokume_profil, verband_id) values ($1,$2,true,$3,$4) returning ${VEREIN}`, [v.name, v.vereinsnummer, v.dokume_profil, v.verband_id]);
+/** Verband nach Typ und Name/Kürzel (für die Sammel-Ebenen der DokuMe-Registrierung) */
+export const verbandFinden = async (db, { typ, name = null, kurzname = null, uebergeordnet_id = null }) => (await db.query(
+  `select id from verbaende where geloescht_am is null and typ = $1 and ($2::text is null or lower(name) = lower($2)) and ($3::text is null or upper(kurzname) = upper($3))
+     and ($4::uuid is null or uebergeordnet_id = $4) order by erstellt_am limit 1`, [typ, name, kurzname, uebergeordnet_id])).rows[0]?.id ?? null;
+export const vereinZuDokume = (db, profil) => eine(db, `select ${VEREIN} from vereine where dokume_profil = $1 and aufgeloest_am is null`, [profil]);
+export const dokumeVerein = (db, id) => eine(db, 'select id, name, dokume_profil from vereine where id = $1', [id]);
+export const dokumeProfilBelegt = (db, { profil, id }) => eine(db, 'select id from vereine where dokume_profil = $1 and id <> $2', [profil, id]);
+export const dokumeProfilSetzen = (db, { id, profil }) => db.query('update vereine set dokume_profil = $2 where id = $1 and dokume_profil is null', [id, profil]);
 export const vereinAendern = (db, v) => eine(db,
   `update vereine set name = $2, kurzname = $3, vereinsnummer = $4, ort = $5, verband_id = $6, aufgeloest_am = $7, geaendert_von = $8
     where id = $1 returning ${VEREIN}`,

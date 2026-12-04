@@ -76,6 +76,53 @@ async function meldeVerbandswechsel(ctx, c, verein, altLv) {
   });
 }
 
+/** DokuMe-Vereinsnummer des Vereins oder null (Brücke für den DokuMe-Import im Altcode). */
+export const dokumeProfilLesen = async (db, verein_id) => (await daten.dokumeVerein(db, verein_id))?.dokume_profil ?? null;
+/** Erste Verknüpfung mit DokuMe (danach fest); dieselbe Nummer an einem anderen Verein → 409. In der Transaktion des Aufrufers. */
+export async function dokumeProfilVerknuepfen(c, { verein_id, profil }) {
+  if (await daten.dokumeProfilBelegt(c, { profil, id: verein_id })) throw fehler(409, 'Dieser DokuMe-Verein ist schon mit einem anderen Verein verknüpft', 'dokume_profil_vergeben');
+  await daten.dokumeProfilSetzen(c, { id: verein_id, profil });
+}
+/** GET /v2/dokume/verein (Anwendungen) → { verein_id, name, dokume_profil|null } */
+export async function dokumeVereinLesen(ctx, db, { verein_id }) {
+  if (!(ctx.rechte.anwendung_vereine || []).includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  if (!(ctx.rechte.app_scopes || []).includes('vereine:lesen')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+  const v = await daten.dokumeVerein(db, verein_id);
+  if (!v) throw notFound('Verein nicht gefunden');
+  return { verein_id: v.id, name: v.name, dokume_profil: v.dokume_profil ?? null };
+}
+
+/** Verein zur DokuMe-Vereinsnummer (oder undefined). In der Transaktion des Aufrufers. */
+export const vereinZuDokume = (ctx, c, { dokume_profil }) => daten.vereinZuDokume(c, dokume_profil);
+/**
+ * Ein Verein hängt an einem Kreis (Dachverband → Landesverband → Bezirk → Kreis). DokuMe nennt nur das Landesverbands-Kürzel (z. B. NW):
+ * der Verein kommt in den Sammel-Kreis „Ohne Kreis (DokuMe, NW)“ unter „Ohne Bezirk (DokuMe, NW)“; fehlende Ebenen werden angelegt.
+ * Der Landesverband hängt ihn später in seinen Kreis um.
+ */
+async function sammelKreis(ctx, c, lv) {
+  const tag = String(lv || 'ohne LV').trim().toUpperCase();
+  const dach = await daten.verbandFinden(c, { typ: 'dachverband' });
+  if (!dach) throw fehler(409, 'Kein Dachverband angelegt – bitte den Betreiber kontaktieren', 'verband_fehlt');
+  const ebene = async (typ, name, kurzname, oben) => {
+    const da = await daten.verbandFinden(c, { typ, ...(kurzname ? { kurzname } : { name }), uebergeordnet_id: oben });
+    if (da) return da;
+    const neu = await daten.verbandAnlegen(c, { name, kurzname, typ, uebergeordnet_id: oben, geaendert_von: null });
+    await audit.schreiben(ctx, c, { aktion: 'verband_angelegt', objekt_art: 'verband', objekt_id: neu.id, neu: { ...ohneVersion(neu), quelle: 'dokume' } });
+    return neu.id;
+  };
+  const lvId = await daten.verbandFinden(c, { typ: 'landesverband', kurzname: tag }) || await ebene('landesverband', `Landesverband ${tag} (DokuMe)`, tag, dach);
+  const bezirk = await ebene('bezirk', `Ohne Bezirk (DokuMe, ${tag})`, null, lvId);
+  return ebene('kreis', `Ohne Kreis (DokuMe, ${tag})`, null, bezirk);
+}
+
+/** Registrierung über DokuMe: Verein aus DokuMe anlegen; der Aufrufer hat den DokuMe-Administrator geprüft. In seiner Transaktion. */
+export async function vereinAusDokumeAnlegen(ctx, c, { name, vereinsnummer = null, dokume_profil, lv = null }) {
+  const verband_id = await sammelKreis(ctx, c, lv);
+  const neu = await daten.vereinAusDokume(c, { name, vereinsnummer, dokume_profil, verband_id });
+  await audit.schreiben(ctx, c, { aktion: 'verein_angelegt', objekt_art: 'verein', objekt_id: neu.id, neu: { ...ohneVersion(neu), quelle: 'dokume' } });
+  return neu;
+}
+
 export function vereinAendern(ctx, db, { id, version, aenderung }) {
   verlange(ctx, 'verbandsbaum:AENDERN', { global: true });
   return schreibe(db, async (c) => {
