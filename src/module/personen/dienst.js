@@ -1255,3 +1255,28 @@ export async function personenImGebiet(ctx, db, { verband_id }) {
   const vereine = await vereineImTeilbaum(ctx, db, { verband_id });
   return { personen: await daten.personenKerndaten(db, { vereine, minRang: minRang || null, nurAktive, limit: 500 }) };
 }
+
+/**
+ * Personendaten aus Apps übernehmen (Client-Credentials, Scope mitglieder:abgleich): Kyu-Manager-Pro gleicht mit DokuMe ab.
+ * Dieselben Felder wie der Mitglieder-Import; der Spiegel-Trigger (025_personen.sql) überträgt sie an die Person. geaendert_von bleibt leer.
+ */
+export function mitgliedAusAppAendern(ctx, db, { id, verein_id, ...b }) {
+  if (ctx.benutzer || !ctx.rechte.app_scopes) throw notFound();
+  if (!ctx.rechte.app_scopes.includes('mitglieder:abgleich')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+  if (!ctx.rechte.anwendung_vereine.includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  return inTransaktion(db, async (c) => {
+    const m = await daten.mitgliedFuerApp(c, { id, verein_id });
+    if (!m) throw fehler(404, 'Mitglied nicht im Verein', 'mitglied_unbekannt');
+    const f = {}; const geaendert = [];
+    for (const k of ['vorname', 'nachname', 'geburtsdatum', 'djb_id']) {
+      if (b[k] === undefined) continue;
+      const v = k === 'vorname' || k === 'nachname' ? b[k].trim() : b[k];
+      if (v === m[k]) continue;
+      f[k] = v; geaendert.push(k);
+    }
+    if (f.djb_id && await daten.djbIdBelegt(c, { verein_id, djb_id: f.djb_id, id })) throw conflict('Diese DJB-ID hat schon ein anderes Mitglied', 'djb_id_vergeben');
+    if (geaendert.length) await daten.mitgliedAusAppSetzen(c, { id, f, jetzt: ctx.jetzt });
+    if (b.judopass_nr !== undefined && await lizenzen.judopassNrSetzen(ctx, c, { verein_id, mitglied_id: id, nummer: b.judopass_nr.trim() })) geaendert.push('judopass_nr');
+    return { id, geaendert };
+  });
+}

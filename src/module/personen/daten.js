@@ -349,3 +349,13 @@ export const personenKerndaten = async (db, { vereine, minRang, nurAktive, limit
     where m.verein_id = any($1::uuid[]) and m.geloescht_am is null and m.anonymisiert_am is null and pe.zusammengefuehrt_in is null and pe.geloescht_am is null
       and ($2::boolean is not true or m.status = 'aktiv') and ($3::int is null or coalesce(person_rang(pe.id), 0) >= $3)
     order by pe.nachname, pe.vorname, pe.id limit $4`, [vereine, nurAktive, minRang, limit])).rows;
+// Personendaten aus Apps (PATCH /v2/mitglieder/:id)
+export const mitgliedFuerApp = async (db, { id, verein_id }) => (await db.query(
+  `select id, vorname, nachname, geburtsdatum, djb_id from mitglieder
+    where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null for update`, [id, verein_id])).rows[0];
+export const djbIdBelegt = async (db, { verein_id, djb_id, id }) => !!(await db.query(
+  'select 1 from mitglieder where verein_id = $1 and djb_id = $2 and id <> $3 and geloescht_am is null', [verein_id, djb_id, id])).rows[0];
+export const mitgliedAusAppSetzen = (db, { id, f, jetzt }) => db.query(
+  `update mitglieder set vorname = coalesce($2, vorname), nachname = coalesce($3, nachname), geburtsdatum = coalesce($4::date, geburtsdatum),
+     djb_id = coalesce($5, djb_id), geaendert_am = $6, geaendert_von = null where id = $1`,
+  [id, f.vorname ?? null, f.nachname ?? null, f.geburtsdatum ?? null, f.djb_id ?? null, jetzt]);

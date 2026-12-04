@@ -144,3 +144,12 @@ export const paesseVon = async (db, personIds) => (await db.query(`select ${PASS
 export const alleAktivenPaesse = async (db) => (await db.query(`select ${PASS} from lizenzen l where l.art = 'judopass' and l.widerrufen_am is null and l.geloescht_am is null order by l.id`)).rows;
 export const passNummer = async (db) => (await eine(db, `select 'JP-' || nextval('judopass_nr_seq') as n`)).n;
 export const passGueltigBis = (db, { id, bis }) => db.query('update lizenzen set gueltig_bis = $2::date where id = $1', [id, bis]);
+// Judopass-Nr. aus Apps (Altweg mitglied_id/art, wie der Mitglieder-Import)
+export const judopassNrBelegt = async (db, { verein_id, nummer, mitglied_id }) => !!(await db.query(
+  `select 1 from lizenzen where verein_id = $1 and art = 'judopass' and nummer = $2 and mitglied_id <> $3 and geloescht_am is null`, [verein_id, nummer, mitglied_id])).rows[0];
+export const judopassNrVon = async (db, mitglied_id) => (await db.query(
+  `select id, nummer from lizenzen where mitglied_id = $1 and art = 'judopass' and bezeichnung is null and geloescht_am is null`, [mitglied_id])).rows[0];
+export const judopassNrAnlegen = (db, { verein_id, mitglied_id, nummer }) => db.query(
+  `insert into lizenzen (verein_id, mitglied_id, art, bezeichnung, nummer) values ($1,$2,'judopass',null,$3)`, [verein_id, mitglied_id, nummer]);
+export const judopassNrAendern = (db, { id, nummer, jetzt }) => db.query(
+  'update lizenzen set nummer = $2, geaendert_am = $3, geaendert_von = null where id = $1', [id, nummer, jetzt]);

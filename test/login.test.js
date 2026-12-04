@@ -60,7 +60,8 @@ describe('Login und Claims', () => {
     const { payload: a } = await t.pruefe((await t.login('admin1')).body.access_token);
     expect(a.rolle).toBe('admin');
     const obergrenze = (await t.pool.query(`select scopes from anwendungen where schluessel = $1`, [CLIENT])).rows[0].scopes;
-    expect(scopes(a).sort()).toEqual([...obergrenze].sort());
+    // mitglieder:abgleich ist nur für Client-Credentials (057), kein Benutzer bekommt ihn
+    expect(scopes(a).sort()).toEqual(obergrenze.filter((s) => s !== 'mitglieder:abgleich').sort());
     expect(scopes(a)).not.toContain('mitglieder:kontakt');
   });
 

@@ -14,6 +14,18 @@ const KONTAKT = { strasse: leer(text), plz: leer(text), ort: leer(text), land: P
 const mitId = objekt({ id: uuid }, ['id']);
 
 export default function routen(v2) {
+  // Personendaten aus Apps (Client-Credentials, Scope mitglieder:abgleich)
+  v2({
+    method: 'PATCH', url: '/mitglieder/:id', anwendung: true,
+    schema: {
+      params: mitId,
+      body: {
+        ...objekt({ verein_id: uuid, vorname: { ...text, maxLength: 100 }, nachname: { ...text, maxLength: 100 }, geburtsdatum: datum,
+          judopass_nr: { ...text, maxLength: 40 }, djb_id: { ...text, maxLength: 40 } }, ['verein_id']), minProperties: 2,
+      },
+    },
+    handler: (ctx, db, { params, body }) => dienst.mitgliedAusAppAendern(ctx, db, { id: params.id, ...body }),
+  });
   v2({
     method: 'POST', url: '/vereine/:id/mitglieder', status: 201,
     schema: {

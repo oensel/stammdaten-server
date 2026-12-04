@@ -417,3 +417,14 @@ export async function ausLehrgangErteilen(ctx, db, { person_id, lizenzart_id, ve
   await audit.schreiben(ctx, db, { aktion: 'lizenz_ausgestellt', objekt_art: 'lizenz', objekt_id: id, neu: await daten.lizenzLesen(db, id) });
   return { id, ergebnis: 'erteilt' };
 }
+
+/** Judopass-Nr. einer Mitgliedschaft setzen (App-Abgleich, kein Benutzer). Läuft in der Transaktion des Aufrufers. → true, wenn geändert */
+export async function judopassNrSetzen(ctx, db, { verein_id, mitglied_id, nummer }) {
+  verlangeTransaktion(db);
+  if (await daten.judopassNrBelegt(db, { verein_id, nummer, mitglied_id })) throw conflict('Diese Judopass-Nr. hat schon ein anderes Mitglied', 'judopass_vergeben');
+  const alt = await daten.judopassNrVon(db, mitglied_id);
+  if (!alt) { await daten.judopassNrAnlegen(db, { verein_id, mitglied_id, nummer }); return true; }
+  if (alt.nummer === nummer) return false;
+  await daten.judopassNrAendern(db, { id: alt.id, nummer, jetzt: ctx.jetzt });
+  return true;
+}

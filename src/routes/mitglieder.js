@@ -1,11 +1,13 @@
 // Mitglieder: Eintrittsdatum (nur Dojo-Master-Pro), Passfoto (Formular-Upload), Import aus dem DJB-Portal-Export (alle Apps, Admin mit Scope mitglieder:import) + Lesen (Feldgruppen nach Scope).
 //   POST /mitglieder/import?pruefen=true   Body: text/csv oder xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+//   POST /mitglieder/import-dokume         { benutzer+passwort | token, profil?, pruefen?, verein_id? } – dieselben Daten direkt aus DokuMe
+//                                          (Benutzer mit Scope mitglieder:import oder App per Client-Credentials mit Scope mitglieder:abgleich)
 //   GET  /mitglieder, GET /mitglieder/:id
 import multipart from '@fastify/multipart';
-import { badRequest, forbidden, notFound } from '../errors.js';
-import { pruefeBearer } from '../auth.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, importiere, parseCsv, parseXlsx } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -49,6 +51,61 @@ export default async function mitgliederRoutes(app) {
       if (!(e instanceof Trockenlauf)) throw e;
     }
     return { trockenlauf: pruefen, ...bericht };
+  });
+
+  /* ---------- Import direkt aus DokuMe (DJB-Portal) ---------- */
+  const normName = (n) => ` ${String(n || '').toLowerCase()} `.replace(/\s+e\.?\s?v\.?(?=\s)/g, ' ').replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+  const kurz = { type: 'string', minLength: 1, maxLength: 200 };
+  app.post('/mitglieder/import-dokume', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: { benutzer: kurz, passwort: kurz, token: { type: 'string', minLength: 10, maxLength: 4000 }, profil: { type: 'integer', minimum: 1 },
+          pruefen: { type: 'boolean' }, verein_id: { type: 'string', format: 'uuid' } },
+        anyOf: [{ required: ['token'] }, { required: ['benutzer', 'passwort'] }],
+      },
+    },
+  }, async (req) => {
+    const b = req.body;
+    // Benutzer (Admin, Scope mitglieder:import) oder App (Client-Credentials, Scope mitglieder:abgleich, Verein freigegeben)
+    const claims = await pruefeBearer(app, req).catch(() => null);
+    let vereinId; let benutzerId = null;
+    if (claims && !claims.client) {
+      braucht(claims, 'mitglieder:import');
+      vereinId = verein(claims, b);
+      benutzerId = claims.sub;
+    } else {
+      if (!b.verein_id) throw badRequest('verein_id fehlt', 'verein_fehlt');
+      await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
+      vereinId = b.verein_id;
+    }
+    const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
+    const token = b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
+    let profil = b.profil;
+    if (!profil) {
+      const vereine = await dokumeVereine({ token, ...cfg });
+      const name = normName(await vereinsname(pool, vereinId));
+      const gleich = vereine.filter((v) => normName(v.name) === name);
+      const treffer = gleich.length === 1 ? gleich : vereine.length === 1 ? vereine : [];
+      if (!treffer.length) throw conflict('Bitte den DokuMe-Verein wählen (profil)', 'dokume_verein_waehlen', { vereine });
+      profil = treffer[0].profil;
+    }
+    /* Bevorzugt der Export (mit Prüfungsdatum je Graduierung); stellt DokuMe ihn nur in die Warteschlange, die Mitgliederliste ohne Daten */
+    const export_ = await dokumeExport({ token, profil, ...cfg });
+    const daten = export_ || dokumeAlsExport(await dokumeMitglieder({ token, profil, ...cfg }));
+    class Trockenlauf extends Error {}
+    let bericht;
+    try {
+      await tx(pool, async (db) => {
+        bericht = await importiere(db, vereinId, daten, benutzerId);
+        bericht.konten_verknuepft = await kontenVerknuepfen(db, vereinId);
+        bericht.pruefer = await prueferAusLizenz(db, vereinId); // Recht „pruefer“ = Graduierungslizenz aus DokuMe
+        if (b.pruefen) throw new Trockenlauf();
+      });
+    } catch (e) {
+      if (!(e instanceof Trockenlauf)) throw e;
+    }
+    return { trockenlauf: !!b.pruefen, profil, quelle: export_ ? 'export' : 'liste', ...bericht };
   });
 
   /* ---------- Lesen ---------- */
