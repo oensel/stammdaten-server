@@ -38,6 +38,7 @@ export async function buildApp(overrides = {}) {
   app.decorate('dokume', {
     token: (sitzung, anwendung, vereinId) => dokume.sitzungsToken(sitzung, anwendung, vereinId, new Date(cfg.uhr()).getTime()),
     guthabenAktualisieren: (db, a) => dokume.guthabenAktualisieren(db, { ...a, cfg, jetzt: cfg.uhr() }),
+    guthabenSpeichern: (db, a) => dokume.guthabenSpeichern(db, { ...a, jetzt: cfg.uhr() }),
   });
   app.decorate('pool', overrides.pool || createPool(cfg.databaseUrl));
   app.decorate('keys', await ladeSchluessel(app.pool, cfg.schluesselKek));

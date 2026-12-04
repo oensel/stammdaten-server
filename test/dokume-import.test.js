@@ -145,3 +145,20 @@ describe('Guthaben aus DokuMe', () => {
     expect((await t.api('GET', `/v2/dokume/guthaben?verein_id=${verein}`, undefined, admin)).status).toBeGreaterThanOrEqual(400);
   });
 });
+
+describe('Daten von der Browser-Erweiterung (kein DokuMe-Aufruf im Server)', () => {
+  it('App liefert Mitglieder + Guthaben → Import ohne Aufruf an DokuMe; ohne profil oder Daten → 400', async () => {
+    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const vorher = aufrufe.length;
+    const r = await imp({
+      verein_id: verein, profil: 55758,
+      daten: { mitglieder: [...MITGLIEDER, dm(904, 'Lea', 'Neu', '2015-02-03', ['Judopass (J-0000904)', '7. Kyu - Gelb (KYU-9)'])], guthaben: [{ BALANCE: '5', PRODUCT_ID: { ID: '11', NAME: 'Kyumarke' } }] },
+    }, appTok);
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ profil: 55758, quelle: 'liste', guthaben: { arten: 1 } });
+    expect(aufrufe.length).toBe(vorher);
+    expect((await t.pool.query(`select count(*)::int n from mitglieder where verein_id = $1 and djb_id = '904'`, [verein])).rows[0].n).toBe(1);
+    expect((await imp({ verein_id: verein, daten: { mitglieder: [] } }, appTok)).status).toBe(400);
+    expect((await imp({ verein_id: verein, profil: 55758, daten: {} }, appTok)).status).toBe(400);
+  });
+});

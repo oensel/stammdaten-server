@@ -140,6 +140,11 @@ export async function guthaben(ctx, db, { verein_id }) {
  */
 export async function guthabenAktualisieren(db, { verein_id, token, profil, cfg, jetzt }) {
   const liste = await senden(cfg, token, { pfad: `protected.php/billing/finance/customer/balance/at/${DJB_ANBIETER}`, profil });
+  return guthabenSpeichern(db, { verein_id, liste, jetzt });
+}
+
+/** Guthaben-Liste aus DokuMe (Rohform von …/balance/at/48958, auch von der Browser-Erweiterung geliefert) speichern → Anzahl Arten */
+export async function guthabenSpeichern(db, { verein_id, liste, jetzt }) {
   const out = new Map();
   for (const b of Array.isArray(liste) ? liste : Object.values(liste || {})) {
     const p = b && typeof b.PRODUCT_ID === 'object' ? b.PRODUCT_ID : {};

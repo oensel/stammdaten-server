@@ -2,6 +2,8 @@
 //   POST /mitglieder/import?pruefen=true   Body: text/csv oder xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
 //   POST /mitglieder/import-dokume         { benutzer+passwort | token | sitzung (App, DokuMe-Tor), profil?, pruefen?, verein_id? } – dieselben Daten direkt aus DokuMe
 //                                          (Benutzer mit Scope mitglieder:import oder App per Client-Credentials mit Scope mitglieder:abgleich)
+//                                          oder { daten: { export_xlsx?, mitglieder?, guthaben? }, profil } – von der Browser-Erweiterung in der
+//                                          DokuMe-Sitzung des Nutzers gelesen (Kyu-Manager-Pro tools/dokume-erweiterung); dann kein DokuMe-Aufruf hier
 //   GET  /mitglieder, GET /mitglieder/:id
 import multipart from '@fastify/multipart';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
@@ -56,13 +58,24 @@ export default async function mitgliederRoutes(app) {
   /* ---------- Import direkt aus DokuMe (DJB-Portal) ---------- */
   const normName = (n) => ` ${String(n || '').toLowerCase()} `.replace(/\s+e\.?\s?v\.?(?=\s)/g, ' ').replace(/[^a-z0-9äöüß]+/g, ' ').trim();
   const kurz = { type: 'string', minLength: 1, maxLength: 200 };
+  const DATEN_MAX = 12 * 1024 * 1024;
   app.post('/mitglieder/import-dokume', {
+    bodyLimit: DATEN_MAX + 64 * 1024,
     schema: {
       body: {
         type: 'object', additionalProperties: false,
         properties: { benutzer: kurz, passwort: kurz, token: { type: 'string', minLength: 10, maxLength: 4000 }, sitzung: { type: 'string', format: 'uuid' }, profil: { type: 'integer', minimum: 1 },
-          pruefen: { type: 'boolean' }, verein_id: { type: 'string', format: 'uuid' } },
-        anyOf: [{ required: ['token'] }, { required: ['sitzung'] }, { required: ['benutzer', 'passwort'] }],
+          pruefen: { type: 'boolean' }, verein_id: { type: 'string', format: 'uuid' },
+          daten: {
+            type: 'object', additionalProperties: false,
+            properties: {
+              export_xlsx: { type: 'string', maxLength: DATEN_MAX }, // Base64 der Export-Datei
+              mitglieder: { type: 'array', maxItems: 20000, items: { type: 'object' } }, // MEMBERS aus club_management/member/all
+              guthaben: { type: 'array', maxItems: 1000, items: { type: 'object' } }, // MESSAGE aus billing/finance/customer/balance/at/48958
+            },
+            anyOf: [{ required: ['export_xlsx'] }, { required: ['mitglieder'] }],
+          } },
+        anyOf: [{ required: ['token'] }, { required: ['sitzung'] }, { required: ['benutzer', 'passwort'] }, { required: ['daten', 'profil'] }],
       },
     },
   }, async (req) => {
@@ -80,8 +93,14 @@ export default async function mitgliederRoutes(app) {
       vereinId = b.verein_id;
       if (b.sitzung) b.token = app.dokume.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (module/dokume)
     }
+    let export_ = null; let daten;
+    if (b.daten) { // geliefert (Browser-Erweiterung): nichts bei DokuMe abrufen
+      if (b.daten.export_xlsx) { try { export_ = alsObjekte(await parseXlsx(Buffer.from(b.daten.export_xlsx, 'base64'))); } catch { export_ = null; } }
+      if (!export_ && !b.daten.mitglieder) throw badRequest('Die Export-Datei aus DokuMe ist nicht lesbar', 'dokume_export_ungueltig');
+      daten = export_ || dokumeAlsExport(b.daten.mitglieder);
+    }
     const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
-    const token = b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
+    const token = b.daten ? null : b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
     let profil = b.profil;
     if (!profil) {
       const vereine = await dokumeVereine({ token, ...cfg });
@@ -92,8 +111,10 @@ export default async function mitgliederRoutes(app) {
       profil = treffer[0].profil;
     }
     /* Bevorzugt der Export (mit Prüfungsdatum je Graduierung); stellt DokuMe ihn nur in die Warteschlange, die Mitgliederliste ohne Daten */
-    const export_ = await dokumeExport({ token, profil, ...cfg });
-    const daten = export_ || dokumeAlsExport(await dokumeMitglieder({ token, profil, ...cfg }));
+    if (!b.daten) {
+      export_ = await dokumeExport({ token, profil, ...cfg });
+      daten = export_ || dokumeAlsExport(await dokumeMitglieder({ token, profil, ...cfg }));
+    }
     class Trockenlauf extends Error {}
     let bericht;
     try {
@@ -108,8 +129,12 @@ export default async function mitgliederRoutes(app) {
     }
     /* Guthaben des Vereins (alle Arten); Fehler hier brechen den Mitglieder-Import nicht ab */
     let guthaben = null;
-    if (!b.pruefen) {
-      try { guthaben = { arten: await tx(pool, (db) => app.dokume.guthabenAktualisieren(db, { verein_id: vereinId, token, profil })) }; }
+    if (!b.pruefen && (!b.daten || b.daten.guthaben)) {
+      try {
+        guthaben = { arten: await tx(pool, (db) => (b.daten
+          ? app.dokume.guthabenSpeichern(db, { verein_id: vereinId, liste: b.daten.guthaben })
+          : app.dokume.guthabenAktualisieren(db, { verein_id: vereinId, token, profil }))) };
+      }
       catch (e) { guthaben = { fehler: e.message }; }
     }
     return { trockenlauf: !!b.pruefen, profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };

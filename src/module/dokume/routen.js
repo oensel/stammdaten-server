@@ -1,7 +1,7 @@
 import * as dienst from './dienst.js';
 
 /** Brücke für den DokuMe-Import im Altcode (app.js → routes/mitglieder.js) */
-export const bruecke = { sitzungsToken: dienst.sitzungsToken, guthabenAktualisieren: dienst.guthabenAktualisieren };
+export const bruecke = { sitzungsToken: dienst.sitzungsToken, guthabenAktualisieren: dienst.guthabenAktualisieren, guthabenSpeichern: dienst.guthabenSpeichern };
 
 const objekt = (properties, required = []) => ({ type: 'object', additionalProperties: false, required, properties });
 const uuid = { type: 'string', format: 'uuid' };
