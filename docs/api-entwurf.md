@@ -212,13 +212,13 @@ Anschrift, E-Mail usw.
   (der Stand enthält einen Fingerabdruck davon). Die App verwirft ihre Kopie und lädt ohne `seit` neu, damit nicht mehr erlaubte Felder
   lokal verschwinden.
 
-**DokuMe-Tor** – der Stammdaten-Server ist der einzige Teil des Verbunds, der mit DokuMe spricht (`src/routes/dokume-tor.js`; App-Token, Scope `mitglieder:abgleich`, Verein freigegeben):
-`POST /v1/dokume/anmelden { verein_id, benutzer, passwort }` → `{ sitzung }` (DokuMe-Token nur im Speicher, 45 Min. ohne Nutzung, Passwort nie gespeichert) ·
-`GET /v1/dokume/vereine?verein_id=&sitzung=` → `{ vereine:[{ profil, name }] }` · `POST /v1/dokume/aufruf { verein_id, sitzung, profil?, methode, pfad, query?, body? }` → `{ ergebnis }`
+**DokuMe-Tor** – der Stammdaten-Server ist der einzige Teil des Verbunds, der mit DokuMe spricht (`src/module/dokume/`; App-Token, Scope `mitglieder:abgleich`, Verein freigegeben):
+`POST /v2/dokume/anmelden { verein_id, benutzer, passwort }` → `{ sitzung }` (DokuMe-Token nur im Speicher, 45 Min. ohne Nutzung, Passwort nie gespeichert) ·
+`GET /v2/dokume/vereine?verein_id=&sitzung=` → `{ vereine:[{ profil, name }] }` · `POST /v2/dokume/aufruf { verein_id, sitzung, profil?, methode, pfad, query?, body? }` → `{ ergebnis }`
 nur für die fest freigegebenen Pfade (Prüfung anlegen/lesen/löschen, Prüflinge, Prüfer, Prüfersuche, Zugriffsinfo; nie `…/pay`, sonst 403 `dokume_nicht_freigegeben`) ·
-`POST /v1/dokume/abmelden { verein_id, sitzung }`. `POST /mitglieder/import-dokume` nimmt statt `token` auch `sitzung`.
+`POST /v2/dokume/abmelden { verein_id, sitzung }`. `POST /mitglieder/import-dokume` nimmt statt `token` auch `sitzung`.
 
-**Guthaben des Vereins** – `GET /v1/guthaben?verein_id=` (App-Token, Scope `vereine:lesen`): alle Guthabenarten aus dem letzten DokuMe-Import
+**Guthaben des Vereins** – `GET /v2/dokume/guthaben?verein_id=` (App-Token, Scope `vereine:lesen`): alle Guthabenarten aus dem letzten DokuMe-Import
 (`POST /mitglieder/import-dokume`), z. B. Kyumarken, 8.-Kyu-Marken, Beitragsmarken je Jahr, JudoPass. Antwort `{ stand_am, guthaben: [{ schluessel, produkt_id, name, zusatz, menge, quelle, stand_am }] }`;
 jede App wählt selbst, was sie braucht.
 

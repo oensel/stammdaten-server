@@ -7,7 +7,7 @@ export const PFEILE = {
   lizenzen: ['rechte', 'organisation'], graduierung: ['rechte', 'finanzen', 'lehrgaenge'], finanzen: ['rechte', 'organisation'],
   lehrgaenge: ['rechte', 'finanzen', 'lizenzen', 'judopass', 'organisation'], kalender: ['rechte', 'finanzen', 'lizenzen'],
   judopass: ['rechte', 'finanzen', 'lizenzen'], abgleich: ['personen', 'graduierung', 'lizenzen'],
-  benachrichtigung: [], audit: [],
+  benachrichtigung: [], audit: [], dokume: [],
 };
 const BLATT = ['benachrichtigung', 'audit'];
 const PIPELINE = ['zugang', 'rechte', 'lizenzen'];

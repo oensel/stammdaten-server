@@ -316,45 +316,6 @@ export async function dokumeExport({ token, profil, fetch: f = fetch, url = DOKU
   } catch { return null; }
 }
 
-/** Profil des DJB als Anbieter: das Guthaben des Vereins liegt „bei“ diesem Kunden (fest in der DokuMe-Weboberfläche). */
-const DJB_ANBIETER = 48958;
-
-/**
- * Guthaben des DokuMe-Vereins (Menü „Guthaben“: Kyumarken, 8.-Kyu-Marken, Beitragsmarken je Jahr …) → [{ schluessel, produkt_id, name, zusatz, menge, roh }].
- * zusatz = Jahr bzw. Beschreibung, falls DokuMe eines mitliefert.
- */
-export async function dokumeGuthaben({ token, profil, fetch: f, url }) {
-  const liste = await dokumeAufruf({ token, profil, pfad: `protected.php/billing/finance/customer/balance/at/${DJB_ANBIETER}`, fetch: f, url });
-  const out = new Map();
-  for (const b of Array.isArray(liste) ? liste : Object.values(liste || {})) {
-    const p = b && typeof b.PRODUCT_ID === 'object' ? b.PRODUCT_ID : {};
-    const name = text(p.NAME) || text(b?.NAME);
-    if (!name) continue;
-    const produkt = text(p.ID) || text(typeof b?.PRODUCT_ID !== 'object' ? b?.PRODUCT_ID : '') || null;
-    // Zusatz: Jahr/Beschreibung, wie es DokuMe unter dem Namen zeigt (Feldname nicht dokumentiert → bekannte Kandidaten)
-    const kandidat = [b.YEAR, b.VALID_YEAR, p.YEAR, p.VALID_YEAR, b.DESCRIPTION, p.DESCRIPTION, b.SUBTITLE, p.SUBTITLE].map(text).find((x) => x && x !== name);
-    const zusatz = kandidat || null;
-    const schluessel = `${produkt || name}${zusatz ? `|${zusatz}` : ''}`;
-    const alt = out.get(schluessel);
-    const menge = Number(b.BALANCE) || 0;
-    out.set(schluessel, { schluessel, produkt_id: produkt, name, zusatz, menge: (alt ? alt.menge : 0) + menge, roh: alt ? [].concat(alt.roh, b) : b });
-  }
-  return [...out.values()];
-}
-
-/** Guthaben des Vereins vollständig ersetzen (eine Transaktion des Aufrufers) → Anzahl Arten */
-export async function guthabenSpeichern(db, vereinId, liste) {
-  await db.query('delete from vereins_guthaben where verein_id = $1 and not (schluessel = any($2::text[]))', [vereinId, liste.map((g) => g.schluessel)]);
-  for (const g of liste) {
-    await db.query(
-      `insert into vereins_guthaben (verein_id, schluessel, produkt_id, name, zusatz, menge, roh, stand_am) values ($1,$2,$3,$4,$5,$6,$7,now())
-       on conflict (verein_id, schluessel) do update set produkt_id = excluded.produkt_id, name = excluded.name, zusatz = excluded.zusatz,
-         menge = excluded.menge, roh = excluded.roh, stand_am = excluded.stand_am`,
-      [vereinId, g.schluessel, g.produkt_id, g.name, g.zusatz, g.menge, JSON.stringify(g.roh ?? null)]);
-  }
-  return liste.length;
-}
-
 /** Mitgliederliste eines DokuMe-Vereins (Rohdaten) */
 export async function dokumeMitglieder({ token, profil, fetch: f, url }) {
   const r = await dokumeAufruf({ token, profil, pfad: 'protected.php/club_management/member/all', fetch: f, url });

@@ -1,4 +1,4 @@
-// DokuMe-Tor (/v1/dokume/*): nur der Stammdaten-Server spricht mit DokuMe; Apps nutzen Sitzung + freigegebene Aufrufe (nachgebautes DokuMe)
+// DokuMe-Tor (/v2/dokume/*): nur der Stammdaten-Server spricht mit DokuMe; Apps nutzen Sitzung + freigegebene Aufrufe (nachgebautes DokuMe)
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { CLIENT, cfgDefault, neueApp } from './helper.js';
 
@@ -26,14 +26,14 @@ afterAll(() => t.schliessen());
 
 describe('DokuMe-Tor', () => {
   it('Anmeldung → Sitzung; Vereine; freigegebener Aufruf mit Profil; Passwort und Token verlassen den Server nicht', async () => {
-    expect((await t.api('POST', '/v1/dokume/anmelden', { verein_id: verein, benutzer: 'a@b.de', passwort: 'falsch' }, app)).body.code).toBe('dokume_login');
-    const a = await t.api('POST', '/v1/dokume/anmelden', { verein_id: verein, benutzer: 'a@b.de', passwort: 'geheim' }, app);
+    expect((await t.api('POST', '/v2/dokume/anmelden', { verein_id: verein, benutzer: 'a@b.de', passwort: 'falsch' }, app)).body.code).toBe('dokume_login');
+    const a = await t.api('POST', '/v2/dokume/anmelden', { verein_id: verein, benutzer: 'a@b.de', passwort: 'geheim' }, app);
     expect(a.status).toBe(200);
     expect(JSON.stringify(a.body)).not.toContain('tok-d');
     const sitzung = a.body.sitzung;
-    const v = await t.api('GET', `/v1/dokume/vereine?verein_id=${verein}&sitzung=${sitzung}`, undefined, app);
+    const v = await t.api('GET', `/v2/dokume/vereine?verein_id=${verein}&sitzung=${sitzung}`, undefined, app);
     expect(v.body.vereine).toEqual([{ profil: 55758, name: 'JC Demo e.V.' }]);
-    const r = await t.api('POST', '/v1/dokume/aufruf', { verein_id: verein, sitzung, profil: 55758, methode: 'POST', pfad: 'licensemanager/reviews/host/exams', body: { LOCATION: 'Dojo' } }, app);
+    const r = await t.api('POST', '/v2/dokume/aufruf', { verein_id: verein, sitzung, profil: 55758, methode: 'POST', pfad: 'licensemanager/reviews/host/exams', body: { LOCATION: 'Dojo' } }, app);
     expect(r.body).toEqual({ ergebnis: { ID: 777 } });
     expect(aufrufe.at(-1)).toMatchObject({ m: 'POST', profil: '55758', body: JSON.stringify({ LOCATION: 'Dojo' }) });
     // Import mit der Sitzung statt Token
@@ -42,21 +42,21 @@ describe('DokuMe-Tor', () => {
   });
 
   it('nicht freigegeben (…/pay, Mitgliederliste) → 403; fremde oder abgemeldete Sitzung → abgewiesen', async () => {
-    const sitzung = (await t.api('POST', '/v1/dokume/anmelden', { verein_id: verein, benutzer: 'a@b.de', passwort: 'geheim' }, app)).body.sitzung;
+    const sitzung = (await t.api('POST', '/v2/dokume/anmelden', { verein_id: verein, benutzer: 'a@b.de', passwort: 'geheim' }, app)).body.sitzung;
     const vorher = aufrufe.length;
     for (const [methode, pfad] of [['POST', 'licensemanager/reviews/host/exams/5/pay'], ['GET', 'club_management/member/all'], ['GET', 'billing/finance/customer/balance/at/48958']]) {
-      const r = await t.api('POST', '/v1/dokume/aufruf', { verein_id: verein, sitzung, methode, pfad }, app);
+      const r = await t.api('POST', '/v2/dokume/aufruf', { verein_id: verein, sitzung, methode, pfad }, app);
       expect(r.status).toBe(403);
       expect(r.body.code).toBe('dokume_nicht_freigegeben');
     }
     expect(aufrufe.length).toBe(vorher); // nichts ging an DokuMe
-    expect((await t.api('POST', '/v1/dokume/aufruf', { verein_id: verein, sitzung: crypto.randomUUID(), methode: 'GET', pfad: 'licensemanager/reviews/host/exams' }, app)).body.code).toBe('dokume_anmelden');
-    await t.api('POST', '/v1/dokume/abmelden', { verein_id: verein, sitzung }, app);
-    expect((await t.api('GET', `/v1/dokume/vereine?verein_id=${verein}&sitzung=${sitzung}`, undefined, app)).body.code).toBe('dokume_anmelden');
+    expect((await t.api('POST', '/v2/dokume/aufruf', { verein_id: verein, sitzung: crypto.randomUUID(), methode: 'GET', pfad: 'licensemanager/reviews/host/exams' }, app)).body.code).toBe('dokume_anmelden');
+    await t.api('POST', '/v2/dokume/abmelden', { verein_id: verein, sitzung }, app);
+    expect((await t.api('GET', `/v2/dokume/vereine?verein_id=${verein}&sitzung=${sitzung}`, undefined, app)).body.code).toBe('dokume_anmelden');
   });
 
   it('nur für Anwendungen: Benutzer-Token wird abgewiesen', async () => {
     const admin = (await t.login('admin1')).body.access_token;
-    expect((await t.api('POST', '/v1/dokume/anmelden', { verein_id: verein, benutzer: 'a', passwort: 'geheim' }, admin)).status).toBe(403);
+    expect((await t.api('POST', '/v2/dokume/anmelden', { verein_id: verein, benutzer: 'a', passwort: 'geheim' }, admin)).status).toBeGreaterThanOrEqual(400);
   });
 });

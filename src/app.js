@@ -11,11 +11,11 @@ import geraeteRoutes from './routes/geraete.js';
 import einmalRoutes from './routes/einmal.js';
 import mitgliederRoutes from './routes/mitglieder.js';
 import abgleichRoutes from './routes/abgleich.js';
-import dokumeTorRoutes, { dokumeSitzungen } from './routes/dokume-tor.js';
 import graduierungenRoutes from './routes/graduierungen.js';
 import rechteRoutes from './routes/rechte.js';
 import anwendungenRoutes from './routes/anwendungen.js';
 import judopassRouten from './module/judopass/routen.js';
+import dokumeRouten, { bruecke as dokume } from './module/dokume/routen.js';
 import graduierungRouten from './module/graduierung/routen.js';
 import lehrgaengeRouten from './module/lehrgaenge/routen.js';
 import abgleichRouten from './module/abgleich/routen.js';
@@ -34,7 +34,11 @@ export async function buildApp(overrides = {}) {
   const cfg = loadConfig(overrides);
   const app = Fastify({ logger: cfg.logger, trustProxy: true, bodyLimit: 64 * 1024 });
   app.decorate('cfg', cfg);
-  app.decorate('dokumeSitzungen', dokumeSitzungen());
+  // Brücke für den DokuMe-Import (routes/mitglieder.js, Altcode): Sitzung des DokuMe-Tors und Guthaben aus dem Modul dokume
+  app.decorate('dokume', {
+    token: (sitzung, anwendung, vereinId) => dokume.sitzungsToken(sitzung, anwendung, vereinId, new Date(cfg.uhr()).getTime()),
+    guthabenAktualisieren: (db, a) => dokume.guthabenAktualisieren(db, { ...a, cfg, jetzt: cfg.uhr() }),
+  });
   app.decorate('pool', overrides.pool || createPool(cfg.databaseUrl));
   app.decorate('keys', await ladeSchluessel(app.pool, cfg.schluesselKek));
   app.decorate('mailer', overrides.mailer || createMailer(cfg, app.log));
@@ -66,11 +70,10 @@ export async function buildApp(overrides = {}) {
   await app.register(geraeteRoutes);
   await app.register(einmalRoutes);
   await app.register(mitgliederRoutes);
-  await app.register(dokumeTorRoutes);
   await app.register(abgleichRoutes);
   await app.register(graduierungenRoutes);
   await app.register(rechteRoutes);
-  await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, judopassRouten, abgleichRouten, finanzenRouten, graduierungRouten, lehrgaengeRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, ...(overrides.v2Routen || [])]) definiere(v2); });
+  await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, judopassRouten, dokumeRouten, abgleichRouten, finanzenRouten, graduierungRouten, lehrgaengeRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, ...(overrides.v2Routen || [])]) definiere(v2); });
 
   app.addHook('onClose', async () => { if (!overrides.pool) await app.pool.end(); });
   return app;

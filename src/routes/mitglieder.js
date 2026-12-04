@@ -7,7 +7,7 @@ import multipart from '@fastify/multipart';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeGuthaben, guthabenSpeichern, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -78,7 +78,7 @@ export default async function mitgliederRoutes(app) {
       if (!b.verein_id) throw badRequest('verein_id fehlt', 'verein_fehlt');
       const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
       vereinId = b.verein_id;
-      if (b.sitzung) b.token = app.dokumeSitzungen.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (routes/dokume-tor.js)
+      if (b.sitzung) b.token = app.dokume.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (module/dokume)
     }
     const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
     const token = b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
@@ -109,7 +109,7 @@ export default async function mitgliederRoutes(app) {
     /* Guthaben des Vereins (alle Arten); Fehler hier brechen den Mitglieder-Import nicht ab */
     let guthaben = null;
     if (!b.pruefen) {
-      try { const liste = await dokumeGuthaben({ token, profil, ...cfg }); guthaben = { arten: await tx(pool, (db) => guthabenSpeichern(db, vereinId, liste)) }; }
+      try { guthaben = { arten: await tx(pool, (db) => app.dokume.guthabenAktualisieren(db, { verein_id: vereinId, token, profil })) }; }
       catch (e) { guthaben = { fehler: e.message }; }
     }
     return { trockenlauf: !!b.pruefen, profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
