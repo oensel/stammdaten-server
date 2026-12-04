@@ -26,6 +26,14 @@ async function fakeFetch(url, opt = {}) {
   if (u.pathname.endsWith('/general/access/info')) {
     return json(200, { SUCCESS: true, MESSAGE: { APPS: opt.headers['X-DOKUME-PROFILEID'] === '55758' ? [{ LINK: 'licenses_reviews' }] : [] } });
   }
+  if (u.pathname.endsWith('/billing/finance/customer/balance/at/48958')) {
+    return json(200, { SUCCESS: true, MESSAGE: [
+      { BALANCE: '27', PRODUCT_ID: { ID: '11', NAME: 'Kyumarke' } },
+      { BALANCE: '15', PRODUCT_ID: { ID: '12', NAME: '8. Kyu' } },
+      { BALANCE: '15', PRODUCT_ID: { ID: '21', NAME: 'Beitragsmarke', YEAR: '2026' } },
+      { BALANCE: '23', PRODUCT_ID: { ID: '20', NAME: 'Beitragsmarke', YEAR: '2025' } },
+    ] });
+  }
   if (u.pathname.endsWith('/club_management/member/export')) {
     if (exportAntwort === 'queued') return { ...json(200, { SUCCESS: true, MESSAGE: 'queued' }), headers: new Headers({ 'content-type': 'application/json' }) };
     if (exportAntwort) return { ok: true, status: 200, headers: new Headers({ 'content-type': 'text/csv; charset=utf-8' }), text: async () => exportAntwort };
@@ -118,5 +126,22 @@ describe('Import aus dem DokuMe-Export (Prüfungsdatum je Graduierung)', () => {
     const d8 = (await t.pool.query(`select to_char(datum, 'YYYY-MM-DD') d from graduierungen where mitglied_id = $1 and stufe = 8 and geloescht_am is null`, [mia.id])).rows[0].d;
     expect(d8).toBe('2023-06-15');
     exportAntwort = null;
+  });
+});
+
+describe('Guthaben aus DokuMe', () => {
+  it('der Import speichert alle Guthabenarten des Vereins; Apps lesen sie über GET /v1/guthaben', async () => {
+    const r = await imp({ token: 'tok-dokume-1' });
+    expect(r.status).toBe(200);
+    expect(r.body.guthaben).toEqual({ arten: 4 });
+    const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const g = await t.api('GET', `/v1/guthaben?verein_id=${verein}`, undefined, app);
+    expect(g.status).toBe(200);
+    expect(g.body.guthaben.map((x) => [x.name, x.zusatz, x.menge])).toEqual([
+      ['8. Kyu', null, 15], ['Beitragsmarke', '2025', 23], ['Beitragsmarke', '2026', 15], ['Kyumarke', null, 27],
+    ]);
+    expect(typeof g.body.stand_am).toBe('string');
+    // ohne App-Token (Benutzer) kein Zugriff
+    expect((await t.api('GET', `/v1/guthaben?verein_id=${verein}`, undefined, admin)).status).toBeGreaterThanOrEqual(400);
   });
 });

@@ -5,7 +5,7 @@
 // alle Transaktionen darunter sind abgeschlossen, laufende Schreibvorgänge werden also erst im nächsten Abruf geliefert
 // und gehen nie verloren. `stand` = „Transaktionsnummer, ab der der nächste Abruf beginnt“ + Fingerabdruck der App-Obergrenze.
 import { createHash } from 'node:crypto';
-import { conflict } from '../errors.js';
+import { conflict, fehler } from '../errors.js';
 import { pruefeAnwendungsToken } from '../auth.js';
 
 const VERSION = '1';
@@ -54,7 +54,7 @@ export default async function abgleichRoutes(app) {
     if (s.has('mitglieder:lesen')) {
       tabellen.push({
         name: 'mitglieder',
-        sql: `select id, mitgliedsnr, vorname, nachname, ${s.has('mitglieder:person') ? 'geburtsdatum,' : ''} status, geloescht_am, anonymisiert_am, ${X} as _x
+        sql: `select id, mitgliedsnr, vorname, nachname, ${s.has('mitglieder:person') ? 'geburtsdatum,' : ''} djb_id, status, geloescht_am, anonymisiert_am, ${X} as _x
                 from mitglieder where verein_id = $1`,
       });
     }
@@ -105,5 +105,17 @@ export default async function abgleichRoutes(app) {
     });
     reply.header('Cache-Control', 'no-store');
     return antwort;
+  });
+
+  /* Guthaben des Vereins aus dem DokuMe-Import (alle Arten); Apps wählen selbst, was sie brauchen (z. B. Kyu-Manager: Kyumarken). */
+  app.get('/v1/guthaben', {
+    schema: { querystring: { type: 'object', required: ['verein_id'], properties: { verein_id: { type: 'string', format: 'uuid' } } } },
+  }, async (req) => {
+    const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: req.query.verein_id });
+    if (!(anw.client_scopes || []).includes('vereine:lesen')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+    const zeilen = (await pool.query(
+      `select schluessel, produkt_id, name, zusatz, menge::float8 as menge, quelle, stand_am from vereins_guthaben where verein_id = $1 order by name, zusatz nulls first`,
+      [req.query.verein_id])).rows;
+    return { stand_am: zeilen.reduce((a, z) => (!a || z.stand_am > a ? z.stand_am : a), null), guthaben: zeilen };
   });
 }

@@ -1,13 +1,13 @@
 // Mitglieder: Eintrittsdatum (nur Dojo-Master-Pro), Passfoto (Formular-Upload), Import aus dem DJB-Portal-Export (alle Apps, Admin mit Scope mitglieder:import) + Lesen (Feldgruppen nach Scope).
 //   POST /mitglieder/import?pruefen=true   Body: text/csv oder xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
-//   POST /mitglieder/import-dokume         { benutzer+passwort | token, profil?, pruefen?, verein_id? } – dieselben Daten direkt aus DokuMe
+//   POST /mitglieder/import-dokume         { benutzer+passwort | token | sitzung (App, DokuMe-Tor), profil?, pruefen?, verein_id? } – dieselben Daten direkt aus DokuMe
 //                                          (Benutzer mit Scope mitglieder:import oder App per Client-Credentials mit Scope mitglieder:abgleich)
 //   GET  /mitglieder, GET /mitglieder/:id
 import multipart from '@fastify/multipart';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeGuthaben, guthabenSpeichern, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -60,9 +60,9 @@ export default async function mitgliederRoutes(app) {
     schema: {
       body: {
         type: 'object', additionalProperties: false,
-        properties: { benutzer: kurz, passwort: kurz, token: { type: 'string', minLength: 10, maxLength: 4000 }, profil: { type: 'integer', minimum: 1 },
+        properties: { benutzer: kurz, passwort: kurz, token: { type: 'string', minLength: 10, maxLength: 4000 }, sitzung: { type: 'string', format: 'uuid' }, profil: { type: 'integer', minimum: 1 },
           pruefen: { type: 'boolean' }, verein_id: { type: 'string', format: 'uuid' } },
-        anyOf: [{ required: ['token'] }, { required: ['benutzer', 'passwort'] }],
+        anyOf: [{ required: ['token'] }, { required: ['sitzung'] }, { required: ['benutzer', 'passwort'] }],
       },
     },
   }, async (req) => {
@@ -76,8 +76,9 @@ export default async function mitgliederRoutes(app) {
       benutzerId = claims.sub;
     } else {
       if (!b.verein_id) throw badRequest('verein_id fehlt', 'verein_fehlt');
-      await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
+      const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
       vereinId = b.verein_id;
+      if (b.sitzung) b.token = app.dokumeSitzungen.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (routes/dokume-tor.js)
     }
     const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
     const token = b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
@@ -105,7 +106,13 @@ export default async function mitgliederRoutes(app) {
     } catch (e) {
       if (!(e instanceof Trockenlauf)) throw e;
     }
-    return { trockenlauf: !!b.pruefen, profil, quelle: export_ ? 'export' : 'liste', ...bericht };
+    /* Guthaben des Vereins (alle Arten); Fehler hier brechen den Mitglieder-Import nicht ab */
+    let guthaben = null;
+    if (!b.pruefen) {
+      try { const liste = await dokumeGuthaben({ token, profil, ...cfg }); guthaben = { arten: await tx(pool, (db) => guthabenSpeichern(db, vereinId, liste)) }; }
+      catch (e) { guthaben = { fehler: e.message }; }
+    }
+    return { trockenlauf: !!b.pruefen, profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
   });
 
   /* ---------- Lesen ---------- */

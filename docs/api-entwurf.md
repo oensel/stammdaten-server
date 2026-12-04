@@ -196,7 +196,7 @@ Anschrift, E-Mail usw.
 - **Auth:** nur Bearer-Token aus `grant_type=client_credentials` (6.1.7). Benutzer-Tokens → `403 nur_anwendung`.
 - **Vereine:** eine App darf nur Vereine abgleichen, die ihr in `anwendung_vereine` zugeordnet sind, sonst
   `403 verein_nicht_freigegeben` (Demo-Seed: JC Demo ↔ kyu-manager-pro).
-- **Antwort:** `{ stand, mehr, mitglieder[], gruppen[], mitglied_gruppen[], graduierungen[], lizenzen[] }`. Felder nur innerhalb der
+- **Antwort:** `{ stand, mehr, mitglieder[] (mit djb_id = DokuMe-ID), gruppen[], mitglied_gruppen[], graduierungen[], lizenzen[] }`. Felder nur innerhalb der
   `client_scopes` der App (Kyu-Manager-Pro: keine Kontakt-/Adressdaten), Lizenzen nur aus `lizenz_arten`. Fehlt der Scope für eine
   Tabelle (z. B. `gruppen:lesen`), kommt sie als leeres Array.
   - `mitglieder`: `id`, `mitgliedsnr`, `vorname`, `nachname`, `geburtsdatum` (mit `mitglieder:person`), `status`, `geloescht_am`, `anonymisiert_am`.
@@ -211,6 +211,16 @@ Anschrift, E-Mail usw.
 - **`409 abgleich_neu_starten`:** Stand ungültig/unbekannt oder die Obergrenze der App (`client_scopes`, `lizenz_arten`) hat sich geändert
   (der Stand enthält einen Fingerabdruck davon). Die App verwirft ihre Kopie und lädt ohne `seit` neu, damit nicht mehr erlaubte Felder
   lokal verschwinden.
+
+**DokuMe-Tor** – der Stammdaten-Server ist der einzige Teil des Verbunds, der mit DokuMe spricht (`src/routes/dokume-tor.js`; App-Token, Scope `mitglieder:abgleich`, Verein freigegeben):
+`POST /v1/dokume/anmelden { verein_id, benutzer, passwort }` → `{ sitzung }` (DokuMe-Token nur im Speicher, 45 Min. ohne Nutzung, Passwort nie gespeichert) ·
+`GET /v1/dokume/vereine?verein_id=&sitzung=` → `{ vereine:[{ profil, name }] }` · `POST /v1/dokume/aufruf { verein_id, sitzung, profil?, methode, pfad, query?, body? }` → `{ ergebnis }`
+nur für die fest freigegebenen Pfade (Prüfung anlegen/lesen/löschen, Prüflinge, Prüfer, Prüfersuche, Zugriffsinfo; nie `…/pay`, sonst 403 `dokume_nicht_freigegeben`) ·
+`POST /v1/dokume/abmelden { verein_id, sitzung }`. `POST /mitglieder/import-dokume` nimmt statt `token` auch `sitzung`.
+
+**Guthaben des Vereins** – `GET /v1/guthaben?verein_id=` (App-Token, Scope `vereine:lesen`): alle Guthabenarten aus dem letzten DokuMe-Import
+(`POST /mitglieder/import-dokume`), z. B. Kyumarken, 8.-Kyu-Marken, Beitragsmarken je Jahr, JudoPass. Antwort `{ stand_am, guthaben: [{ schluessel, produkt_id, name, zusatz, menge, quelle, stand_am }] }`;
+jede App wählt selbst, was sie braucht.
 
 ### 5.1a Graduierungen zurückschreiben
 
