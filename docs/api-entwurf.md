@@ -226,6 +226,8 @@ fehlt er, legt ihn nur ein DokuMe-Administrator an (sonst 409 `verein_nicht_regi
 werden angelegt; die aufrufende App wird für den Verein freigegeben. 409 `dokume_verein_fremd` / `konto_vorhanden` (ein DokuMe-Konto = ein Konto,
 `benutzer.dokume_benutzer_id`) / `schon_vorhanden`; 403 `auftrag_ungueltig`. `GET /v2/registrierung/stand?auftrag=` → `{ status: offen|fertig|unbekannt, … }`.
 Die Rolle „Administrator“ prüft der Server nicht selbst bei DokuMe (nur die Erweiterung kann lesen).
+Mit `NUR_DOKUME_REGISTRIERUNG=true` (Standard) antworten `POST /v2/auth/registrieren` und Einladungen für noch nicht vorhandene Konten
+(`POST /einladungen`, `POST /auth/einladung-annehmen` ohne Passwort) mit 410 `registrierung_nur_dokume`.
 
 **DokuMe-Verknüpfung des Vereins** – `GET /v2/dokume/verein?verein_id=` (App-Token, Scope `vereine:lesen`) → `{ verein_id, name, dokume_profil }`.
 `vereine.dokume_profil` (DokuMe-Vereinsnummer, eindeutig) setzt der erste DokuMe-Import; danach fest: ein Import mit anderem `profil` → 409

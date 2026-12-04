@@ -6,7 +6,9 @@
 //   POST /auth/einladung-annehmen      { token, benutzername?, passwort_neu?, passwort? }
 import { randomUUID } from 'node:crypto';
 import { tx } from '../db.js';
-import { badRequest, conflict, forbidden, notFound, unauthorized } from '../errors.js';
+import { badRequest, conflict, fehler, forbidden, notFound, unauthorized } from '../errors.js';
+
+const NUR_DOKUME = () => fehler(410, 'Neue Konten entstehen nur über die Registrierung mit DokuMe', 'registrierung_nur_dokume');
 import { auditiere, pruefeBearer, widerrufeAlle } from '../auth.js';
 import { erzeugeEinmalToken, liesEinmalToken, link, verbrauche } from '../einmal.js';
 import { PW_MAX, hashSecret, pruefeNeuesPasswort, verifySecret } from '../passwords.js';
@@ -48,6 +50,7 @@ export default async function einmalRoutes(app) {
     if (!t) throw unauthorized(UNGUELTIG, 'link_ungueltig');
     const u = (await pool.query('select id, benutzername from benutzer where id = $1 and aktiv and geloescht_am is null', [t.benutzer_id])).rows[0];
     if (!u) throw unauthorized(UNGUELTIG, 'link_ungueltig');
+    if (cfg.nurDokumeRegistrierung && !u.passwort_hash) throw NUR_DOKUME(); // Einladung für ein neues Konto
     pruefeNeuesPasswort(req.body.passwort_neu, u.benutzername); // vor dem Verbrauchen: Tippfehler kosten den Link nicht
     const hash = await hashSecret(req.body.passwort_neu);
     await tx(pool, async (db) => {
@@ -102,6 +105,7 @@ export default async function einmalRoutes(app) {
     const token = await tx(pool, async (db) => {
       let u = (await db.query('select id from benutzer where lower(email) = lower($1) and geloescht_am is null', [email])).rows[0];
       if (!u) {
+        if (cfg.nurDokumeRegistrierung) throw NUR_DOKUME();
         // neues Konto ohne Passwort; Benutzername wählt die Person beim Annehmen
         u = (await db.query(
           `insert into benutzer (benutzername, email, geaendert_von) values ($1,$2,$3) returning id`, [`einladung-${randomUUID().slice(0, 8)}`, email, c.sub])).rows[0];

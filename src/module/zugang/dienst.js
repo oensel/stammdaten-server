@@ -57,7 +57,8 @@ export async function anfragenMitPasswort(ctx, db, { token, benutzername, passwo
  * Öffentliche Registrierung mit QR-Code. Ohne E-Mail: Eine ungeprüfte fremde Adresse würde dem Konto später deren Einladung
  * verschaffen. Die Anmeldung gelingt erst, wenn der Verein freigibt.
  */
-export async function registrieren(ctx, db, { token, benutzername, vorname, nachname, passwort }) {
+export async function registrieren(ctx, db, { token, benutzername, vorname, nachname, passwort, nurDokume = false }) {
+  if (nurDokume) throw fehler(410, 'Neue Konten entstehen nur über die Registrierung mit DokuMe', 'registrierung_nur_dokume');
   pruefeNeuesPasswort(passwort, benutzername);
   await inTransaktion(db, (c) => pruefeQr(ctx, c, token)); // vor dem teuren Hash
   const hash = await hashSecret(passwort);

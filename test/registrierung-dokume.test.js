@@ -49,3 +49,15 @@ it('Verein nicht im DokuMe-Konto, doppeltes DokuMe-Konto, vergebener Benutzernam
   expect((await dokume('x'.repeat(43))).body.code).toBe('auftrag_ungueltig');
   expect((await start('emil', { anwendung: 'gibt-es-nicht' })).status).toBe(404);
 });
+
+it('mit NUR_DOKUME_REGISTRIERUNG (Standard): QR-Selbstregistrierung und Einladung für neue Konten → 410', async () => {
+  const t2 = await neueApp({ nurDokumeRegistrierung: true });
+  try {
+    const admin = (await t2.login('admin1')).body.access_token;
+    const verein = (await t2.pool.query(`select id from vereine where name = 'JC Demo'`)).rows[0].id;
+    const code = (await t2.api('POST', `/v2/vereine/${verein}/qr-codes`, {}, admin)).body.token;
+    expect((await t2.api('POST', '/v2/auth/registrieren', { token: code, benutzername: 'qrneu', vorname: 'Q', nachname: 'R', passwort: PW })).body.code).toBe('registrierung_nur_dokume');
+    const e = await t2.api('POST', '/einladungen', { email: 'ganz-neu@example.org' }, admin);
+    expect([e.status, e.body.code]).toEqual([410, 'registrierung_nur_dokume']);
+  } finally { await t2.schliessen(); }
+});

@@ -27,7 +27,7 @@ export default function routen(v2) {
         vorname: name, nachname: name, passwort: { type: 'string', maxLength: 200 },
       }, ['token', 'benutzername', 'vorname', 'nachname', 'passwort']),
     },
-    handler: (ctx, db, { body }) => dienst.registrieren(ctx, db, body),
+    handler: (ctx, db, { body, cfg }) => dienst.registrieren(ctx, db, { ...body, nurDokume: cfg.nurDokumeRegistrierung }),
   });
   const profil = { type: 'integer', minimum: 1 };
   v2({
