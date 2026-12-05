@@ -1,5 +1,5 @@
 // Story 8.1: Anonymisierten Abzug aus der Hajime-Pro-Datenbank erzeugen. Aufruf:
-//   HAJIME_DATABASE_URL=postgres://… ABZUG_SALZ=geheim node scripts/abzug/erzeugen.mjs [ausgabeverzeichnis]
+//   HAJIME_DATABASE_URL=postgres://… ABZUG_SALZ=geheim node scripts/anonymisierung/erzeugen.mjs [ausgabeverzeichnis]
 // Der Abzug entsteht nur lokal bzw. in der CI-Umgebung (Standard: abzug/, per .gitignore ausgeschlossen); CI prüft, dass nichts davon getrackt ist.
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';

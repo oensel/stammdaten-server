@@ -1,7 +1,7 @@
 // Story 8.1 (R-05): Anonymisierung ersetzt personenbezogene Daten, erhält Alter, Mengen und Dubletten
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { anonymisiereZeilen, email, geburtsdatum, iban, nachname, vorname } from '../scripts/abzug/anonymisieren.js';
+import { anonymisiereZeilen, email, geburtsdatum, iban, nachname, vorname } from '../scripts/anonymisierung/anonymisieren.js';
 
 const OPTS = { salz: 'test-salz', bezugstag: '2026-11-28' };
 const alter = (g, b) => { const a = new Date(`${g}T00:00:00Z`); const x = new Date(`${b}T00:00:00Z`); let n = x.getUTCFullYear() - a.getUTCFullYear(); if (x.getUTCMonth() < a.getUTCMonth() || (x.getUTCMonth() === a.getUTCMonth() && x.getUTCDate() < a.getUTCDate())) n -= 1; return n; };
@@ -48,7 +48,7 @@ describe('Abzug anonymisieren', () => {
     expect(() => anonymisiereZeilen([{ a: 1 }], { a: 'unbekannt' }, OPTS)).toThrow(/Unbekannte/);
     let ausgabe = '';
     try {
-      execFileSync('node', ['scripts/abzug/erzeugen.mjs', 'oeffentlich'], { env: { ...process.env, HAJIME_DATABASE_URL: 'postgres://x', ABZUG_SALZ: 's' }, stdio: 'pipe' });
+      execFileSync('node', ['scripts/anonymisierung/erzeugen.mjs', 'oeffentlich'], { env: { ...process.env, HAJIME_DATABASE_URL: 'postgres://x', ABZUG_SALZ: 's' }, stdio: 'pipe' });
     } catch (e) { ausgabe = String(e.stderr); }
     expect(ausgabe).toContain('abzug');
   });
