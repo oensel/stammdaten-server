@@ -61,7 +61,7 @@ export async function ladeKontext(db, benutzer, vereinId, { ohneWahl = false } =
 
 /** Benutzerzeile, wie sie ladeKontext braucht. */
 export const ladeBenutzerFuerKontext = async (db, id) =>
-  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt from benutzer where id = $1', [id])).rows[0];
+  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id, (select person_rang(p.id) from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as eigener_rang from benutzer where id = $1', [id])).rows[0];
 
 /**
  * Verbandskontext (FR-15): nur wählbar, wenn der Benutzer dort eine aktive Rolle hat und einem Verein angehört (FR-14), sonst null. Vereinsrechte wirken darin nicht;
@@ -341,7 +341,25 @@ export async function pruefeAnwendungsToken(app, req, { vereinId, scope = null }
   return { anw, claims };
 }
 
+/** Client-Credentials-Token einer App für /v2: Anwendung, Obergrenze und alle freigegebenen Vereine. */
+export async function ladeAnwendungsKontext(app, req) {
+  const m = HEADER_RE.exec(req.headers.authorization || '');
+  const claims = m && verifyJwt(m[1], app.keys, { iss: app.cfg.issuer });
+  if (!claims) throw unauthorized();
+  if (!claims.client) throw forbidden('Dieser Endpunkt ist nur für Anwendungen (client_credentials) gedacht', 'nur_anwendung');
+  const anw = (await app.pool.query('select id, schluessel, client_scopes, lizenz_arten from anwendungen where schluessel = $1 and aktiv', [claims.aud])).rows[0];
+  if (!anw) throw unauthorized();
+  const vereine = (await app.pool.query('select verein_id from anwendung_vereine where anwendung_id = $1 order by 1', [anw.id])).rows.map((r) => r.verein_id);
+  return { anw, vereine };
+}
+
 /** Freigegebene Vereins-Admins: [{ benutzer_id }], als Empfänger von Benachrichtigungen (Worker und Pipeline reichen sie hinein). */
+/** Empfänger für Hinweise zu einer Person: ihr Konto und die Admins ihres Heimatvereins. */
+export const ladePersonEmpfaenger = async (db, personId) => (await db.query(
+  `select benutzer_id from personen where id = $1 and benutzer_id is not null
+   union
+   select bv.benutzer_id from personen p join benutzer_vereine bv on bv.verein_id = p.heimatverein_id and bv.rolle = 'admin' and bv.status = 'freigegeben' and bv.geloescht_am is null
+    where p.id = $1`, [personId])).rows;
 export const ladeVereinsAdmins = async (db, vereinId) => (await db.query(
   `select benutzer_id from benutzer_vereine where verein_id = $1 and rolle = 'admin' and status = 'freigegeben' and geloescht_am is null`, [vereinId])).rows;
 

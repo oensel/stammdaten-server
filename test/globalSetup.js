@@ -9,7 +9,7 @@ import { ladeSchluessel } from '../src/keys.js';
 import { seedAnwendungVereine, seedClientSecret, seedDemo } from '../src/seed.js';
 import { loadConfig } from '../src/config.js';
 
-const PORT = 54330;
+const PORT = Number(process.env.TEST_PG_PORT ?? 54330);
 let pg; let dir;
 
 export async function setup({ provide }) {

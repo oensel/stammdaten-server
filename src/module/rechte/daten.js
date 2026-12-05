@@ -92,6 +92,7 @@ export const vereinsrolleEntziehen = async (db, { benutzerId, vereinId, rolleId,
 export const positivliste = async (db) => (await db.query('select schluessel from katalog_rechte where vereinsrolle_erlaubt')).rows.map((r) => r.schluessel);
 
 // ---- Delegation (Story 2.8) ----
+export const datenfilterNachIds = async (db, ids) => (await db.query('select * from datenfilter where id = any($1::uuid[])', [ids])).rows;
 export const datenfilterLesen = async (db, schluessel) => (await db.query('select * from datenfilter where schluessel = $1', [schluessel])).rows[0];
 
 const SPALTEN = 'id, empfaenger_id, geber_id, verein_id, verband_id, recht, operation, datenfilter_id, gueltig_von, gueltig_bis, delegiert_aus_quelle, delegiert_aus_schluessel, grund, verwaist_seit';

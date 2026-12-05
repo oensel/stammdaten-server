@@ -52,3 +52,19 @@ export async function mitSperre(pool, name, fn) {
     c.release(defekt);
   }
 }
+
+/** Lesetransaktion für den Abgleich: REPEATABLE READ READ ONLY, alle Abfragen sehen denselben Stand. */
+export async function lesetx(pool, fn) {
+  const c = await pool.connect();
+  try {
+    await c.query('begin isolation level repeatable read read only');
+    const r = await fn(c);
+    await c.query('commit');
+    return r;
+  } catch (e) {
+    await c.query('rollback').catch(() => {});
+    throw e;
+  } finally {
+    c.release();
+  }
+}

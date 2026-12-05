@@ -32,6 +32,7 @@ it('liegt mit den Standardwerten der Fristentabelle vor, eindeutig je Art und Ve
     mitgliedschaftsantrag_verfall: '30 tage', mitgliedschaftsantrag_erinnerung: '14 tage', lizenzablauf_warnung_1: '60 tage', lizenzablauf_warnung_2: '14 tage',
     fuehrungszeugnis_loeschung: '90 tage', fuehrungszeugnis_erinnerung: '12 monate', mandat_verfall: '36 monate', mandat_vorwarnung: '30 tage',
     lehrgangsfreigabe_erinnerung: '7 tage', lehrgangsfreigabe_eskalation: '14 tage', lehrgangsaenderung_stornierung: '14 tage', vorabankuendigung: '14 tage',
+    beleg_aufbewahrung: '120 monate', mandat_aufbewahrung: '14 monate', zahlungserinnerung: '30 tage',
   });
   await expect(q('insert into fristen (art, wert, einheit) values ($1, 1, $2)', [ART, 'tage'])).rejects.toThrow('fristen_art_verband_uq');
 });
@@ -75,7 +76,7 @@ it('prüft Eingaben und unbekannte Arten', async () => {
 it('zeigt die wirksamen Fristen eines Verbands mit Herkunft', async () => {
   const hole = (id) => t.app.inject({ method: 'GET', url: `/v2/verbaende/${id}/fristen`, headers: { authorization: `Bearer ${mitglied}` } });
   const { fristen } = (await hole(a.kreis)).json();
-  expect(fristen).toHaveLength(12);
+  expect(fristen).toHaveLength(15);
   expect(fristen.find((f) => f.art === ART)).toMatchObject({ wert: 6, quelle_verband_id: a.lv });
   expect((await hole(randomUUID())).statusCode).toBe(404);
 });

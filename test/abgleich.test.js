@@ -44,7 +44,7 @@ describe('GET /v1/abgleich', () => {
     expect(r.body.mehr).toBe(false);
     expect(r.body.mitglieder.length).toBeGreaterThanOrEqual(5);
     const lena = r.body.mitglieder.find((x) => x.id === m);
-    expect(Object.keys(lena).sort()).toEqual(['anonymisiert_am', 'geburtsdatum', 'geloescht_am', 'id', 'mitgliedsnr', 'nachname', 'status', 'vorname']);
+    expect(Object.keys(lena).sort()).toEqual(['anonymisiert_am', 'djb_id', 'geburtsdatum', 'geloescht_am', 'id', 'mitgliedsnr', 'nachname', 'status', 'vorname']);
     expect(JSON.stringify(r.body)).not.toContain('geheim@example.org');
     expect(r.body.gruppen).toEqual([{ id: g, name: 'Kinder', sortierung: 0, trainingszeiten: 'Mo 17:00', geloescht_am: null }]);
     expect(r.body.mitglied_gruppen).toEqual([{ mitglied_id: m, gruppe_id: g, geloescht_am: null }]);

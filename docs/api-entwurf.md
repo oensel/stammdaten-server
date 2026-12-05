@@ -196,7 +196,7 @@ Anschrift, E-Mail usw.
 - **Auth:** nur Bearer-Token aus `grant_type=client_credentials` (6.1.7). Benutzer-Tokens → `403 nur_anwendung`.
 - **Vereine:** eine App darf nur Vereine abgleichen, die ihr in `anwendung_vereine` zugeordnet sind, sonst
   `403 verein_nicht_freigegeben` (Demo-Seed: JC Demo ↔ kyu-manager-pro).
-- **Antwort:** `{ stand, mehr, mitglieder[], gruppen[], mitglied_gruppen[], graduierungen[], lizenzen[] }`. Felder nur innerhalb der
+- **Antwort:** `{ stand, mehr, mitglieder[] (mit djb_id = DokuMe-ID), gruppen[], mitglied_gruppen[], graduierungen[], lizenzen[] }`. Felder nur innerhalb der
   `client_scopes` der App (Kyu-Manager-Pro: keine Kontakt-/Adressdaten), Lizenzen nur aus `lizenz_arten`. Fehlt der Scope für eine
   Tabelle (z. B. `gruppen:lesen`), kommt sie als leeres Array.
   - `mitglieder`: `id`, `mitgliedsnr`, `vorname`, `nachname`, `geburtsdatum` (mit `mitglieder:person`), `status`, `geloescht_am`, `anonymisiert_am`.
@@ -211,6 +211,31 @@ Anschrift, E-Mail usw.
 - **`409 abgleich_neu_starten`:** Stand ungültig/unbekannt oder die Obergrenze der App (`client_scopes`, `lizenz_arten`) hat sich geändert
   (der Stand enthält einen Fingerabdruck davon). Die App verwirft ihre Kopie und lädt ohne `seit` neu, damit nicht mehr erlaubte Felder
   lokal verschwinden.
+
+**DokuMe-Tor** – der Stammdaten-Server ist der einzige Teil des Verbunds, der mit DokuMe spricht (`src/module/dokume/`; App-Token, Scope `mitglieder:abgleich`, Verein freigegeben):
+`POST /v2/dokume/anmelden { verein_id, benutzer, passwort }` → `{ sitzung }` (DokuMe-Token nur im Speicher, 45 Min. ohne Nutzung, Passwort nie gespeichert) ·
+`GET /v2/dokume/vereine?verein_id=&sitzung=` → `{ vereine:[{ profil, name }] }` · `POST /v2/dokume/aufruf { verein_id, sitzung, profil?, methode, pfad, query?, body? }` → `{ ergebnis }`
+nur für die fest freigegebenen Pfade (Prüfung anlegen/lesen/löschen, Prüflinge, Prüfer, Prüfersuche, Zugriffsinfo; nie `…/pay`, sonst 403 `dokume_nicht_freigegeben`) ·
+`POST /v2/dokume/abmelden { verein_id, sitzung }`. `POST /mitglieder/import-dokume` nimmt statt `token` auch `sitzung`.
+
+**Registrierung über DokuMe** (öffentlich, ohne Freigabe; Kyu-Manager-Pro `docs/PLAN-dokume-abgleich.md`):
+`POST /v2/registrierung/start { anwendung, benutzername, passwort }` → `{ auftrag, gueltig_bis }` (Einmal-Auftrag, 15 Min., nur im Speicher);
+`POST /v2/registrierung/dokume { auftrag, person: { dokume_benutzer_id, vorname?, nachname? }, verein: { profil, name, vereinsnummer?, lv? }, administrator, konto_vereine }`
+(von der Browser-Erweiterung in der DokuMe-Sitzung gelesen) → Konto (Rolle `admin`, wenn `administrator`, sonst `mitglied`), Verein über `dokume_profil`;
+fehlt er, legt ihn nur ein DokuMe-Administrator an (sonst 409 `verein_nicht_registriert`) – im Sammel-Kreis „Ohne Kreis (DokuMe, <LV>)“, fehlende Ebenen
+werden angelegt; die aufrufende App wird für den Verein freigegeben. 409 `dokume_verein_fremd` / `konto_vorhanden` (ein DokuMe-Konto = ein Konto,
+`benutzer.dokume_benutzer_id`) / `schon_vorhanden`; 403 `auftrag_ungueltig`. `GET /v2/registrierung/stand?auftrag=` → `{ status: offen|fertig|unbekannt, … }`.
+Die Rolle „Administrator“ prüft der Server nicht selbst bei DokuMe (nur die Erweiterung kann lesen).
+Mit `NUR_DOKUME_REGISTRIERUNG=true` (Standard) antworten `POST /v2/auth/registrieren` und Einladungen für noch nicht vorhandene Konten
+(`POST /einladungen`, `POST /auth/einladung-annehmen` ohne Passwort) mit 410 `registrierung_nur_dokume`.
+
+**DokuMe-Verknüpfung des Vereins** – `GET /v2/dokume/verein?verein_id=` (App-Token, Scope `vereine:lesen`) → `{ verein_id, name, dokume_profil }`.
+`vereine.dokume_profil` (DokuMe-Vereinsnummer, eindeutig) setzt der erste DokuMe-Import; danach fest: ein Import mit anderem `profil` → 409
+`dokume_fremder_verein`, dieselbe Nummer an einem zweiten Verein → 409 `dokume_profil_vergeben`. Die Apps übernehmen sie von hier (führend).
+
+**Guthaben des Vereins** – `GET /v2/dokume/guthaben?verein_id=` (App-Token, Scope `vereine:lesen`): alle Guthabenarten aus dem letzten DokuMe-Import
+(`POST /mitglieder/import-dokume`), z. B. Kyumarken, 8.-Kyu-Marken, Beitragsmarken je Jahr, JudoPass. Antwort `{ stand_am, guthaben: [{ schluessel, produkt_id, name, zusatz, menge, quelle, stand_am }] }`;
+jede App wählt selbst, was sie braucht.
 
 ### 5.1a Graduierungen zurückschreiben
 
@@ -438,6 +463,7 @@ Claims des gewählten Profils. Neue Personen brauchen für die Erstanmeldung Net
 | PATCH | `/mitglieder/{id}` | nur `{ "eintritt": "YYYY-MM-DD" }`, Scope `mitglieder:eintritt` (nur Dojo-Master-Pro) |
 | PUT, GET, DELETE | `/mitglieder/{id}/passfoto` | **Upload per Formular** (`multipart/form-data`, Feld `datei`) oder direkt als `image/jpeg`/`png`/`webp`; max. 5 MB, Typ wird an den Dateikopf geprüft; ein aktives Foto je Mitglied (PUT ersetzt). Schreiben: `mitglieder:schreiben` oder eigenes Mitglied/Kind (`mitglieder:selbst`); Lesen: `mitglieder:person` oder eigenes. Ablage in `dokumente` (art `passfoto`), `Cache-Control: private, no-store` |
 | POST | `/mitglieder/import?pruefen=true` | DJB-Portal-Export als **CSV (`text/csv`, „;“) oder xlsx** im Body, Scope `mitglieder:import` (Admin; in **allen** Apps erlaubt), Verein aus dem Token (Super-Admin: `?verein_id=`). Erkennt vorhandene Mitglieder über die DJB-ID (`ID`), aktualisiert nur nicht-leere Felder, legt Graduierungen (`n. Kyu/Dan … Nr./Datum`) und Lizenzen an. **Nicht übernommen** werden Kontoinhaber, IBAN, Abbuchungsintervall, Anmelde-Datum, Beitragsart, Bemerkung, führender Verein, Erste-Hilfe und Scans (Abrechnungs-Tool bzw. nicht zentral nötig). `pruefen=true` = Trockenlauf (alles wird zurückgerollt). Antwort: Zahlen, `fehler[]`/`warnungen[]` je Zeile (Zeilen mit Fehlern werden übersprungen) |
+| POST | `/mitglieder/import-dokume` | Dieselben Daten **direkt aus DokuMe** (DJB-Portal; inoffizielle Aufrufe der Weboberfläche, Entscheidung 2026-12-03). Body `{ benutzer, passwort }` **oder** `{ token }` (DokuMe-Zugriffstoken einer laufenden Sitzung), optional `profil` (DokuMe-Verein; ohne: gleicher Name oder einziger Verein, sonst 409 `dokume_verein_waehlen` mit `vereine`), `pruefen`. Von **allen Apps** anstoßbar: Benutzer mit Scope `mitglieder:import` (Verein aus dem Token) oder App per Client-Credentials mit Scope `mitglieder:abgleich` und `verein_id` (freigegeben). Inaktive DokuMe-Mitglieder entfallen; Lizenzliste → Graduierungen (Kyu/Dan mit Nr.), Judopass, Graduierungslizenz (Prüfer) usw. Danach werden **Konten ohne Mitgliedschaft mit dem gleichnamigen Mitglied verbunden** (nur bei genau einem Treffer). Anschließend folgt das **Recht `pruefer` der Prüferlizenz**: Konten, deren Mitglied eine gültige Graduierungslizenz hat, bekommen es, allen anderen im Verein wird es entzogen (Antwort `pruefer: { erteilt, entzogen }`). Passwort/Token werden nie gespeichert |
 | GET, POST, PATCH, DELETE | `/mitglieder/{id}/graduierungen` | `graduierungen:lesen`/`:schreiben`; Mitglied im Kyu-Manager-Pro: eigene, gekürzt |
 | GET, POST, PATCH, DELETE | `/mitglieder/{id}/lizenzen?art=` | Lizenzarten laut Obergrenze |
 | GET | `/lizenzen/ablaufend?tage=60` | Ablaufwarnungen, gleiche Filter |

@@ -87,3 +87,64 @@ export const neueBackupCodes = (n = 10) => Array.from({ length: n }, () => {
   const b = randomBytes(10);
   return Array.from(b, (x) => CODE_ALPHA[x % CODE_ALPHA.length]).join('').replace(/(.{5})(.{5})/, '$1-$2');
 });
+
+// ---- Judopass-Codes (AD-14): Ed25519-Signatur und AES-256-GCM, getrennt von den Token-Schlüsseln ----
+import { createCipheriv, createDecipheriv, createPrivateKey, createPublicKey, generateKeyPairSync, sign as ed25519Sign, verify as ed25519Verify } from 'node:crypto';
+
+const kekBytes = (hex) => {
+  const b = Buffer.from(hex, 'hex');
+  if (b.length !== 32) throw new Error('SCHLUESSEL_KEK muss 32 Byte (64 Hex-Zeichen) lang sein');
+  return b;
+};
+const b64 = (b) => Buffer.from(b).toString('base64url');
+const unb64 = (s) => Buffer.from(s, 'base64url');
+
+/** Text unter dem KEK ablegen (Judopass-Schlüssel in der Datenbank). */
+export function kekVerschluesseln(text, kekHex) {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', kekBytes(kekHex), iv);
+  const enc = Buffer.concat([c.update(text, 'utf8'), c.final()]);
+  return `${b64(iv)}.${b64(c.getAuthTag())}.${b64(enc)}`;
+}
+export function kekEntschluesseln(wert, kekHex) {
+  const [iv, tag, enc] = wert.split('.');
+  const d = createDecipheriv('aes-256-gcm', kekBytes(kekHex), unb64(iv));
+  d.setAuthTag(unb64(tag));
+  return Buffer.concat([d.update(unb64(enc)), d.final()]).toString('utf8');
+}
+
+export function neuesSignaturPaar() {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  return { oeffentlich: publicKey.export({ type: 'spki', format: 'pem' }), privat: privateKey.export({ type: 'pkcs8', format: 'pem' }), symmetrisch: b64(randomBytes(32)) };
+}
+
+/** Code: JP1.<kid>.<verschlüsselter Inhalt>.<Signatur über "JP1.<kid>.<Inhalt>">; der Inhalt ist kompakt und passt in einen Aztec-Code. */
+export function codeErzeugen(inhalt, { kid, privat, symmetrisch }) {
+  const iv = randomBytes(12);
+  const c = createCipheriv('aes-256-gcm', unb64(symmetrisch), iv);
+  const ct = Buffer.concat([c.update(JSON.stringify(inhalt), 'utf8'), c.final()]);
+  const nutzlast = b64(Buffer.concat([iv, c.getAuthTag(), ct]));
+  const kopf = `JP1.${kid}.${nutzlast}`;
+  return `${kopf}.${b64(ed25519Sign(null, Buffer.from(kopf), createPrivateKey(privat)))}`;
+}
+
+/** Prüfung ohne Netz: Signatur mit dem öffentlichen Schlüssel der kid, dann Entschlüsselung. schluessel: { kid: { oeffentlich, symmetrisch } }. */
+export function codePruefen(code, schluessel) {
+  const teile = String(code).split('.');
+  if (teile.length !== 4 || teile[0] !== 'JP1') return { gueltig: false, grund: 'format' };
+  const [, kid, nutzlast, sig] = teile;
+  const k = Object.hasOwn(schluessel, kid) ? schluessel[kid] : null;
+  if (!k) return { gueltig: false, grund: 'schluessel_unbekannt' };
+  try {
+    if (!ed25519Verify(null, Buffer.from(`JP1.${kid}.${nutzlast}`), createPublicKey(k.oeffentlich), unb64(sig))) return { gueltig: false, grund: 'signatur' };
+    const roh = unb64(nutzlast);
+    const d = createDecipheriv('aes-256-gcm', unb64(k.symmetrisch), roh.subarray(0, 12));
+    d.setAuthTag(roh.subarray(12, 28));
+    return { gueltig: true, inhalt: JSON.parse(Buffer.concat([d.update(roh.subarray(28)), d.final()]).toString('utf8')) };
+  } catch {
+    return { gueltig: false, grund: 'signatur' };
+  }
+}
+
+/** HMAC-SHA-256 mit dem KEK (Dubletten erkennen, ohne die IBAN zu speichern). */
+export const hmacHex = (wert, kekHex) => createHmac('sha256', Buffer.from(kekHex, 'hex')).update(wert).digest('hex');

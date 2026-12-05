@@ -14,6 +14,18 @@ const KONTAKT = { strasse: leer(text), plz: leer(text), ort: leer(text), land: P
 const mitId = objekt({ id: uuid }, ['id']);
 
 export default function routen(v2) {
+  // Personendaten aus Apps (Client-Credentials, Scope mitglieder:abgleich)
+  v2({
+    method: 'PATCH', url: '/mitglieder/:id', anwendung: true,
+    schema: {
+      params: mitId,
+      body: {
+        ...objekt({ verein_id: uuid, vorname: { ...text, maxLength: 100 }, nachname: { ...text, maxLength: 100 }, geburtsdatum: datum,
+          judopass_nr: { ...text, maxLength: 40 }, djb_id: { ...text, maxLength: 40 } }, ['verein_id']), minProperties: 2,
+      },
+    },
+    handler: (ctx, db, { params, body }) => dienst.mitgliedAusAppAendern(ctx, db, { id: params.id, ...body }),
+  });
   v2({
     method: 'POST', url: '/vereine/:id/mitglieder', status: 201,
     schema: {
@@ -136,4 +148,92 @@ export default function routen(v2) {
       handler: (ctx, db, { params }) => dienst.mitgliedZuordnen(ctx, db, { ...gruppe(params), mitglied_id: params.mitglied_id, zugeordnet }),
     });
   }
+
+  const TRANSFERS = '/vereine/:id/transfers';
+  const mitTransfer = objekt({ id: uuid, transfer_id: uuid }, ['id', 'transfer_id']);
+  v2({
+    method: 'POST', url: TRANSFERS, status: 201,
+    schema: { params: mitId, body: objekt({ person_id: uuid, nach_verein_id: uuid, wirksam_ab: datum, art: { type: 'string', enum: ['vereinswechsel', 'heimatwechsel'] } }, ['person_id', 'nach_verein_id', 'wirksam_ab']) },
+    handler: (ctx, db, { params, body, konten }) => dienst.transferSenden(ctx, db, { verein_id: params.id, ...body, konten }),
+  });
+  v2({
+    method: 'GET', url: TRANSFERS,
+    schema: { params: mitId, querystring: objekt({ richtung: { type: 'string', enum: ['ausgehend', 'eingehend'] }, status: { type: 'string', enum: ['gesendet', 'angenommen', 'abgelehnt', 'zurueckgezogen', 'vollzogen', 'abgebrochen'] } }, ['richtung']) },
+    handler: (ctx, db, { params, query }) => dienst.transfersLesen(ctx, db, { verein_id: params.id, richtung: query.richtung, status: query.status }),
+  });
+  v2({
+    method: 'PATCH', url: `${TRANSFERS}/:transfer_id`, ifMatch: true,
+    schema: { params: mitTransfer, body: objekt({ entscheidung: { type: 'string', enum: ['annehmen', 'ablehnen'] }, reaktivieren: { type: 'boolean' }, grund: { type: 'string', maxLength: 500 } }, ['entscheidung']) },
+    handler: (ctx, db, { params, body, version, konten }) => dienst.transferEntscheiden(ctx, db, { verein_id: params.id, id: params.transfer_id, version, ...body, konten }),
+  });
+  v2({ method: 'DELETE', url: `${TRANSFERS}/:transfer_id`, schema: { params: mitTransfer }, handler: (ctx, db, { params }) => dienst.transferZurueckziehen(ctx, db, { verein_id: params.id, id: params.transfer_id }) });
+
+  // Nur im Verbandskontext des Landesverbands (E70: kein Such-Endpunkt für Vereine)
+  const such = { ...text, maxLength: 100 };
+  v2({
+    method: 'GET', url: '/personen/suche',
+    schema: {
+      querystring: objekt({
+        nachname: such, vorname: such, geburtsdatum: datum, judopass_id: { ...text, maxLength: 60 }, verein_id: uuid,
+        status: { type: 'string', enum: ['aktiv', 'ausgetreten'] }, zeitraum_von: datum, zeitraum_bis: datum,
+      }),
+    },
+    handler: (ctx, db, { query }) => dienst.personenSuchen(ctx, db, {
+      nachname: query.nachname ?? null, vorname: query.vorname ?? null, geburtsdatum: query.geburtsdatum ?? null, judopass_id: query.judopass_id ?? null,
+      verein_id: query.verein_id ?? null, status: query.status ?? null, zeitraum_von: query.zeitraum_von ?? null, zeitraum_bis: query.zeitraum_bis ?? null,
+    }),
+  });
+  v2({
+    method: 'GET', url: '/aufgaben', schema: { querystring: objekt({ status: { type: 'string', enum: ['offen', 'erledigt'] } }) },
+    handler: (ctx, db, { query }) => dienst.aufgabenLesen(ctx, db, { status: query.status ?? null }),
+  });
+  v2({ method: 'POST', url: '/aufgaben/:id/erledigen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.aufgabeErledigen(ctx, db, params) });
+  // Zusammenführen: nur Landesverband im Verbandskontext; die ältere Person führt
+  const paar = { type: 'array', minItems: 2, maxItems: 2, items: uuid };
+  const WAHL = { type: 'string', enum: ['fuehrend', 'dublette'] };
+  v2({ method: 'POST', url: '/personen/zusammenfuehrung/vorschau', schema: { body: objekt({ person_ids: paar }, ['person_ids']) }, handler: (ctx, db, { body }) => dienst.zusammenfuehrenVorschau(ctx, db, body) });
+  v2({
+    method: 'POST', url: '/personen/zusammenfuehrung',
+    schema: {
+      body: objekt({
+        person_ids: paar, grund: { ...text, maxLength: 500 },
+        entscheidungen: objekt({ stammdaten: { type: 'object', additionalProperties: WAHL }, passfoto: WAHL, heimatverein: WAHL, lizenzen: { type: 'object', additionalProperties: WAHL } }),
+      }, ['person_ids', 'grund']),
+    },
+    handler: (ctx, db, { body, konten, cfg }) => dienst.zusammenfuehren(ctx, db, { ...body, konten, kek: cfg.schluesselKek }),
+  });
+  v2({ method: 'POST', url: '/personen/:id/loeschen', schema: { params: mitId, body: objekt({ grund: { ...text, maxLength: 500 } }, ['grund']) }, handler: (ctx, db, { params, body, konten }) => dienst.personLoeschen(ctx, db, { id: params.id, grund: body.grund, konten }) });
+  v2({ method: 'GET', url: '/personen/paesse-aufgeloester-vereine', handler: (ctx, db) => dienst.paesseAufgeloesterVereine(ctx, db) });
+  v2({
+    method: 'POST', url: '/vereine/:id/aufloesung/uebertragung',
+    schema: { params: mitId, body: objekt({ nach_verein_id: uuid, person_ids: { type: 'array', minItems: 1, maxItems: 500, items: uuid }, grund: { ...text, maxLength: 500 } }, ['nach_verein_id', 'person_ids', 'grund']) },
+    handler: (ctx, db, { params, body, konten }) => dienst.aufloesungUebertragen(ctx, db, { verein_id: params.id, ...body, konten }),
+  });
+  v2({ method: 'GET', url: '/ich/auskunft', handler: (ctx, db) => dienst.auskunftLesen(ctx, db) });
+  v2({ method: 'GET', url: '/personen/:id/auskunft', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.auskunftLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/personen/:id/lizenzen', schema: { params: mitId, querystring: objekt({ gradart: { type: 'string', enum: ['kyu', 'dan'] } }) }, handler: (ctx, db, { params, query: { gradart } }) => dienst.lizenzenLesen(ctx, db, { id: params.id, gradart }) });
+  const fz = objekt({ id: uuid, person_id: uuid }, ['id', 'person_id']);
+  v2({
+    method: 'POST', url: '/vereine/:id/fuehrungszeugnisse', status: 201,
+    schema: { params: mitId, body: objekt({ person_id: uuid, ausgestellt_am: datum, eingesehen_am: datum, einschlaegig_verurteilt: { type: 'boolean' } }, ['person_id', 'ausgestellt_am', 'einschlaegig_verurteilt']) },
+    handler: (ctx, db, { params, body }) => dienst.einsichtErfassen(ctx, db, { verein_id: params.id, ...body }),
+  });
+  v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.einsichtenLesen(ctx, db, { verein_id: params.id }) });
+  v2({ method: 'GET', url: '/vereine/:id/fuehrungszeugnisse/:person_id', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.einsichtAbfragen(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
+  v2({ method: 'POST', url: '/vereine/:id/fuehrungszeugnisse/:person_id/taetigkeit-beendet', schema: { params: fz }, handler: (ctx, db, { params }) => dienst.taetigkeitBeenden(ctx, db, { verein_id: params.id, person_id: params.person_id }) });
+  v2({ method: 'GET', url: '/personen/:id/graduierungen', schema: { params: mitId, querystring: objekt({ art: { type: 'string', enum: ['kyu', 'dan'] } }) }, handler: (ctx, db, { params, query: { art } }) => dienst.graduierungenLesen(ctx, db, { id: params.id, art }) });
+  v2({ method: 'GET', url: '/personen/:id/modulfortschritt', schema: { params: mitId, querystring: objekt({ art: { type: 'string', enum: ['kyu', 'dan'] } }) }, handler: (ctx, db, { params, query: { art } }) => dienst.modulfortschrittLesen(ctx, db, { id: params.id, art }) });
+  v2({
+    method: 'POST', url: '/personen/:id/graduierungen', status: 201,
+    schema: {
+      params: mitId,
+      body: objekt({
+        verein_id: uuid, art: { type: 'string', enum: ['kyu', 'dan'] }, stufe: { type: 'integer', minimum: 1, maximum: 10 }, datum,
+        urkunden_nr: { type: 'string', minLength: 1, maxLength: 40 }, pruefer: text, ort: text,
+      }, ['verein_id', 'art', 'stufe', 'datum']),
+    },
+    handler: (ctx, db, { params, body }) => dienst.graduierungNacherfassen(ctx, db, { id: params.id, ...body }),
+  });
+  v2({ method: 'GET', url: '/personen/:id/judopass', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.judopassLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/verbaende/:id/personen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.personenImGebiet(ctx, db, { verband_id: params.id }) });
 }

@@ -54,7 +54,7 @@ export default async function abgleichRoutes(app) {
     if (s.has('mitglieder:lesen')) {
       tabellen.push({
         name: 'mitglieder',
-        sql: `select id, mitgliedsnr, vorname, nachname, ${s.has('mitglieder:person') ? 'geburtsdatum,' : ''} status, geloescht_am, anonymisiert_am, ${X} as _x
+        sql: `select id, mitgliedsnr, vorname, nachname, ${s.has('mitglieder:person') ? 'geburtsdatum,' : ''} djb_id, status, geloescht_am, anonymisiert_am, ${X} as _x
                 from mitglieder where verein_id = $1`,
       });
     }
@@ -106,4 +106,5 @@ export default async function abgleichRoutes(app) {
     reply.header('Cache-Control', 'no-store');
     return antwort;
   });
+
 }

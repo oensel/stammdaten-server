@@ -4,7 +4,7 @@
 // Beitragsart, Bemerkung, führender Verein, Erste-Hilfe-Datum und -Scan, Führungszeugnis-Scan, Passfoto.
 // Gemeinsamer Schlüssel zum Abrechnungs-Tool ist die DJB-ID (mitglieder.djb_id).
 import readXlsx from 'read-excel-file/node';
-import { badRequest } from './errors.js';
+import { badRequest, fehler } from './errors.js';
 
 /* ---------- Einlesen ---------- */
 
@@ -158,7 +158,7 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
   const bericht = {
     zeilen: zeilen.length,
     mitglieder: { neu: 0, aktualisiert: 0, fehler: 0 }, graduierungen: 0, lizenzen: 0,
-    fehler: [], warnungen: [],
+    fehler: [], warnungen: [], konflikte: [],
   };
   let nr = (await db.query('select coalesce(max(mitgliedsnr), 0) as n from mitglieder where verein_id = $1', [vereinId])).rows[0].n;
   const gesehen = new Set();
@@ -185,6 +185,18 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
         [mitgliedId, m.vorname, m.nachname, m.geburtsdatum, m.geschlecht, m.nationalitaet, m.strasse, m.plz, m.ort, m.land, m.email, m.telefon, benutzerId]);
       bericht.mitglieder.aktualisiert++;
     } else {
+      // Treffer nur nach Name und Geburtsdatum: nie automatisch zusammenführen, sondern auf die Konfliktliste (FR-79)
+      const aehnlich = m.geburtsdatum ? (await db.query(
+        `select id from mitglieder where verein_id = $1 and lower(vorname) = lower($2) and lower(nachname) = lower($3) and geburtsdatum = $4
+            and geloescht_am is null and anonymisiert_am is null and (djb_id is null or djb_id is distinct from $5) limit 1`,
+        [vereinId, m.vorname, m.nachname, m.geburtsdatum, m.djb_id])).rows[0] : null;
+      if (aehnlich) {
+        await db.query(
+          `insert into import_konflikte (quelle, verein_id, quelle_ref, zeile, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ('djb-import',$1,$2,$3,$4,$5,$6,$7)`,
+          [vereinId, m.djb_id, o._zeile, m.vorname, m.nachname, m.geburtsdatum, aehnlich.id]);
+        bericht.konflikte.push({ zeile: o._zeile, djb_id: m.djb_id, mitglied_id: aehnlich.id });
+        continue;
+      }
       nr += 1;
       mitgliedId = (await db.query(
         `insert into mitglieder (verein_id, mitgliedsnr, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email,
@@ -198,7 +210,7 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
       await db.query(
         `insert into graduierungen (verein_id, mitglied_id, art, stufe, datum, urkunden_nr, quelle, geaendert_von)
          values ($1,$2,$3,$4,$5,$6,'import',$7)
-         on conflict (mitglied_id, art, stufe) do update set datum = coalesce(excluded.datum, graduierungen.datum),
+         on conflict (mitglied_id, art, stufe) where geloescht_am is null and zurueckgenommen_am is null do update set datum = coalesce(excluded.datum, graduierungen.datum),
            urkunden_nr = coalesce(excluded.urkunden_nr, graduierungen.urkunden_nr), geloescht_am = null, geaendert_am = now(), geaendert_von = excluded.geaendert_von`,
         [vereinId, mitgliedId, gr.art, gr.stufe, gr.datum, gr.urkunden_nr, benutzerId]);
       bericht.graduierungen++;
@@ -222,4 +234,159 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
     }
   }
   return bericht;
+}
+
+/* ---------- Direkt aus DokuMe (DJB-Portal) ----------
+   Dieselben Daten wie der Export „Mitglieder“ im DJB-Portal, aber über die Aufrufe der DokuMe-Weboberfläche (inoffiziell; Entscheidung
+   des Vereins 2026-12-03, siehe Kyu-Manager-Pro docs/PLAN-dokume-abgleich.md). Das Passwort wird nie gespeichert; statt Benutzer/Passwort
+   kann eine App auch ihr DokuMe-Zugriffstoken der laufenden Sitzung übergeben. */
+export const DOKUME_API = 'https://api.dokume.net';
+const DOKUME_WEB_CLIENT = Buffer.from('dokume:dokumepasswort').toString('base64'); // eingebaut in der DokuMe-Weboberfläche
+const DF = { vorname: 'field_10459', nachname: 'field_10461', geburtsdatum: 'field_10465', lizenzen: 'field_0_2_LICENSE' };
+
+async function dokumeJson(res) {
+  const j = await Promise.resolve(res.json()).catch(() => null);
+  if (res.status === 401 || j?.MESSAGE === 'OAuth verification failed') throw fehler(401, 'DokuMe-Anmeldung abgelaufen oder ungültig', 'dokume_anmelden');
+  if (!res.ok) throw fehler(502, `DokuMe antwortet mit Status ${res.status}`, 'dokume_fehler');
+  return j;
+}
+
+/** Anmeldung → Zugriffstoken */
+export async function dokumeAnmelden({ benutzer, passwort, fetch: f = fetch, url = DOKUME_API }) {
+  let res;
+  try {
+    res = await f(`${url}/functions.php/oauth2/login`, {
+      method: 'POST', headers: { authorization: `Basic ${DOKUME_WEB_CLIENT}`, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ username: benutzer, password: passwort, grant_type: 'password', LANG: 'de' }).toString(),
+    });
+  } catch (e) {
+    throw fehler(502, `DokuMe nicht erreichbar (${e.message})`, 'dokume_fehler');
+  }
+  const j = await Promise.resolve(res.json()).catch(() => null);
+  if (!res.ok || !j?.access_token) throw fehler(401, 'DokuMe-Anmeldung fehlgeschlagen (Benutzer oder Passwort falsch?)', 'dokume_login');
+  return j.access_token;
+}
+
+async function dokumeAufruf({ token, profil, pfad, fetch: f = fetch, url = DOKUME_API }) {
+  const headers = { authorization: `Bearer ${token}`, accept: 'application/json' };
+  if (profil) headers['X-DOKUME-PROFILEID'] = String(profil);
+  let res;
+  try { res = await f(`${url}/${pfad}${pfad.includes('?') ? '&' : '?'}include_data=true`, { headers }); } catch (e) {
+    throw fehler(502, `DokuMe nicht erreichbar (${e.message})`, 'dokume_fehler');
+  }
+  const j = await dokumeJson(res);
+  if (j && j.SUCCESS === false) throw fehler(502, `DokuMe: ${typeof j.MESSAGE === 'string' ? j.MESSAGE : 'Fehler'}`, 'dokume_fehler');
+  return j ? j.MESSAGE : null;
+}
+
+/** Vereine des DokuMe-Kontos (Profile mit Prüfungsverwaltung) → [{ profil, name }] */
+export async function dokumeVereine({ token, fetch: f, url }) {
+  const roh = await dokumeAufruf({ token, pfad: 'functions.php/groups', fetch: f, url });
+  const out = [];
+  for (const g of Array.isArray(roh) ? roh : Object.values(roh || {})) {
+    const id = Number(typeof g.USERINTERFACE_ID === 'object' ? g.USERINTERFACE_ID?.ID : g.USERINTERFACE_ID);
+    if (!id || out.some((v) => v.profil === id)) continue;
+    const info = await dokumeAufruf({ token, profil: id, pfad: 'protected.php/general/access/info', fetch: f, url }).catch(() => null);
+    if (!(info?.APPS || []).some((a) => a.LINK === 'licenses_reviews')) continue;
+    out.push({ profil: id, name: text(g.NAME) || text(info?.NAME) || `Verein ${id}` });
+  }
+  return out.sort((a, b) => a.name.localeCompare(b.name, 'de'));
+}
+
+/**
+ * Export „Mitglieder“ der DokuMe-Mitgliederverwaltung (wie Menü „Export XLSX“, aktive Mitglieder) → { kopf, zeilen } wie der Datei-Import.
+ * Enthält je Graduierung Nr. und Datum (historische Prüfungsdaten) sowie die Lizenzen. Große Vereine bekommen von DokuMe statt der Datei
+ * „queued“ (Download-Link später per Benachrichtigung) → null, ebenso bei Fehlern; der Aufrufer nimmt dann die Mitgliederliste ohne Daten.
+ */
+export async function dokumeExport({ token, profil, fetch: f = fetch, url = DOKUME_API }) {
+  const headers = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+  if (profil) headers['X-DOKUME-PROFILEID'] = String(profil);
+  let res;
+  try {
+    res = await f(`${url}/protected.php/club_management/member/export`, { method: 'POST', headers, body: JSON.stringify({ ACTIVE: 1, format: 'xlsx', lang: 'de' }) });
+  } catch (e) {
+    return null; // Export ist nur eine Verbesserung: ohne ihn weiter mit der Mitgliederliste
+  }
+  if (res.status === 401) throw fehler(401, 'DokuMe-Anmeldung abgelaufen oder ungültig', 'dokume_anmelden');
+  if (!res.ok || (res.headers?.get?.('content-type') || '').includes('application/json')) return null; // Fehler oder „queued“
+  const typ = res.headers?.get?.('content-type') || '';
+  try {
+    if (typ.includes('csv')) return alsObjekte(parseCsv(await res.text()));
+    return alsObjekte(await parseXlsx(Buffer.from(await res.arrayBuffer())));
+  } catch { return null; }
+}
+
+/** Mitgliederliste eines DokuMe-Vereins (Rohdaten) */
+export async function dokumeMitglieder({ token, profil, fetch: f, url }) {
+  const r = await dokumeAufruf({ token, profil, pfad: 'protected.php/club_management/member/all', fetch: f, url });
+  return Array.isArray(r?.MEMBERS) ? r.MEMBERS : [];
+}
+
+/**
+ * DokuMe-Mitglieder → dieselbe Form wie der DJB-Export ({ kopf, zeilen }), damit importiere() sie verarbeitet.
+ * Lizenzliste je Mitglied, z. B. „Judopass (J-…)“, „5. Kyu - Orange (KYU-…)“, „Graduierungslizenz - NW (…)“ → Spalten „<Name> Nr.“.
+ * Inaktive Mitglieder (ACTIVE = 0) entfallen.
+ */
+export function dokumeAlsExport(members) {
+  const kopf = new Set(['ID', 'Vorname', 'Nachname', 'Geburtsdatum']);
+  const zeilen = [];
+  members.forEach((m, i) => {
+    if (m.ACTIVE != null && String(m.ACTIVE) !== '1') return;
+    const f = m.CLUB_MANAGEMENT_FIELD_VALUES || {};
+    const o = { _zeile: i + 2, ID: text(m.ID), Vorname: text(f[DF.vorname]), Nachname: text(f[DF.nachname]), Geburtsdatum: text(f[DF.geburtsdatum]) };
+    for (const l of (Array.isArray(f[DF.lizenzen]) ? f[DF.lizenzen] : []).map(String)) {
+      const t = /^(.*?)\s*\(([^)]*)\)\s*$/.exec(l.trim());
+      const name = (t ? t[1] : l).trim(); const nr = t ? t[2].trim() : null;
+      const g = /^(\d+)\. (Kyu|Dan)\b/.exec(name);
+      const spalte = g ? `${g[1]}. ${g[2]} Nr.` : `${name} Nr.`;
+      if (!nr) continue; // ohne Nummer übernimmt der Import weder Graduierung noch Lizenz
+      kopf.add(spalte);
+      o[spalte] = nr;
+    }
+    zeilen.push(o);
+  });
+  return { kopf: [...kopf], zeilen };
+}
+
+/**
+ * Konten des Vereins ohne Mitgliedschaft mit dem Mitglied verbinden, das denselben Vor- und Nachnamen hat (nur bei genau einem Treffer).
+ * So wird z. B. der erste Admin nach dem ersten Import zu „seinem“ Mitglied (Prüferlizenz, Graduierungen). → Anzahl
+ */
+export async function kontenVerknuepfen(db, vereinId) {
+  const r = await db.query(
+    `with kandidat as (
+       select bv.id as bv_id, min(m.id::text)::uuid as mitglied_id, count(*) as n
+         from benutzer_vereine bv join benutzer b on b.id = bv.benutzer_id
+         join mitglieder m on m.verein_id = bv.verein_id and m.geloescht_am is null and m.anonymisiert_am is null
+                          and lower(m.vorname) = lower(b.vorname) and lower(m.nachname) = lower(b.nachname)
+        where bv.verein_id = $1 and bv.mitglied_id is null and bv.geloescht_am is null
+          and not exists (select 1 from benutzer_vereine x where x.mitglied_id = m.id and x.geloescht_am is null)
+        group by bv.id)
+     update benutzer_vereine bv set mitglied_id = k.mitglied_id, geaendert_am = now() from kandidat k where bv.id = k.bv_id and k.n = 1
+     returning bv.id`, [vereinId]);
+  return r.rowCount;
+}
+
+export const vereinsname = async (db, vereinId) => (await db.query('select name from vereine where id = $1', [vereinId])).rows[0]?.name ?? '';
+
+/**
+ * Recht „pruefer“ hängt an der Prüferlizenz: Konten, deren Mitglied im Verein eine gültige Graduierungslizenz hat, bekommen es,
+ * allen anderen wird es in diesem Verein entzogen (nach jedem DokuMe-Import). → { erteilt, entzogen }
+ */
+export async function prueferAusLizenz(db, vereinId) {
+  const lizenziert = `select bv.benutzer_id from benutzer_vereine bv
+      join lizenzen l on l.mitglied_id = bv.mitglied_id and l.art = 'graduierungslizenz' and l.geloescht_am is null
+                     and (l.gueltig_bis is null or l.gueltig_bis >= current_date)
+     where bv.verein_id = $1 and bv.geloescht_am is null`;
+  const erteilt = await db.query(
+    `insert into benutzer_rechte (benutzer_id, verein_id, recht_id)
+     select distinct k.benutzer_id, $1::uuid, r.id from (${lizenziert}) k, rechte r where r.schluessel = 'pruefer'
+     on conflict (benutzer_id, verein_id, recht_id) do update set geloescht_am = null, geaendert_am = now()
+       where benutzer_rechte.geloescht_am is not null
+     returning id`, [vereinId]);
+  const entzogen = await db.query(
+    `update benutzer_rechte br set geloescht_am = now(), geaendert_am = now() from rechte r
+      where br.recht_id = r.id and r.schluessel = 'pruefer' and br.verein_id = $1 and br.geloescht_am is null
+        and br.benutzer_id not in (${lizenziert})`, [vereinId]);
+  return { erteilt: erteilt.rowCount, entzogen: entzogen.rowCount };
 }

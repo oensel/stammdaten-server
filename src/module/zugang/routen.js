@@ -27,7 +27,30 @@ export default function routen(v2) {
         vorname: name, nachname: name, passwort: { type: 'string', maxLength: 200 },
       }, ['token', 'benutzername', 'vorname', 'nachname', 'passwort']),
     },
-    handler: (ctx, db, { body }) => dienst.registrieren(ctx, db, body),
+    handler: (ctx, db, { body, cfg }) => dienst.registrieren(ctx, db, { ...body, nurDokume: cfg.nurDokumeRegistrierung }),
+  });
+  const profil = { type: 'integer', minimum: 1 };
+  v2({
+    method: 'POST', url: '/registrierung/start', status: 201, oeffentlich: true,
+    schema: { body: objekt({ anwendung: { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' }, benutzername: { type: 'string', minLength: 3, maxLength: 60, pattern: '^[A-Za-z0-9._@-]+$' }, passwort: { type: 'string', maxLength: 200 } }, ['anwendung', 'benutzername', 'passwort']) },
+    handler: (ctx, db, { body }) => dienst.registrierungStarten(ctx, db, body),
+  });
+  v2({
+    method: 'GET', url: '/registrierung/stand', oeffentlich: true, schema: { querystring: objekt({ auftrag: token }, ['auftrag']) },
+    handler: (ctx, db, { query: q }) => dienst.registrierungStand(ctx, db, q),
+  });
+  v2({
+    method: 'POST', url: '/registrierung/dokume', status: 201, oeffentlich: true,
+    schema: {
+      body: objekt({
+        auftrag: token,
+        person: objekt({ dokume_benutzer_id: { type: ['string', 'integer'] }, vorname: { type: 'string', maxLength: 100 }, nachname: { type: 'string', maxLength: 100 } }, ['dokume_benutzer_id']),
+        verein: objekt({ profil, name: { type: 'string', minLength: 1, maxLength: 200 }, vereinsnummer: { type: ['string', 'null'], maxLength: 40 }, lv: { type: ['string', 'null'], maxLength: 20 } }, ['profil', 'name']),
+        administrator: { type: 'boolean' },
+        konto_vereine: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', required: ['profil'], properties: { profil, name: { type: 'string', maxLength: 200 } } } },
+      }, ['auftrag', 'person', 'verein', 'administrator', 'konto_vereine']),
+    },
+    handler: (ctx, db, { body }) => dienst.registrierungAusDokume(ctx, db, body),
   });
   v2({
     method: 'POST', url: '/auth/konto-bestaetigen', oeffentlich: true, schema: { body: objekt({ token, passwort_neu: { type: 'string', maxLength: 200 } }, ['token', 'passwort_neu']) },
@@ -59,4 +82,27 @@ export default function routen(v2) {
     },
     handler: (ctx, db, { params, body, version }) => dienst.zugehoerigkeitEntscheiden(ctx, db, { ...params, ...body, version }),
   });
+  const scope = { type: 'string', pattern: '^[a-z_]+:[a-z_]+$' };
+  const anwendung = {
+    name: { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' }, scopes: { type: 'array', items: scope, uniqueItems: true }, client_scopes: { type: 'array', items: scope, uniqueItems: true },
+    lizenz_arten: { type: ['array', 'null'], items: { type: 'string', maxLength: 60 } }, redirect_uris: { type: 'array', items: { type: 'string', format: 'uri', maxLength: 300 } },
+    port: { type: ['integer', 'null'], minimum: 1, maximum: 65535 }, url: { type: ['string', 'null'], format: 'uri', maxLength: 300 },
+  };
+  const schluessel = { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' };
+  v2({ method: 'GET', url: '/anwendungen', handler: (ctx, db) => dienst.anwendungenLesen(ctx, db) });
+  v2({
+    method: 'POST', url: '/anwendungen', status: 201, schema: { body: objekt({ ...anwendung, schluessel }, ['schluessel', 'name']) },
+    handler: (ctx, db, { body }) => dienst.anwendungAnlegen(ctx, db, body),
+  });
+  v2({
+    method: 'PATCH', url: '/anwendungen/:schluessel',
+    schema: { params: objekt({ schluessel }, ['schluessel']), body: { ...objekt({ ...anwendung, aktiv: { type: 'boolean' } }), minProperties: 1 } },
+    handler: (ctx, db, { params, body }) => dienst.anwendungAendern(ctx, db, { schluessel: params.schluessel, aenderung: body }),
+  });
+  for (const [method, freigeben] of [['PUT', true], ['DELETE', false]]) {
+    v2({
+      method, url: '/anwendungen/:schluessel/vereine/:verein_id', schema: { params: objekt({ schluessel, verein_id: uuid }, ['schluessel', 'verein_id']) },
+      handler: (ctx, db, { params }) => dienst.freigabeSetzen(ctx, db, { schluessel: params.schluessel, verein_id: params.verein_id, freigeben }),
+    });
+  }
 }

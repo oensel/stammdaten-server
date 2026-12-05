@@ -3,15 +3,15 @@ import path from 'node:path';
 
 /** Erlaubte Abhängigkeiten (Spine-Diagramm). `rechte` ist die unterste Schicht; Blattmodule darf jeder rufen. */
 export const PFEILE = {
-  zugang: ['rechte'], organisation: ['rechte'], personen: ['organisation', 'rechte'], rechte: [],
-  lizenzen: ['rechte'], graduierung: ['rechte', 'finanzen'], finanzen: ['rechte'],
-  lehrgaenge: ['rechte', 'finanzen', 'lizenzen', 'graduierung'], kalender: ['rechte', 'finanzen', 'lizenzen'],
+  zugang: ['rechte', 'organisation'] /* Registrierung über DokuMe legt den Verein an (2026-12-04) */, organisation: ['rechte'], personen: ['organisation', 'rechte', 'lizenzen', 'graduierung', 'judopass', 'lehrgaenge'], rechte: [],
+  lizenzen: ['rechte', 'organisation'], graduierung: ['rechte', 'finanzen', 'lehrgaenge'], finanzen: ['rechte', 'organisation'],
+  lehrgaenge: ['rechte', 'finanzen', 'lizenzen', 'judopass', 'organisation'], kalender: ['rechte', 'finanzen', 'lizenzen'],
   judopass: ['rechte', 'finanzen', 'lizenzen'], abgleich: ['personen', 'graduierung', 'lizenzen'],
-  benachrichtigung: [], audit: [],
+  benachrichtigung: [], audit: [], dokume: [],
 };
 const BLATT = ['benachrichtigung', 'audit'];
-const PIPELINE = ['zugang', 'rechte'];
-const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'benachrichtigung'];
+const PIPELINE = ['zugang', 'rechte', 'lizenzen'];
+const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'graduierung', 'benachrichtigung'];
 // Tabellennamen, die auch Spaltennamen sind; für sie gilt nur die Prüfung an Tabellenpositionen
 const MEHRDEUTIG = ['rechte'];
 const GEMEINSAM = ['src/db.js', 'src/errors.js', 'src/passwords.js'] /* reine Technik */;

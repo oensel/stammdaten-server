@@ -1,11 +1,15 @@
 // Mitglieder: Eintrittsdatum (nur Dojo-Master-Pro), Passfoto (Formular-Upload), Import aus dem DJB-Portal-Export (alle Apps, Admin mit Scope mitglieder:import) + Lesen (Feldgruppen nach Scope).
 //   POST /mitglieder/import?pruefen=true   Body: text/csv oder xlsx (application/vnd.openxmlformats-officedocument.spreadsheetml.sheet)
+//   POST /mitglieder/import-dokume         { benutzer+passwort | token | sitzung (App, DokuMe-Tor), profil?, pruefen?, verein_id? } – dieselben Daten direkt aus DokuMe
+//                                          (Benutzer mit Scope mitglieder:import oder App per Client-Credentials mit Scope mitglieder:abgleich)
+//                                          oder { daten: { export_xlsx?, mitglieder?, guthaben? }, profil } – von der Browser-Erweiterung in der
+//                                          DokuMe-Sitzung des Nutzers gelesen (Kyu-Manager-Pro tools/dokume-erweiterung); dann kein DokuMe-Aufruf hier
 //   GET  /mitglieder, GET /mitglieder/:id
 import multipart from '@fastify/multipart';
-import { badRequest, forbidden, notFound } from '../errors.js';
-import { pruefeBearer } from '../auth.js';
+import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, importiere, parseCsv, parseXlsx } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -49,6 +53,95 @@ export default async function mitgliederRoutes(app) {
       if (!(e instanceof Trockenlauf)) throw e;
     }
     return { trockenlauf: pruefen, ...bericht };
+  });
+
+  /* ---------- Import direkt aus DokuMe (DJB-Portal) ---------- */
+  const normName = (n) => ` ${String(n || '').toLowerCase()} `.replace(/\s+e\.?\s?v\.?(?=\s)/g, ' ').replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+  const kurz = { type: 'string', minLength: 1, maxLength: 200 };
+  const DATEN_MAX = 12 * 1024 * 1024;
+  app.post('/mitglieder/import-dokume', {
+    bodyLimit: DATEN_MAX + 64 * 1024,
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: { benutzer: kurz, passwort: kurz, token: { type: 'string', minLength: 10, maxLength: 4000 }, sitzung: { type: 'string', format: 'uuid' }, profil: { type: 'integer', minimum: 1 },
+          pruefen: { type: 'boolean' }, verein_id: { type: 'string', format: 'uuid' },
+          daten: {
+            type: 'object', additionalProperties: false,
+            properties: {
+              export_xlsx: { type: 'string', maxLength: DATEN_MAX }, // Base64 der Export-Datei
+              mitglieder: { type: 'array', maxItems: 20000, items: { type: 'object' } }, // MEMBERS aus club_management/member/all
+              guthaben: { type: 'array', maxItems: 1000, items: { type: 'object' } }, // MESSAGE aus billing/finance/customer/balance/at/48958
+            },
+            anyOf: [{ required: ['export_xlsx'] }, { required: ['mitglieder'] }],
+          } },
+        anyOf: [{ required: ['token'] }, { required: ['sitzung'] }, { required: ['benutzer', 'passwort'] }, { required: ['daten', 'profil'] }],
+      },
+    },
+  }, async (req) => {
+    const b = req.body;
+    // Benutzer (Admin, Scope mitglieder:import) oder App (Client-Credentials, Scope mitglieder:abgleich, Verein freigegeben)
+    const claims = await pruefeBearer(app, req).catch(() => null);
+    let vereinId; let benutzerId = null;
+    if (claims && !claims.client) {
+      braucht(claims, 'mitglieder:import');
+      vereinId = verein(claims, b);
+      benutzerId = claims.sub;
+    } else {
+      if (!b.verein_id) throw badRequest('verein_id fehlt', 'verein_fehlt');
+      const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
+      vereinId = b.verein_id;
+      if (b.sitzung) b.token = app.dokume.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (module/dokume)
+    }
+    let export_ = null; let daten;
+    if (b.daten) { // geliefert (Browser-Erweiterung): nichts bei DokuMe abrufen
+      if (b.daten.export_xlsx) { try { export_ = alsObjekte(await parseXlsx(Buffer.from(b.daten.export_xlsx, 'base64'))); } catch { export_ = null; } }
+      if (!export_ && !b.daten.mitglieder) throw badRequest('Die Export-Datei aus DokuMe ist nicht lesbar', 'dokume_export_ungueltig');
+      daten = export_ || dokumeAlsExport(b.daten.mitglieder);
+    }
+    const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
+    const token = b.daten ? null : b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
+    /* DokuMe-Vereinsnummer: einmal gesetzt, gilt nur noch diese (vereine.dokume_profil, Migration 059) */
+    const fest = await app.organisation.dokumeProfilLesen(pool, vereinId);
+    if (fest && b.profil && b.profil !== fest) throw conflict('In DokuMe ist ein anderer Verein geöffnet als der verknüpfte', 'dokume_fremder_verein', { dokume_profil: fest });
+    let profil = b.profil || fest;
+    if (!profil) {
+      const vereine = await dokumeVereine({ token, ...cfg });
+      const name = normName(await vereinsname(pool, vereinId));
+      const gleich = vereine.filter((v) => normName(v.name) === name);
+      const treffer = gleich.length === 1 ? gleich : vereine.length === 1 ? vereine : [];
+      if (!treffer.length) throw conflict('Bitte den DokuMe-Verein wählen (profil)', 'dokume_verein_waehlen', { vereine });
+      profil = treffer[0].profil;
+    }
+    /* Bevorzugt der Export (mit Prüfungsdatum je Graduierung); stellt DokuMe ihn nur in die Warteschlange, die Mitgliederliste ohne Daten */
+    if (!b.daten) {
+      export_ = await dokumeExport({ token, profil, ...cfg });
+      daten = export_ || dokumeAlsExport(await dokumeMitglieder({ token, profil, ...cfg }));
+    }
+    class Trockenlauf extends Error {}
+    let bericht;
+    try {
+      await tx(pool, async (db) => {
+        if (!fest) await app.organisation.dokumeProfilVerknuepfen(db, { verein_id: vereinId, profil }); // erste Verknüpfung, danach fest
+        bericht = await importiere(db, vereinId, daten, benutzerId);
+        bericht.konten_verknuepft = await kontenVerknuepfen(db, vereinId);
+        bericht.pruefer = await prueferAusLizenz(db, vereinId); // Recht „pruefer“ = Graduierungslizenz aus DokuMe
+        if (b.pruefen) throw new Trockenlauf();
+      });
+    } catch (e) {
+      if (!(e instanceof Trockenlauf)) throw e;
+    }
+    /* Guthaben des Vereins (alle Arten); Fehler hier brechen den Mitglieder-Import nicht ab */
+    let guthaben = null;
+    if (!b.pruefen && (!b.daten || b.daten.guthaben)) {
+      try {
+        guthaben = { arten: await tx(pool, (db) => (b.daten
+          ? app.dokume.guthabenSpeichern(db, { verein_id: vereinId, liste: b.daten.guthaben })
+          : app.dokume.guthabenAktualisieren(db, { verein_id: vereinId, token, profil }))) };
+      }
+      catch (e) { guthaben = { fehler: e.message }; }
+    }
+    return { trockenlauf: !!b.pruefen, profil, dokume_profil: b.pruefen ? fest : profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
   });
 
   /* ---------- Lesen ---------- */

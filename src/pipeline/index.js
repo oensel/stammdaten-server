@@ -1,11 +1,12 @@
 // Anfrage-Pipeline für /v2 (AD-2, AD-9): Token → Kontext → ctx → genau ein Dienst; Fehler als Problem-JSON.
-import { aufMitgliedsrolle, kontoAktiv, ladeAnwendung, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
+import { aufMitgliedsrolle, kontoAktiv, ladeAnwendung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
 import { badRequest, errorHandler, fehler, notFound } from '../errors.js';
 import { wirksameScopes } from '../scopes.js';
 import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
 import { baueCtx, systemCtx } from './ctx.js';
 import { link } from '../einmal.js';
 import { entschluessele, verschluessele } from '../keys.js';
+import * as lizenz from '../module/lizenzen/dienst.js';
 import * as zugang from '../module/zugang/dienst.js';
 
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
@@ -35,7 +36,7 @@ async function ladeCtx(app, req) {
   const alleVerbandsrollen = claims.geraet_id ? [] : await ladeVerbandsrollen(null, app.pool, { benutzer_id: benutzer.id });
   const app_scopes = anwendung.scopes;
   const geraet = !!claims.geraet_id; const unbestaetigt = !!benutzer.unbestaetigt;
-  const basis = { benutzer: Object.freeze({ id: benutzer.id }), anwendung: anwendung.schluessel, jetzt };
+  const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null }), anwendung: anwendung.schluessel, jetzt };
   const vereinId = gewaehlt || claims.verein_id;
   // FR-15: genau ein Kontext. Verbandsrollen wirken nur im Kontext ihres Verbands, Vereinsrechte nur im Verein.
   if (!gewaehlt && claims.kontext?.art === 'verband') {
@@ -43,9 +44,9 @@ async function ladeCtx(app, req) {
     // frisch geprüft: Rolle und Zugehörigkeit zu einem Verein (FR-14)
     if (!verbandsrollen.length || !await ladeVerbandskontext(app.pool, benutzer, claims.kontext.id)) throw notFound();
     const kontext = Object.freeze({ art: 'verband', id: claims.kontext.id });
-    const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen });
+    const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen, lizenzquellen: await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) });
     return baueCtx({ ...basis, kontext, rechte: {
-      app_scopes, unbestaetigt, quellen, verbandsrollen, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
+      app_scopes, unbestaetigt, quellen, verbandsrollen, eigener_rang: benutzer.eigener_rang ?? null, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
       scopes: benutzer.ist_super_admin ? wirksameScopes({ superAdmin: true }, anwendung.scopes) : [],
     } });
   }
@@ -64,8 +65,8 @@ async function ladeCtx(app, req) {
   return baueCtx({
     ...basis, kontext,
     rechte: {
-      app_scopes, geraet, unbestaetigt,
-      quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte }),
+      app_scopes, geraet, unbestaetigt, eigener_rang: benutzer.eigener_rang ?? null,
+      quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte, lizenzquellen: geraet ? [] : await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) }),
       rolle: k.rolle, rechte: k.rechte, super_admin: k.super_admin,
       scopes: wirksameScopes({ rolle: k.rolle, rechte: k.rechte, superAdmin: k.super_admin }, anwendung.scopes),
     },
@@ -95,7 +96,11 @@ export async function registriereV2(app, definiere) {
     // Anmeldung vor Körper und Schema: Unangemeldete erfahren nichts über die Route
     scope.addHook('onRequest', async (req) => { 
       if (req.is404) return;
-      req.ctx = req.routeOptions.config.oeffentlich ? systemCtx('oeffentlich', { jetzt: app.cfg.uhr() }) : await ladeCtx(app, req);
+      const cfgRoute = req.routeOptions.config;
+      if (cfgRoute.anwendung) {
+        const { anw, vereine } = await ladeAnwendungsKontext(app, req);
+        req.ctx = baueCtx({ benutzer: null, kontext: null, anwendung: anw.schluessel, jetzt: app.cfg.uhr(), rechte: { app_scopes: anw.client_scopes, anwendung_vereine: vereine, lizenz_arten: anw.lizenz_arten } });
+      } else req.ctx = cfgRoute.oeffentlich ? systemCtx('oeffentlich', { jetzt: app.cfg.uhr() }) : await ladeCtx(app, req);
     });
     // Review 24: IDs sind kleingeschrieben, Großbuchstaben in einer UUID sind dieselbe ID (sonst 404 bzw. Vergleich verfehlt)
     scope.addHook('preValidation', async (req) => {
@@ -103,8 +108,8 @@ export async function registriereV2(app, definiere) {
         if (teil && typeof teil === 'object' && !Buffer.isBuffer(teil)) for (const [k, v] of Object.entries(teil)) if (typeof v === 'string' && /(^|_)id$/.test(k) && UUID.test(v)) teil[k] = v.toLowerCase();
       }
     });
-    definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, bodyLimit, handler }) => scope.route({
-      method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich },
+    definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, anwendung = false, bodyLimit, handler }) => scope.route({
+      method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich, anwendung },
       handler: async (req, reply) => {
         const ergebnis = await handler(req.ctx, app.pool, { params: req.params, query: req.query, body: req.body, cfg: app.cfg, konten: konten(app), ...(ifMatch ? { version: leseIfMatch(req) } : {}) });
         if (ergebnis?.datei) {

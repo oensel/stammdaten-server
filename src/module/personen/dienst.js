@@ -1,9 +1,13 @@
-import { inTransaktion } from '../../db.js';
+import { inTransaktion, verlangeTransaktion } from '../../db.js';
 import { badRequest, conflict, fehler, notFound, tooMany } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
-import { fristFuer, landesverbandVon, vereinFuer } from '../organisation/dienst.js';
-import { beendeDirektrechte, darf, darfFelder, ladeZiel, projiziere, verlangeAuf } from '../rechte/dienst.js';
+import * as graduierung from '../graduierung/dienst.js';
+import * as judopass from '../judopass/dienst.js';
+import * as lehrgaenge from '../lehrgaenge/dienst.js';
+import * as lizenzen from '../lizenzen/dienst.js';
+import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereineOhneKreis, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
+import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 /**
@@ -21,6 +25,7 @@ export async function personAnlegen(ctx, db, { verein_id, person, eintritt = nul
     const von = ctx.benutzer.id;
     const { id: person_id } = await daten.personAnlegen(c, { ...person, vereinId: verein_id, judopassId: judopass_id, von });
     const mitgliedschaft = await daten.mitgliedschaftAnlegen(c, { personId: person_id, vereinId: verein_id, vorname: person.vorname, nachname: person.nachname, eintritt, von });
+    await graduierung.neunterKyu(ctx, c, { person_id, mitglied_id: mitgliedschaft.id, verein_id, datum: eintritt ?? ctx.jetzt.toISOString().slice(0, 10) });
     if (judopass_id) {
       const lv = await landesverbandVon(ctx, c, { verein_id });
       await daten.aufgabeAnlegen(c, { art: 'person_zusammenfuehren', verbandId: lv?.id ?? null, personId: person_id, jetzt: ctx.jetzt, von });
@@ -75,7 +80,71 @@ const ansicht = (ctx, person, z) => ({
 
 export async function personLesen(ctx, db, { id }) {
   const person = await daten.personLesen(db, id);
+  // Eine zusammengeführte Person ist nur ein Verweis (für den Abgleich); wer die führende Person lesen darf, erfährt ihn
+  if (person?.zusammengefuehrt_in) {
+    const fuehrend = await daten.personLesen(db, person.zusammengefuehrt_in);
+    await mitZielen(ctx, db, fuehrend);
+    return { id: person.id, zusammengefuehrt_in: person.zusammengefuehrt_in };
+  }
   return ansicht(ctx, person, await mitZielen(ctx, db, person));
+}
+
+// ---- Führungszeugnis-Einsicht (FR-29): Recht und Mitgliedschaft im Verein prüft personen, die Einsicht führt lizenzen ----
+async function einsichtVerein(ctx, c, verein_id, person_id, recht) {
+  await verlangeAuf(ctx, c, recht, { vereine: [verein_id] });
+  const m = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: verein_id });
+  if (!m || m.geloescht_am) throw notFound();
+}
+export const einsichtErfassen = (ctx, db, { verein_id, person_id, ...angaben }) => inTransaktion(db, async (c) => {
+  await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:ANLEGEN');
+  return lizenzen.einsichtErfassen(ctx, c, { verein_id, person_id, ...angaben });
+});
+export const einsichtenLesen = (ctx, db, { verein_id }) => inTransaktion(db, async (c) => {
+  await verlangeAuf(ctx, c, 'fuehrungszeugnis:LESEN', { vereine: [verein_id] });
+  return { einsichten: await lizenzen.einsichtenDesVereins(ctx, c, { verein_id }) };
+});
+export const einsichtAbfragen = (ctx, db, { verein_id, person_id }) => inTransaktion(db, async (c) => {
+  await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:LESEN');
+  return lizenzen.einsichtAbfragen(ctx, c, { verein_id, person_id });
+});
+export const taetigkeitBeenden = (ctx, db, { verein_id, person_id }) => inTransaktion(db, async (c) => {
+  await einsichtVerein(ctx, c, verein_id, person_id, 'fuehrungszeugnis:AENDERN');
+  if (!await lizenzen.taetigkeitBeendet(ctx, c, { verein_id, person_id })) throw notFound();
+  return lizenzen.einsichtAbfragen(ctx, c, { verein_id, person_id });
+});
+
+/** Graduierungen der Person (FR-18): wer die Person lesen darf, sieht ihre Grade. */
+export async function graduierungenLesen(ctx, db, { id, art = null }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return { graduierungen: await graduierung.graduierungenVonArt(ctx, db, { person_id: id, art }) };
+}
+
+/** Modulfortschritt (FR-36): sichtbar für wer die Person lesen darf (Person, Eltern, Verein, Verbände im Rahmen ihrer Rechte). */
+export async function modulfortschrittLesen(ctx, db, { id, art = null }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return graduierung.modulfortschritt(ctx, db, { person_id: id, art });
+}
+
+/** Nacherfassung alter Urkunden: nur Admins (graduierung:ANLEGEN); der Verein muss eine Mitgliedschaft der Person sein. */
+export const graduierungNacherfassen = (ctx, db, { id, verein_id, ...angaben }) => inTransaktion(db, async (c) => {
+  const person = await daten.personLesen(c, id);
+  if (!person) throw notFound();
+  await verlangeAuf(ctx, c, 'graduierung:ANLEGEN', { vereine: [verein_id], heimatverein_id: person.heimatverein_id });
+  const m = await daten.mitgliedschaftIn(c, { personId: id, vereinId: verein_id });
+  if (!m || m.geloescht_am) throw notFound();
+  return graduierung.nacherfassen(ctx, c, { person_id: id, mitglied_id: m.id, verein_id, ...angaben });
+});
+
+/** Judopass mit aktuellem Code (FR-32): die Person und alle Zugriffsberechtigten sehen ihn gleichzeitig. */
+export async function judopassLesen(ctx, db, { id }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return judopass.passLesen(ctx, db, { person_id: id });
+}
+
+/** Lizenzen der Person (FR-18): wer die Person lesen darf, sieht ihre Lizenzen. */
+export async function lizenzenLesen(ctx, db, { id, gradart = null }) {
+  await mitZielen(ctx, db, await daten.personLesen(db, id));
+  return lizenzen.lizenzenVon(ctx, db, { person_id: id, gradart });
 }
 
 /** FR-5: Kontaktdaten ändern Heimatverein, Person ab 14 und Benutzer mit Zugriff; andere Vereine lesen nur. */
@@ -509,7 +578,8 @@ export async function antragEntscheiden(ctx, db, { verein_id, id, version, entsc
     if (entscheidung === 'annehmen') {
       await antragsVerein(ctx, c, verein_id);
       if (!await antragGilt(ctx, c, a, konten)) throw conflict('Der Antragsteller vertritt die Person nicht mehr; der Antrag ist neu zu stellen', 'antrag_hinfaellig');
-      if (!personId) personId = (await daten.personAnlegen(c, { ...a.angaben, vereinId: verein_id, von })).id;
+      let neuePerson = false;
+      if (!personId) { personId = (await daten.personAnlegen(c, { ...a.angaben, vereinId: verein_id, von })).id; neuePerson = true; }
       else await daten.personSperren(c, personId);
       const alt = await daten.mitgliedschaftIn(c, { personId, vereinId: verein_id });
       if (alt) {
@@ -517,6 +587,7 @@ export async function antragEntscheiden(ctx, db, { verein_id, id, version, entsc
         if (!reaktivieren) throw conflict('Die Person war schon Mitglied; zum Reaktivieren bestätigen', 'mitglied_ausgetreten');
         mitgliedschaft = await daten.mitgliedschaftReaktivieren(c, { id: alt.id, eintritt, von });
       } else mitgliedschaft = await daten.mitgliedschaftAnlegen(c, { personId, vereinId: verein_id, vorname: a.vorname, nachname: a.nachname, eintritt, von });
+      if (neuePerson) await graduierung.neunterKyu(ctx, c, { person_id: personId, mitglied_id: mitgliedschaft.id, verein_id, datum: eintritt ?? heute(ctx) });
     }
     const status = entscheidung === 'annehmen' ? 'angenommen' : 'abgelehnt';
     const neu = await daten.antragEntscheiden(c, { id, status, personId, grund, von, jetzt: ctx.jetzt });
@@ -577,6 +648,7 @@ async function verlangeVerein(ctx, db, verein_id, recht) {
 /** Der Austritt wirkt ab dem Austrittstag: Vereinsrollen und Direktrechte des verknüpften Benutzers enden, die Zugehörigkeit als Mitglied bleibt. */
 async function vollzieheAustritt(ctx, c, m, konten) {
   const neu = await daten.austrittVollziehen(c, { id: m.id, von: ctx.benutzer?.id ?? null });
+  await lizenzen.taetigkeitBeendet(ctx, c, { verein_id: m.verein_id, person_id: m.person_id });
   await daten.gruppenAustragen(c, { mitgliedId: m.id, jetzt: ctx.jetzt, von: ctx.benutzer?.id ?? null });
   const person = await daten.personLesen(c, m.person_id);
   const z = await konten.zuMitglied(c, { verein_id: m.verein_id, mitglied_id: m.id, benutzer_id: person.benutzer_id });
@@ -682,5 +754,529 @@ export async function mitgliedZuordnen(ctx, db, { verein_id, id, mitglied_id, zu
     if (zugeordnet) await daten.gruppeEintragen(c, { id, vereinId: verein_id, mitgliedId: mitglied_id, von: ctx.benutzer.id });
     else if (!await daten.gruppeAustragen(c, { id, mitgliedId: mitglied_id, jetzt: ctx.jetzt, von: ctx.benutzer.id })) throw notFound();
     return { gruppe_id: id, mitglied_id, zugeordnet };
+  });
+}
+
+// ---- Transfer (FR-9, FR-10, E27, E31, E73, E82) ----
+Object.assign(VERSTOSS, { transfer_je_person_offen: [409, 'Für die Person gibt es schon einen offenen Transfer', 'transfer_offen'] });
+const OFFEN = ['gesendet', 'angenommen'];
+
+/** Der Absender sieht den ganzen Vorgang. */
+const absenderSicht = ({ id, person_id, nach_verein_id, nach_mitgliedschaft, art, status, wirksam_ab, grund, gesendet_im_kontext, erstellt_am, entschieden_am, change_seq, vorname, nachname, geburtsdatum }) =>
+  ({ id, person_id, nach_verein_id, nach_mitgliedschaft, art, status, wirksam_ab, grund, gesendet_im_kontext, erstellt_am, entschieden_am, change_seq, ...(vorname === undefined ? {} : { vorname, nachname, geburtsdatum }) });
+/** Der aufnehmende Verein sieht nur Name, Geburtsdatum und aktuellen Grad (Grad folgt mit Epic 6), nicht den Absender; die Person erst nach dem Vollzug. */
+const empfaengerSicht = (t) => ({
+  id: t.id, nach_verein_id: t.nach_verein_id, status: t.status, wirksam_ab: t.wirksam_ab, grund: t.grund, erstellt_am: t.erstellt_am, entschieden_am: t.entschieden_am, change_seq: t.change_seq,
+  ...(['gesendet', 'angenommen', 'vollzogen'].includes(t.status) ? { vorname: t.vorname, nachname: t.nachname, geburtsdatum: t.geburtsdatum, grad: null } : {}),
+  ...(t.status === 'vollzogen' ? { person_id: t.person_id } : {}),
+});
+
+async function zielVerein(ctx, c, id) {
+  const v = await vereinFuer(ctx, c, { id });
+  if (!v || await vereinLandVon(ctx, c, { id }) !== 'DE') throw fehler(422, 'Der Zielverein ist unbekannt oder liegt nicht in Deutschland', 'zielverein_ungueltig');
+  if (v.aufgeloest_am) throw conflict('Der Zielverein ist aufgelöst', 'verein_aufgeloest');
+  return v;
+}
+
+/** Der Verein mit dem Pass (oder sein Landesverband) sendet die Person an einen Zielverein; ohne `art` schlägt der Server vor. */
+export async function transferSenden(ctx, db, { verein_id, person_id, nach_verein_id, wirksam_ab, art = null, konten }) {
+  if (ctx.rechte.geraet || ctx.rechte.unbestaetigt) throw notFound();
+  await verlangeAuf(ctx, db, 'transfer:ANLEGEN', { vereine: [verein_id] });
+  return schreibe(db, async (c) => {
+    const person = await daten.personSperren(c, person_id);
+    // Nur der Verein, bei dem der Pass liegt; sonst weiß er nichts von der Person
+    if (!person || person.heimatverein_id !== verein_id) throw notFound();
+    if (nach_verein_id === verein_id) throw fehler(422, 'Der Zielverein ist der abgebende Verein', 'zielverein_ungueltig');
+    const nach = await zielVerein(ctx, c, nach_verein_id);
+    const von = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: verein_id });
+    const vorhanden = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: nach_verein_id });
+    const inNach = vorhanden && !vorhanden.geloescht_am ? vorhanden : null;
+    const gewaehlt = art ?? (inNach ? 'heimatwechsel' : 'vereinswechsel');
+    if (gewaehlt === 'heimatwechsel' && !inNach) throw fehler(422, 'Ein Heimatwechsel setzt eine Mitgliedschaft im Zielverein voraus', 'art_unzulaessig');
+    const t = await daten.transferAnlegen(c, {
+      personId: person_id, vonVereinId: verein_id, vonMitgliedschaft: von.id, nachVereinId: nach_verein_id, nachMitgliedschaft: vorhanden?.id ?? null, art: gewaehlt,
+      wirksamAb: wirksam_ab, von: ctx.benutzer.id, kontext: ctx.kontext?.art === 'verband' ? 'landesverband' : 'abgebender_verein', jetzt: ctx.jetzt,
+    });
+    await benachrichtigung.senden(ctx, c, { empfaenger: await konten.adminsVon(c, nach.id), art: 'transfer_eingegangen', daten: {} });
+    return absenderSicht(t);
+  });
+}
+
+/** Ausgehende: Absender oder Landesverband; eingehende: nur der aufnehmende Verein im eigenen Kontext. */
+export async function transfersLesen(ctx, db, { verein_id, richtung, status = null }) {
+  if (richtung === 'eingehend') await verlangeVerein(ctx, db, verein_id, 'transfer:LESEN');
+  else await verlangeAuf(ctx, db, 'transfer:LESEN', { vereine: [verein_id] });
+  const zeilen = await daten.transfersVon(db, { vereinId: verein_id, richtung, status });
+  return { transfers: zeilen.map(richtung === 'eingehend' ? empfaengerSicht : absenderSicht) };
+}
+
+/**
+ * Vollzug in einer Transaktion: prüft die Vorbedingungen erneut, wechselt Pass und Heimatverein, beendet beim Vereinswechsel die alte
+ * Mitgliedschaft. Forderungen, Anmeldungen, Lizenzen und Graduierungen hängen an der Person und bleiben. Sonst Abbruch mit Grund.
+ */
+async function transferVollziehen(ctx, c, t, konten) {
+  const von = ctx.benutzer?.id ?? null;
+  const abbruch = (grund) => daten.transferEntscheiden(c, { id: t.id, status: 'abgebrochen', grund, von, jetzt: ctx.jetzt });
+  const person = await daten.personSperren(c, t.person_id);
+  if (!person) return abbruch('Die Person gibt es nicht mehr');
+  if (person.heimatverein_id !== t.von_verein_id) return abbruch('Der Pass liegt nicht mehr beim abgebenden Verein');
+  const nach = await vereinFuer(ctx, c, { id: t.nach_verein_id });
+  if (!nach || nach.aufgeloest_am) return abbruch('Der aufnehmende Verein ist aufgelöst');
+  const alt = await daten.mitgliedSperren(c, { id: t.von_mitgliedschaft, vereinId: t.von_verein_id });
+  if (!alt) return abbruch('Die Mitgliedschaft im abgebenden Verein gibt es nicht mehr');
+  const tag = heute(ctx);
+  const vorhanden = await daten.mitgliedschaftIn(c, { personId: t.person_id, vereinId: t.nach_verein_id });
+  if (!vorhanden) await daten.mitgliedschaftAnlegen(c, { personId: t.person_id, vereinId: t.nach_verein_id, vorname: person.vorname, nachname: person.nachname, eintritt: t.wirksam_ab, von });
+  else if (vorhanden.geloescht_am || vorhanden.status === 'ausgetreten' || (vorhanden.status === 'ruhend' && t.reaktivieren)) {
+    await daten.mitgliedschaftReaktivieren(c, { id: vorhanden.id, eintritt: null, von });
+  }
+  await daten.heimatSetzen(c, { personId: t.person_id, vereinId: t.nach_verein_id, von });
+  await judopass.transferUebernehmen(ctx, c, { person_id: t.person_id, nach_verein_id: t.nach_verein_id });
+  if (t.art === 'vereinswechsel') {
+    await daten.austrittBeiTransfer(c, { id: alt.id, tag: t.wirksam_ab < tag ? t.wirksam_ab : tag, von });
+    if (alt.status !== 'ausgetreten') await vollzieheAustritt(ctx, c, alt, konten);
+  }
+  return daten.transferEntscheiden(c, { id: t.id, status: 'vollzogen', von, jetzt: ctx.jetzt });
+}
+
+/** Der aufnehmende Verein nimmt an (am Wirksamkeitstag oder sofort vollzogen) oder lehnt ab. */
+export const transferEntscheiden = (ctx, db, { verein_id, id, version, entscheidung, reaktivieren = null, grund = null, konten }) => schreibe(db, async (c) => {
+  await verlangeVerein(ctx, c, verein_id, 'transfer:AENDERN');
+  const t = await daten.transferSperren(c, id);
+  if (!t || t.nach_verein_id !== verein_id) throw notFound();
+  pruefeVersion(t, version);
+  if (t.status !== 'gesendet') throw conflict('Der Transfer ist schon entschieden', 'status_unzulaessig');
+  const von = ctx.benutzer.id;
+  let neu;
+  if (entscheidung === 'ablehnen') neu = await daten.transferEntscheiden(c, { id, status: 'abgelehnt', grund, von, jetzt: ctx.jetzt });
+  else {
+    await zielVerein(ctx, c, verein_id);
+    neu = await daten.transferEntscheiden(c, { id, status: 'angenommen', reaktivieren, von, jetzt: ctx.jetzt });
+    if (neu.wirksam_ab <= heute(ctx)) neu = await transferVollziehen(ctx, c, neu, konten);
+  }
+  await benachrichtigung.senden(ctx, c, { empfaenger: [{ benutzer_id: t.gesendet_von }], art: 'transfer_entschieden', daten: { ergebnis: neu.status } });
+  return empfaengerSicht(await daten.transferMitPerson(c, id));
+});
+
+/** Bis zum Vollzug, auch nach der Annahme. */
+export const transferZurueckziehen = (ctx, db, { verein_id, id }) => schreibe(db, async (c) => {
+  await verlangeAuf(ctx, c, 'transfer:ANLEGEN', { vereine: [verein_id] });
+  const t = await daten.transferSperren(c, id);
+  if (!t || t.von_verein_id !== verein_id) throw notFound();
+  if (!OFFEN.includes(t.status)) throw conflict('Der Transfer ist schon abgeschlossen', 'status_unzulaessig');
+  await daten.transferEntscheiden(c, { id, status: 'zurueckgezogen', von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  return absenderSicht(await daten.transferMitPerson(c, id));
+});
+
+/** Job: vollzieht angenommene Transfers, deren Wirksamkeitstag erreicht ist, je Transfer in eigener Transaktion. */
+export async function transfersVollziehen(ctx, db, { konten }) {
+  let vollzogen = 0; let abgebrochen = 0;
+  for (const { id } of await daten.faelligeTransfers(db, heute(ctx))) {
+    await inTransaktion(db, async (c) => {
+      const t = await daten.transferSperren(c, id);
+      if (t?.status !== 'angenommen' || t.wirksam_ab > heute(ctx)) return;
+      if ((await transferVollziehen(ctx, c, t, konten)).status === 'vollzogen') vollzogen++; else abgebrochen++;
+    });
+  }
+  return { vollzogen, abgebrochen };
+}
+
+// ---- Personensuche des Landesverbands und Aufgabenliste (FR-6, E70) ----
+const SUCHE_MAX = 50;
+/** Nur im Verbandskontext, nur wer `recht` dort hat; sonst 404. Liefert den Verband des Kontexts. */
+function verlangeVerband(ctx, recht) {
+  const b = listenbereich(ctx, recht);
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet || !(b.alle || b.verbaende.includes(ctx.kontext.id))) throw notFound();
+  return ctx.kontext.id;
+}
+
+/**
+ * Personen im Gebiet des Landesverbands, ohne Kontaktdaten, höchstens 50. Die Judopass-ID findet auch Personen außerhalb des Gebiets.
+ * Es gibt nie eine Suche ohne Suchwert. Jede Suche wird protokolliert (Kriterien, nicht Werte).
+ */
+export async function personenSuchen(ctx, db, { nachname = null, vorname = null, geburtsdatum = null, judopass_id = null, verein_id = null, status = null, zeitraum_von = null, zeitraum_bis = null }) {
+  const verband_id = verlangeVerband(ctx, 'personen:SUCHEN');
+  const kriterien = Object.entries({ nachname, vorname, geburtsdatum, judopass_id, verein_id, status, zeitraum_von, zeitraum_bis }).filter(([, v]) => v !== null).map(([k]) => k);
+  if (!['nachname', 'vorname', 'geburtsdatum', 'judopass_id', 'verein_id'].some((k) => kriterien.includes(k))) throw badRequest('Mindestens Name, Vorname, Geburtsdatum, Judopass-ID oder Verein angeben');
+  return inTransaktion(db, async (c) => {
+    const vereine = await vereineImTeilbaum(ctx, c, { verband_id });
+    const zeilen = await daten.personenSuchen(c, { vereine, nachname, vorname, geburtsdatum, judopassId: judopass_id, vereinId: verein_id, status, zeitraumVon: zeitraum_von, zeitraumBis: zeitraum_bis, limit: SUCHE_MAX + 1 });
+    await daten.suchenProtokollieren(c, { benutzerId: ctx.benutzer.id, verbandId: verband_id, jetzt: ctx.jetzt, kriterien, treffer: Math.min(zeilen.length, SUCHE_MAX) });
+    return { personen: zeilen.slice(0, SUCHE_MAX), mehr: zeilen.length > SUCHE_MAX };
+  });
+}
+
+// Aufgaben des Landesverbands wie das Zusammenführen: nur Landesverband, auch nicht der Super-Admin
+const AUFGABEN_RECHT = 'personen_zusammenfuehrung:AENDERN';
+const aufgabenSicht = ({ id, art, status, erstellt_am, erledigt_am, person_id, vorname, nachname, geburtsdatum, heimatverein_id, judopass_hinweis }) =>
+  ({ id, art, status, erstellt_am, erledigt_am, person: { id: person_id, vorname, nachname, geburtsdatum, heimatverein_id, judopass_hinweis } });
+
+export async function aufgabenLesen(ctx, db, { status = null }) {
+  const verband_id = verlangeVerband(ctx, AUFGABEN_RECHT);
+  return { aufgaben: (await daten.aufgabenVon(db, { verbandIds: [verband_id], status })).map(aufgabenSicht) };
+}
+
+export const aufgabeErledigen = (ctx, db, { id }) => inTransaktion(db, async (c) => {
+  const verband_id = verlangeVerband(ctx, AUFGABEN_RECHT);
+  const a = await daten.aufgabeSperren(c, id);
+  if (!a || a.verband_id !== verband_id) throw notFound();
+  if (a.status === 'erledigt') throw conflict('Die Aufgabe ist schon erledigt', 'status_unzulaessig');
+  await daten.aufgabeErledigen(c, { id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
+  return aufgabenSicht(await daten.aufgabeMitPerson(c, id));
+});
+
+// ---- Dubletten zusammenführen (FR-11, E37, E79, E100) ----
+const STAMM = ['vorname', 'nachname', 'geburtsdatum', 'geschlecht', 'nationalitaet'];
+const AUFFUELLEN = ['geburtsdatum', 'geschlecht', 'nationalitaet', 'strasse', 'plz', 'ort', 'email', 'telefon'];
+const ZUSAMMEN = 'personen_zusammenfuehrung:AENDERN';
+const zeit = (d) => (d instanceof Date ? d.getTime() : new Date(d).getTime());
+const zusammenSicht = (p, ms) => ({
+  id: p.id, vorname: p.vorname, nachname: p.nachname, geburtsdatum: p.geburtsdatum, erstellt_am: p.erstellt_am, heimatverein_id: p.heimatverein_id,
+  hat_konto: !!p.benutzer_id, mitgliedschaften: ms.map((m) => ({ verein_id: m.verein_id, status: m.status })),
+});
+
+/**
+ * Sperrt beide Personen und prüft Zuständigkeit und Sperren. Die ältere Person führt. Kontaktdaten sieht der Landesverband nie (E10):
+ * sie erscheinen weder in der Vorschau noch als Konflikt; leere Felder der führenden Person werden still aus der Dublette gefüllt.
+ */
+async function zusammenVorbereiten(ctx, c, ids) {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (new Set(ids).size !== 2) throw badRequest('Zwei verschiedene Personen angeben');
+  const zeilen = await daten.personenSperrenZusammen(c, ids);
+  if (zeilen.length !== 2) throw notFound();
+  if (zeilen.some((p) => p.zusammengefuehrt_in)) throw conflict('Die Person ist schon zusammengeführt', 'schon_zusammengefuehrt');
+  const [fuehrend, dublette] = [...zeilen].sort((a, b) => zeit(a.erstellt_am) - zeit(b.erstellt_am) || (a.id < b.id ? -1 : 1));
+  // Zuständig ist der Landesverband, in dessen Gebiet der Heimatverein liegt: beide Personen müssen dazugehören, sonst gilt Meldeweg und E100 (folgt)
+  const darfFuer = async (p) => darf(ctx, ZUSAMMEN, await ladeZiel(ctx, c, { heimatverein_id: p.heimatverein_id, judopassdaten: false }));
+  const [okF, okD] = [await darfFuer(fuehrend), await darfFuer(dublette)];
+  if (!okF && !okD) throw notFound();
+  if (!okF || !okD) throw fehler(422, 'Eine der Personen gehört nicht zu diesem Landesverband', 'fremder_landesverband');
+  for (const p of [fuehrend, dublette]) if (await daten.offenerTransfer(c, p.id)) throw conflict('Für eine der Personen läuft ein Transfer', 'transfer_offen');
+
+  const msF = await daten.mitgliedschaftenAlle(c, fuehrend.id);
+  const msD = await daten.mitgliedschaftenAlle(c, dublette.id);
+  const blockiert = [];
+  const doppelt = msD.filter((m) => msF.some((x) => x.verein_id === m.verein_id)).map((m) => m.verein_id);
+  if (doppelt.length) blockiert.push({ code: 'doppelte_mitgliedschaft', text: 'Beide Personen sind im selben Verein Mitglied; dort zuerst eine Mitgliedschaft bereinigen', vereine: doppelt });
+  if (fuehrend.benutzer_id && dublette.benutzer_id && fuehrend.benutzer_id !== dublette.benutzer_id) {
+    blockiert.push({ code: 'konto_konflikt', text: 'Beide Personen haben verschiedene Benutzerkonten; die Zusammenführung der Konten folgt' });
+  }
+  const konflikte = [];
+  for (const feld of STAMM) {
+    if (fuehrend[feld] != null && dublette[feld] != null && fuehrend[feld] !== dublette[feld]) konflikte.push({ art: 'stammdaten', feld, fuehrend: fuehrend[feld], dublette: dublette[feld], standard: 'fuehrend' });
+  }
+  if (await daten.passfotoVon(c, fuehrend.id) && await daten.passfotoVon(c, dublette.id)) konflikte.push({ art: 'passfoto', standard: 'fuehrend' });
+  // Hat die führende Person keine aktive Mitgliedschaft, übernimmt der anlegende Verein (Heimatverein der Dublette) den Pass
+  if (!msF.some((m) => m.status === 'aktiv' && !m.geloescht_am) && dublette.heimatverein_id !== fuehrend.heimatverein_id) {
+    konflikte.push({ art: 'heimatverein', fuehrend: fuehrend.heimatverein_id, dublette: dublette.heimatverein_id, standard: 'dublette' });
+  }
+  konflikte.push(...await lizenzen.zusammenfuehrenKonflikte(ctx, c, { fuehrend: fuehrend.id, dublette: dublette.id }));
+  return { fuehrend, dublette, msF, msD, blockiert, konflikte };
+}
+
+/** Alle Konflikte mit der Standardregel; der Landesverband kann je Konflikt abweichen. Ändert nichts. */
+export const zusammenfuehrenVorschau = (ctx, db, { person_ids }) => inTransaktion(db, async (c) => {
+  const v = await zusammenVorbereiten(ctx, c, person_ids);
+  return { fuehrend: zusammenSicht(v.fuehrend, v.msF), dublette: zusammenSicht(v.dublette, v.msD), konflikte: v.konflikte, blockiert: v.blockiert };
+});
+
+/** Ein Wert je Konflikt: 'fuehrend' oder 'dublette'; ohne Angabe gilt die Standardregel. Unbekannte Entscheidungen werden abgewiesen. */
+function entscheidungenAuswerten(konflikte, e = {}) {
+  const wahl = (art, feld = null) => {
+    const k = konflikte.find((x) => x.art === art && (feld === null || x.feld === feld));
+    return k ? (feld === null ? e[art] : e.stammdaten?.[feld]) ?? k.standard : null;
+  };
+  const bekannt = (art, feld = null) => konflikte.some((x) => x.art === art && (feld === null || x.feld === feld));
+  const lizenzWahl = e.lizenzen ?? {};
+  const unbekannt = (e.passfoto !== undefined && !bekannt('passfoto')) || (e.heimatverein !== undefined && !bekannt('heimatverein'))
+    || Object.keys(e.stammdaten ?? {}).some((f) => !bekannt('stammdaten', f)) || Object.keys(lizenzWahl).some((l) => !konflikte.some((x) => x.art === 'lizenz' && x.lizenzart === l));
+  if (unbekannt) throw fehler(422, 'Zu dieser Entscheidung gibt es keinen Konflikt', 'entscheidung_unbekannt');
+  return { stamm: (f) => wahl('stammdaten', f), passfoto: wahl('passfoto'), heimatverein: wahl('heimatverein'), lizenzen: lizenzWahl };
+}
+
+/**
+ * Vollzug in einer Transaktion: Die ältere Person führt. Mitgliedschaften (samt Gruppen, Lizenzen, Konten der Vereine), Zugriffe, Dokumente und
+ * Anträge wandern zu ihr, die Dublette bleibt als Verweis. Zwei Konten und doppelte Mitgliedschaften im selben Verein weist der Server ab.
+ */
+export async function zusammenfuehren(ctx, db, { person_ids, entscheidungen, grund, konten, kek = null }) {
+  return schreibe(db, async (c) => {
+    const v = await zusammenVorbereiten(ctx, c, person_ids);
+    if (v.blockiert.length) throw fehler(v.blockiert[0].code === 'konto_konflikt' ? 409 : 422, v.blockiert[0].text, v.blockiert[0].code);
+    const wahl = entscheidungenAuswerten(v.konflikte, entscheidungen);
+    const { fuehrend: f, dublette: d } = v;
+    const von = ctx.benutzer.id;
+    const neu = { ...f };
+    for (const feld of STAMM) if (wahl.stamm(feld) === 'dublette') neu[feld] = d[feld];
+    for (const feld of AUFFUELLEN) if (neu[feld] == null) neu[feld] = d[feld];
+    await daten.personStammSetzen(c, { ...neu, von });
+    if (d.benutzer_id) {
+      if (!f.benutzer_id) {
+        await daten.kontoUmhaengen(c, { von: d.id, nach: f.id, benutzerId: d.benutzer_id, unbestaetigtSeit: d.konto_unbestaetigt_seit, vergebenDurch: d.konto_vergeben_durch, vonBenutzer: von });
+      } else await daten.kontoUmhaengen(c, { von: d.id, nach: f.id, benutzerId: f.benutzer_id, unbestaetigtSeit: f.konto_unbestaetigt_seit, vergebenDurch: f.konto_vergeben_durch, vonBenutzer: von });
+    }
+    if (wahl.passfoto) await daten.passfotoLoeschen(c, { personId: wahl.passfoto === 'dublette' ? f.id : d.id, jetzt: ctx.jetzt, von });
+    await daten.dokumenteUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
+    const zugriffe = await daten.zugriffeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
+    await graduierung.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id });
+    await lehrgaenge.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id, kek });
+    const mitgliedschaften = await daten.mitgliedschaftenUmhaengen(c, { von: d.id, nach: f.id, vonBenutzer: von });
+    await daten.antraegeUmhaengen(c, { von: d.id, nach: f.id, jetzt: ctx.jetzt, vonBenutzer: von });
+    if (wahl.heimatverein === 'dublette') await daten.heimatSetzenOhnePruefung(c, { id: f.id, vereinId: d.heimatverein_id, von });
+    const lizenzKonflikte = v.konflikte.filter((k) => k.art === 'lizenz');
+    const lizenzWiderrufen = await lizenzen.zusammenfuehrenLizenzen(ctx, c, { konflikte: lizenzKonflikte, wahl: wahl.lizenzen, fuehrend: f.id, dublette: d.id });
+    if (kek) await judopass.zusammenfuehren(ctx, c, { fuehrend: f.id, dublette: d.id, kek });
+    await daten.verweiseUmschreiben(c, { von: d.id, nach: f.id });
+    await daten.verweisSetzen(c, { id: d.id, fuehrend: f.id, jetzt: ctx.jetzt, von });
+    await daten.aufgabenErledigtDurchZusammenfuehren(c, { personIds: [d.id, f.id], verbandId: ctx.kontext.id, jetzt: ctx.jetzt, von });
+    await audit.schreiben(ctx, c, {
+      aktion: 'person_zusammengefuehrt', objekt_art: 'person', objekt_id: d.id,
+      alt: { person_id: d.id, heimatverein_id: d.heimatverein_id, benutzer_id: d.benutzer_id, mitgliedschaften: v.msD.map((m) => m.id) },
+      neu: { fuehrende_person_id: f.id, heimatverein_id: wahl.heimatverein === 'dublette' ? d.heimatverein_id : f.heimatverein_id, entscheidungen: entscheidungen ?? {}, mitgliedschaften, zugriffe, lizenzen_widerrufen: lizenzWiderrufen },
+      grund,
+    });
+    // Die betroffenen Vereine erfahren es
+    const vereine = [...new Set([...v.msF, ...v.msD].map((m) => m.verein_id))];
+    const admins = new Map();
+    for (const verein of vereine) for (const a of await konten.adminsVon(c, verein)) admins.set(a.benutzer_id, a);
+    await benachrichtigung.senden(ctx, c, { empfaenger: [...admins.values()], art: 'person_zusammengefuehrt', daten: {} });
+    return { fuehrende_person_id: f.id, dublette_id: d.id, mitgliedschaften, zugriffe };
+  });
+}
+
+/**
+ * FR-12: Der Landesverband des Heimatvereins löscht eine versehentlich angelegte, leere Person (Soft Delete, mit Grund auditiert, die Vereine erfahren es).
+ * Hat die Person eigene Daten, verlangt das System das Zusammenführen.
+ */
+export const personLoeschen = (ctx, db, { id, grund, konten }) => schreibe(db, async (c) => {
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  const p = await daten.personSperren(c, id);
+  if (!p) throw notFound();
+  if (!darf(ctx, 'mitglieder:LOESCHEN', await ladeZiel(ctx, c, { heimatverein_id: p.heimatverein_id, judopassdaten: false }))) throw notFound();
+  const gruende = await daten.personDaten(c, id);
+  if (gruende.length) throw fehler(409, 'Die Person hat eigene Daten; sie kann nur zusammengeführt werden', 'person_hat_daten', { gruende });
+  const ms = await daten.mitgliedschaftenVon(c, id);
+  await daten.personLoeschen(c, { id, jetzt: ctx.jetzt, von: ctx.benutzer.id, verbandId: ctx.kontext.id });
+  await audit.schreiben(ctx, c, { aktion: 'geloescht', objekt_art: 'person', objekt_id: id, alt: { person_id: id, heimatverein_id: p.heimatverein_id, mitgliedschaften: ms.map((m) => m.id) }, grund });
+  const admins = new Map();
+  for (const verein of new Set(ms.map((m) => m.verein_id))) for (const a of await konten.adminsVon(c, verein)) admins.set(a.benutzer_id, a);
+  await benachrichtigung.senden(ctx, c, { empfaenger: [...admins.values()], art: 'person_geloescht', daten: {} });
+  return { id, geloescht: true };
+});
+
+// ---- Vereinsauflösung (FR-3) ----
+const AUFLOESUNG_RECHT = 'transfer:ANLEGEN';
+const AUFLOESUNG_MAX = 500;
+/** Personen, deren Pass bei einem aufgelösten Verein im Teilbaum des Landesverbands liegt. Passdaten ergänzt Epic 9. */
+export async function paesseAufgeloesterVereine(ctx, db) {
+  const verband_id = verlangeVerband(ctx, AUFLOESUNG_RECHT);
+  const vereine = new Map((await aufgeloesteVereineImTeilbaum(ctx, db, { verband_id })).map((v) => [v.id, v]));
+  const zeilen = await daten.personenAufgeloesterVereine(db, { vereine: [...vereine.keys()], limit: AUFLOESUNG_MAX + 1 });
+  const paesse = await judopass.passdatenFuer(ctx, db, { person_ids: zeilen.map((p) => p.id) });
+  return { personen: zeilen.slice(0, AUFLOESUNG_MAX).map((p) => ({ ...p, verein: vereine.get(p.heimatverein_id).name, aufgeloest_am: vereine.get(p.heimatverein_id).aufgeloest_am, judopass: paesse[p.id] ?? null })), mehr: zeilen.length > AUFLOESUNG_MAX };
+}
+
+/**
+ * Der Landesverband überträgt Personen eines aufgelösten Vereins an einen anderen Verein: der neue Verein wird Heimatverein (die Mitgliedschaft
+ * entsteht oder lebt wieder auf), die alte Mitgliedschaft endet, bleibt aber als Historie. Ein Transfer ist dafür nicht nötig; jede Übertragung ist auditiert.
+ */
+export const aufloesungUebertragen = (ctx, db, { verein_id, nach_verein_id, person_ids, grund, konten }) => schreibe(db, async (c) => {
+  const verband_id = verlangeVerband(ctx, AUFLOESUNG_RECHT);
+  const imGebiet = await vereineImTeilbaum(ctx, c, { verband_id });
+  if (!imGebiet.includes(verein_id)) throw notFound();
+  const alt = await vereinFuer(ctx, c, { id: verein_id });
+  if (!alt) throw notFound();
+  if (!alt.aufgeloest_am) throw conflict('Der Verein ist nicht aufgelöst', 'verein_nicht_aufgeloest');
+  if (nach_verein_id === verein_id) throw badRequest('Der Zielverein muss ein anderer Verein sein');
+  await zielVerein(ctx, c, nach_verein_id);
+  const von = ctx.benutzer.id;
+  const tag = heute(ctx);
+  const ergebnis = [];
+  for (const person_id of [...new Set(person_ids)].sort()) {
+    const person = await daten.personSperren(c, person_id);
+    if (!person || person.zusammengefuehrt_in || person.heimatverein_id !== verein_id) throw fehler(422, 'Eine Person hat ihren Pass nicht in diesem Verein', 'person_nicht_im_verein', { person_id });
+    const bisher = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: verein_id });
+    const vorhanden = await daten.mitgliedschaftIn(c, { personId: person_id, vereinId: nach_verein_id });
+    let neu = vorhanden;
+    if (!vorhanden) neu = await daten.mitgliedschaftAnlegen(c, { personId: person_id, vereinId: nach_verein_id, vorname: person.vorname, nachname: person.nachname, eintritt: tag, von });
+    else if (vorhanden.geloescht_am || vorhanden.status !== 'aktiv') await daten.mitgliedschaftReaktivieren(c, { id: vorhanden.id, eintritt: null, von });
+    await daten.heimatSetzen(c, { personId: person_id, vereinId: nach_verein_id, von });
+    if (bisher && !bisher.geloescht_am) {
+      const m = await daten.mitgliedSperren(c, { id: bisher.id, vereinId: verein_id });
+      if (m) {
+        await daten.austrittBeiTransfer(c, { id: m.id, tag, von });
+        if (m.status !== 'ausgetreten') await vollzieheAustritt(ctx, c, m, konten);
+      }
+    }
+    await audit.schreiben(ctx, c, {
+      aktion: 'lv_direktaenderung', objekt_art: 'person', objekt_id: person_id,
+      alt: { heimatverein_id: verein_id }, neu: { heimatverein_id: nach_verein_id, mitgliedschaft_id: neu.id }, grund,
+    });
+    ergebnis.push({ person_id, mitgliedschaft_id: neu.id });
+  }
+  return { heimatverein_id: nach_verein_id, personen: ergebnis };
+});
+
+// ---- DSGVO-Auskunft (NFR-7) ----
+/** Alle zur Person gespeicherten Daten (auch Gelöschtes und Beendetes), maschinenlesbar. Jedes weitere Modul mit Personenbezug ergänzt seinen Teil hier. */
+async function auskunftSammeln(ctx, db, person) {
+  const id = person.id;
+  return {
+    person: await daten.auskunftStamm(db, id),
+    mitgliedschaften: await daten.auskunftMitgliedschaften(db, id),
+    dokumente: await daten.auskunftDokumente(db, id), // Metadaten; die Dateien selbst über die Dokument-Abrufe der Person
+    zugriffe: await daten.auskunftZugriffe(db, id),
+    mitgliedschaftsantraege: await daten.auskunftAntraege(db, id),
+    transfers: await daten.auskunftTransfers(db, id),
+    ...(await daten.auskunftAltdaten(db, id)),
+  };
+}
+
+/** Nur eigene Person und Personen mit wirksamem Zugriff (Eltern, Vormund); unabhängig vom Kontext. */
+async function auskunftPersonen(ctx, db) {
+  if (ctx.rechte.geraet) throw notFound();
+  const ps = [];
+  for (const p of await daten.personenFuerBenutzer(db, ctx.benutzer.id)) {
+    const z = await zieleFuer(ctx, db, p);
+    if (z.lesen.eigen && darf(ctx, 'mitglieder:LESEN', z.lesen)) ps.push(p);
+  }
+  return ps;
+}
+
+export const auskunftLesen = (ctx, db, { id = null } = {}) => inTransaktion(db, async (c) => {
+  const ps = await auskunftPersonen(ctx, c);
+  const gewaehlt = id ? ps.filter((p) => p.id === id) : ps;
+  if (id && !gewaehlt.length) throw notFound();
+  const personen = [];
+  for (const p of gewaehlt) personen.push(await auskunftSammeln(ctx, c, p));
+  return { erstellt_am: ctx.jetzt.toISOString(), personen };
+});
+
+// ---- Abgleich /v2 (Story 7.2): das Modul abgleich ruft das mit seiner Lesetransaktion ----
+/** Änderungen seit `cursor` bis `grenze` (beide einschließlich) für die Vereine der App: Personen (samt Verweisen), Mitgliedschaften, Gruppen. Ohne Kontaktdaten. */
+export async function aenderungenSeit(ctx, db, { cursor, grenze, limit, vereine, scopes }) {
+  const p = { vereine, von: cursor, bis: grenze, limit };
+  const s = new Set(scopes);
+  const r = { personen: [], mitgliedschaften: [], gruppen: [], mitglied_gruppen: [] };
+  if (s.has('mitglieder:lesen')) {
+    const ausgetretene = s.has('mitglieder:ausgetretene');
+    r.personen = (await daten.abgleichPersonen(db, { ...p, geburtsdatum: s.has('mitglieder:person') })).map(({ nur_ausgetreten: aus, ...z }) => (
+      aus && !ausgetretene && !z.zusammengefuehrt_in ? { ...z, vorname: null, nachname: null, ...('geburtsdatum' in z ? { geburtsdatum: null } : {}), ausgetreten: true } : z));
+    r.mitgliedschaften = await daten.abgleichMitgliedschaften(db, p);
+  }
+  if (s.has('gruppen:lesen')) {
+    r.gruppen = await daten.abgleichGruppen(db, p);
+    r.mitglied_gruppen = await daten.abgleichMitgliedGruppen(db, p);
+  }
+  return r;
+}
+
+// ---- Migration der Bestandsdaten (FR-71, Story 8.2): über die Dienste, mit systemCtx('migration') ----
+const MIGRATIONSQUELLEN = ['hajime-pro', 'dojo-master-pro', 'ist-stand'];
+
+/**
+ * Übernimmt Personen einer Quelle als Personen und Mitgliedschaften. Zeilen: { quelle_id, verein_id, vorname, nachname, geburtsdatum, djb_id?, email?, graduierungen?: [{ art, stufe, datum }] }.
+ * Automatisch zusammengeführt wird nur über die DJB-ID; Treffer nach Name und Geburtsdatum landen auf der Konfliktliste (je Verein, damit je Landesverband sichtbar).
+ * Wiederholbar ohne Doppeleinträge (Zuordnungstabelle). Der Trockenlauf läuft vollständig und rollt zurück; ein echter Lauf verlangt die Bestätigung des Snapshots.
+ */
+export async function migrationLaufen(ctx, db, { quelle, zeilen, trocken = true, snapshot = false }) {
+  if (!MIGRATIONSQUELLEN.includes(quelle)) throw fehler(422, 'Unbekannte Quelle', 'quelle_unbekannt');
+  if (!trocken && !snapshot) throw fehler(422, 'Vor einem produktiven Lauf muss der Snapshot für den Rückweg vorliegen', 'snapshot_fehlt');
+  const ohneKreis = await vereineOhneKreis(ctx, db);
+  if (ohneKreis.length) throw fehler(422, `Vereine ohne Kreis: ${ohneKreis.length}; sie sind vorab zuzuordnen`, 'vereine_ohne_kreis', { vereine: ohneKreis });
+  const bericht = { quelle, trockenlauf: trocken, gelesen: zeilen.length, neu: 0, zugeordnet: 0, konflikte: 0, schon_migriert: 0, fehler: [] };
+  class Trockenlauf extends Error {}
+  try {
+    await inTransaktion(db, async (c) => {
+      verlangeTransaktion(c, 'migration');
+      const vorher = { ...await daten.zaehlung(c), graduierungen: await graduierung.anzahlAktive(ctx, c) };
+      const lauf = await daten.migrationLaufAnlegen(c, { quelle, trocken, snapshot });
+      for (const z of zeilen) {
+        try {
+          if (await daten.migrationZuordnung(c, { quelle, quelleId: String(z.quelle_id) })) { bericht.schon_migriert++; continue; }
+          const treffer = z.djb_id ? await daten.mitgliedZuDjbId(c, z.djb_id) : null;
+          if (treffer) {
+            let mitglied = await daten.mitgliedschaftIn(c, { personId: treffer.person_id, vereinId: z.verein_id });
+            if (!mitglied) mitglied = await daten.mitgliedschaftAnlegen(c, { personId: treffer.person_id, vereinId: z.verein_id, vorname: z.vorname, nachname: z.nachname, eintritt: z.eintritt ?? null, von: null });
+            await daten.migrationZuordnen(c, { quelle, quelleId: String(z.quelle_id), personId: treffer.person_id, mitgliedId: mitglied.id, laufId: lauf.id });
+            bericht.zugeordnet++;
+            continue;
+          }
+          const aehnlich = z.geburtsdatum ? await daten.aehnlichesMitglied(c, { vereinId: z.verein_id, vorname: z.vorname, nachname: z.nachname, geburtsdatum: z.geburtsdatum }) : null;
+          if (aehnlich) {
+            await daten.importKonfliktAnlegen(c, { quelle, vereinId: z.verein_id, quelleRef: String(z.quelle_id), vorname: z.vorname, nachname: z.nachname, geburtsdatum: z.geburtsdatum, kandidat: aehnlich.id });
+            bericht.konflikte++;
+            continue;
+          }
+          const { id: person_id } = await daten.personAnlegen(c, { vorname: z.vorname, nachname: z.nachname, geburtsdatum: z.geburtsdatum ?? null, email: z.email ?? null, vereinId: z.verein_id, judopassId: null, von: null });
+          const m = await daten.mitgliedschaftAnlegen(c, { personId: person_id, vereinId: z.verein_id, vorname: z.vorname, nachname: z.nachname, eintritt: z.eintritt ?? null, von: null });
+          if (z.djb_id) await daten.djbIdSetzen(c, { mitgliedId: m.id, djbId: z.djb_id });
+          const gesetzt = [];
+          for (const g of z.graduierungen ?? []) {
+            await graduierung.erfassen(ctx, c, { person_id, mitglied_id: m.id, verein_id: z.verein_id, art: g.art, stufe: g.stufe, datum: g.datum, quelle: 'migration' });
+            gesetzt.push(`${g.art}${g.stufe}`);
+          }
+          // Personen ohne Graduierung erhalten den 9. Kyu
+          if (!gesetzt.length) await graduierung.neunterKyu(ctx, c, { person_id, mitglied_id: m.id, verein_id: z.verein_id, datum: z.eintritt ?? heute(ctx) });
+          await daten.migrationZuordnen(c, { quelle, quelleId: String(z.quelle_id), personId: person_id, mitgliedId: m.id, laufId: lauf.id });
+          bericht.neu++;
+        } catch (e) {
+          if (e.status && e.status < 500) { bericht.fehler.push({ quelle_id: z.quelle_id, meldung: e.message }); continue; }
+          throw e;
+        }
+      }
+      const nachher = { ...await daten.zaehlung(c), graduierungen: await graduierung.anzahlAktive(ctx, c) };
+      bericht.zaehlung = { vorher, nachher, personen_erwartet: vorher.personen + bericht.neu, personen_stimmen: nachher.personen === vorher.personen + bericht.neu };
+      bericht.konfliktquote = bericht.gelesen ? Number(((bericht.konflikte / bericht.gelesen) * 100).toFixed(2)) : 0;
+      bericht.konflikt_ziel_erreicht = bericht.konfliktquote < 2; // SM-1: Ziel unter 2 %
+      if (trocken) { Object.defineProperty(bericht, 'lauf', { value: lauf.id, enumerable: false }); throw new Trockenlauf(); }
+      await daten.migrationLaufBericht(c, { id: lauf.id, bericht });
+    });
+  } catch (e) {
+    if (!(e instanceof Trockenlauf)) throw e;
+  }
+  return bericht;
+}
+
+/**
+ * Kerndaten der Personen im Gebiet eines Verbands für Prüfungsverantwortliche (z. B. Bezirks-Dan-Beauftragte sehen Personen ab 1. Kyu, nur aktive, ohne Kontaktdaten).
+ * Gilt nur im Verbandskontext; maßgeblich ist der Datenfilter der Quelle von mitglieder:LESEN.
+ */
+export async function personenImGebiet(ctx, db, { verband_id }) {
+  if (ctx.kontext?.art !== 'verband' || ctx.kontext.id !== verband_id || ctx.rechte.geraet) throw notFound();
+  const b = listenbereich(ctx, 'mitglieder:LESEN');
+  let minRang = null; let nurAktive = false;
+  if (!(b.alle || b.verbaende.includes(verband_id))) {
+    const q = b.gefiltert.filter((x) => x.bereich.art === 'verband' && x.bereich.id === verband_id);
+    if (!q.length) throw notFound();
+    // mehrere Quellen: die weiteste gilt (niedrigster Mindestrang, aktiv nur, wenn alle es verlangen)
+    minRang = Math.min(...q.map((x) => x.filter.subjekt_min_rang ?? 0));
+    nurAktive = q.every((x) => x.filter.nur_aktive === true);
+  }
+  const vereine = await vereineImTeilbaum(ctx, db, { verband_id });
+  return { personen: await daten.personenKerndaten(db, { vereine, minRang: minRang || null, nurAktive, limit: 500 }) };
+}
+
+/**
+ * Personendaten aus Apps übernehmen (Client-Credentials, Scope mitglieder:abgleich): Kyu-Manager-Pro gleicht mit DokuMe ab.
+ * Dieselben Felder wie der Mitglieder-Import; der Spiegel-Trigger (025_personen.sql) überträgt sie an die Person. geaendert_von bleibt leer.
+ */
+export function mitgliedAusAppAendern(ctx, db, { id, verein_id, ...b }) {
+  if (ctx.benutzer || !ctx.rechte.app_scopes) throw notFound();
+  if (!ctx.rechte.app_scopes.includes('mitglieder:abgleich')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+  if (!ctx.rechte.anwendung_vereine.includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  return inTransaktion(db, async (c) => {
+    const m = await daten.mitgliedFuerApp(c, { id, verein_id });
+    if (!m) throw fehler(404, 'Mitglied nicht im Verein', 'mitglied_unbekannt');
+    const f = {}; const geaendert = [];
+    for (const k of ['vorname', 'nachname', 'geburtsdatum', 'djb_id']) {
+      if (b[k] === undefined) continue;
+      const v = k === 'vorname' || k === 'nachname' ? b[k].trim() : b[k];
+      if (v === m[k]) continue;
+      f[k] = v; geaendert.push(k);
+    }
+    if (f.djb_id && await daten.djbIdBelegt(c, { verein_id, djb_id: f.djb_id, id })) throw conflict('Diese DJB-ID hat schon ein anderes Mitglied', 'djb_id_vergeben');
+    if (geaendert.length) await daten.mitgliedAusAppSetzen(c, { id, f, jetzt: ctx.jetzt });
+    if (b.judopass_nr !== undefined && await lizenzen.judopassNrSetzen(ctx, c, { verein_id, mitglied_id: id, nummer: b.judopass_nr.trim() })) geaendert.push('judopass_nr');
+    return { id, geaendert };
   });
 }

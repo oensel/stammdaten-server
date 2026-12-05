@@ -4,7 +4,7 @@ export const ALLE_SCOPES = [
   'mitglieder:verwaltung', 'mitglieder:ausgetretene', 'mitglieder:schreiben', 'graduierungen:lesen', 'graduierungen:schreiben',
   'lizenzen:judopass', 'lizenzen:lesen', 'lizenzen:schreiben', 'mitglieder:efz', 'vereine:lesen', 'vereine:kontakt', 'vereine:finanzen',
   'vereine:schreiben', 'gruppen:lesen', 'gruppen:schreiben',
-  'benutzer:verwalten', 'benutzer:schueler', 'rechte:verwalten', 'mitglieder:import', 'mitglieder:eintritt',
+  'benutzer:verwalten', 'benutzer:schueler', 'rechte:verwalten', 'mitglieder:import', 'mitglieder:eintritt', 'forderungen:verein', 'zahlungen:mandate',
 ];
 
 const MITGLIED = ['mitglieder:selbst', 'vereine:lesen', 'gruppen:lesen'];

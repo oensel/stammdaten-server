@@ -8,6 +8,7 @@ import { scopeFuer } from './obergrenze.js';
 import { BASISRECHTE, KATALOG, kennt } from './katalog.js';
 
 export { darf, darfFelder, listenbereich, projiziere };
+export { kennt };
 
 /** Aktive Verbandsrollen eines Benutzers; die Pipeline lädt sie einmal in ctx.rechte.verbandsrollen (ctx ist dann noch null). */
 export const ladeVerbandsrollen = (_ctx, db, { benutzer_id }) => daten.verbandsrollen(db, benutzer_id);
@@ -38,11 +39,14 @@ export async function beendeKonto(ctx, db, { benutzer_id }) {
 }
 
 /** Hat der Benutzer eine eigene Vereinsrolle oder wirksame Delegation (nur_verband: nur Delegationen für Verbände)? */
+/** Für andere Module: Datenfilter nach ID (Lizenzarten verweisen auf sie). */
+export const datenfilterNachIds = (_ctx, db, { ids }) => daten.datenfilterNachIds(db, ids);
+
 export const hatVereinssonderrechte = (ctx, db, { benutzer_id, nur_verband = false }) =>
   daten.hatSonderrechte(db, { benutzerId: benutzer_id, nurVerband: nur_verband, heute: tag(ctx.jetzt) });
 
 /** Quellen des aktiven Kontexts; die Pipeline lädt sie einmal in ctx.rechte.quellen. Das Ist-Recht `pruefer` wird Lizenz, keine Rolle. */
-export async function ladeQuellen(_ctx, db, { kontext, benutzerId, jetzt, rolle, rechte = [], verbandsrollen = [] }) {
+export async function ladeQuellen(_ctx, db, { kontext, benutzerId, jetzt, rolle, rechte = [], verbandsrollen = [], lizenzquellen = [] }) {
   if (!kontext) return [];
   const art = kontext.art === 'verein' ? 'vereinsrolle' : 'verbandsrolle';
   const schluessel = art === 'vereinsrolle' ? [rolle, ...rechte.filter((r) => r !== 'pruefer')] : verbandsrollen.map((r) => r.rolle);
@@ -60,7 +64,12 @@ export async function ladeQuellen(_ctx, db, { kontext, benutzerId, jetzt, rolle,
     ? (await daten.delegationenAlsQuellen(db, { benutzerId, kontext, heute: jetzt.toISOString().slice(0, 10) }))
       .map((d) => ({ art: 'direkt', schluessel: 'delegation', rechte: [d.recht], bereich, filter: d.filter ? { [d.recht]: d.filter } : {} }))
     : [];
+  // Lizenzen gewähren Rechte im Verbandskontext ihres Bereichs und in jedem Verein darunter (E104)
+  const vorfahren = kontext.art === 'verein' && lizenzquellen.length ? ((await daten.vorfahren(db, [kontext.id]))[kontext.id] ?? []) : [];
+  const lizenzen = lizenzquellen.map((l) => imKontext({ art: 'lizenz', schluessel: l.schluessel, rechte: l.rechte, filter: l.filter,
+    bereich: Object.freeze(kontext.art === 'verband' && l.bereich.id === kontext.id && ebene ? { art: 'verband', id: l.bereich.id, ebene } : { art: 'verband', id: l.bereich.id }) }, kontext, vorfahren));
   return [
+    ...lizenzen,
     ...rollen.map((r) => imKontext({ art, schluessel: r.schluessel, rechte: r.rechte, bereich, filter: r.filter, ...(r.stellvertreter ? { stellvertreter: true } : {}) }, kontext)),
     ...delegiert.map((q) => imKontext(q, kontext)),
   ].filter(Boolean).map(Object.freeze);
@@ -380,4 +389,47 @@ export async function delegationenEntziehen(ctx, db, { verein_id = null, verband
     await entzugAuditieren(ctx, c, ds, grund);
     return { entzogen: ds.length, delegationen: ds };
   });
+}
+
+// ---- Rechte-Migration ohne Rechtegewinn (FR-72, FR-81, Story 8.3) ----
+// Abbildung des alten Modells (Rolle + Rechte je Verein) auf Rollen und Lizenzen. Die Rolle „helfer“ aus Hajime Pro entfällt.
+export const ABBILDUNG = Object.freeze({
+  rolle: { admin: { rolle: 'admin' }, mitglied: { rolle: 'mitglied' }, helfer: null },
+  recht: { trainer: { rolle: 'trainer' }, kassierer: { rolle: 'kassierer' }, kassenpruefer: { rolle: 'kassenpruefer' }, pruefer: { lizenz: 'kyu_pruefer' } },
+});
+
+/** Neue Rollen und Lizenzen für ein altes Rechtepaar; unbekannte Rechte werden gemeldet statt geraten. */
+export function abbilden({ rolle, rechte = [] }) {
+  const rollen = []; const lizenzen = []; const unbekannt = []; const entfallen = [];
+  const r = Object.hasOwn(ABBILDUNG.rolle, rolle) ? ABBILDUNG.rolle[rolle] : undefined;
+  if (r === undefined) unbekannt.push(`rolle:${rolle}`); else if (r === null) entfallen.push(`rolle:${rolle}`); else rollen.push(r.rolle);
+  for (const x of rechte) {
+    const m = ABBILDUNG.recht[x];
+    if (!m) unbekannt.push(`recht:${x}`);
+    else if (m.rolle) rollen.push(m.rolle); else lizenzen.push(m.lizenz);
+  }
+  return { rollen: [...new Set(rollen)], lizenzen: [...new Set(lizenzen)], unbekannt, entfallen };
+}
+
+/**
+ * Vergleicht je Zugehörigkeit die Scopes vorher (aus dem alten Modell, vom Aufrufer berechnet) mit denen nachher (aus den abgebildeten Rollen und Lizenzen).
+ * Gewinn = Scope nachher, der vorher fehlte; so einen Fall führt die Unterschiedsliste auf, und die Migration stellt ihn nicht automatisch her.
+ * `lizenzRechte`: { lizenzart: ['recht:OPERATION'] } (Rechte der Lizenzarten, vom Aufrufer geladen).
+ */
+export async function rechteVergleichen(_ctx, db, { eintraege, lizenzRechte = {} }) {
+  const rollenRechte = new Map((await daten.systemrollen(db)).map((r) => [r.schluessel, r.berechtigungen]));
+  const scopesVon = (rechte) => new Set(rechte.map((r) => scopeFuer(r)).filter(Boolean));
+  const liste = [];
+  for (const e of eintraege) {
+    const a = abbilden({ rolle: e.rolle, rechte: e.rechte });
+    const nachherRechte = [...a.rollen.flatMap((r) => rollenRechte.get(r) ?? []), ...a.lizenzen.flatMap((l) => lizenzRechte[l] ?? [])];
+    const nachher = scopesVon(nachherRechte);
+    const vorher = new Set(e.vorher);
+    // Nur Scopes, die das alte Modell kannte, sind vergleichbar; neue Funktionen (z. B. Prüfungen anlegen) tauchen als Gewinn auf und werden bewusst entschieden
+    const mehr = [...nachher].filter((s) => !vorher.has(s)).sort();
+    const weniger = [...vorher].filter((s) => !nachher.has(s)).sort();
+    liste.push({ benutzer_id: e.benutzer_id, verein_id: e.verein_id, abbildung: a, vorher: [...vorher].sort(), nachher: [...nachher].sort(), mehr, weniger });
+  }
+  const mitGewinn = liste.filter((l) => l.mehr.length || l.abbildung.unbekannt.length);
+  return { eintraege: liste, unterschiede: mitGewinn.map(({ benutzer_id, verein_id, mehr, abbildung }) => ({ benutzer_id, verein_id, mehr, unbekannt: abbildung.unbekannt })), rechtegewinn: liste.some((l) => l.mehr.length) };
 }
