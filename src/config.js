@@ -34,7 +34,7 @@ export function loadConfig(overrides = {}) {
     einladungTage: Number(env('EINLADUNG_TAGE', '7')),
     // Neue Konten nur über die Registrierung mit DokuMe (/v2/registrierung, Entscheidung 2026-12-04); QR-Selbstregistrierung und
     // Einladungen für noch nicht vorhandene Konten → 410. Bestehende Konten können weiter eingeladen werden / per QR beitreten.
-    nurDokumeRegistrierung: env('NUR_DOKUME_REGISTRIERUNG', 'true') !== 'false',
+    nurDokumeRegistrierung: process.env.NUR_DOKUME_REGISTRIERUNG !== 'false',
     // Pflicht für Super-Admins; in production nicht abschaltbar (Story 2.9, NFR-16)
     zweiFaktorPflicht: prod || env('ZWEI_FAKTOR_PFLICHT', 'false') === 'true',
     cookieSecure: env('COOKIE_SECURE', 'false') !== 'false',

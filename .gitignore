@@ -8,4 +8,4 @@ node_modules/
 .pgdata*/
 *.dump
 hajime-abzug*/
-abzug/
+/abzug/
