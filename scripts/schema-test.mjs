@@ -108,8 +108,8 @@ try {
     `insert into graduierungen (verein_id, mitglied_id, art, stufe) values ($1, $2, 'kyu', 10)`, [v1.id, m1.id], /check/i));
 
   await test('View mitglied_judopass liefert den neuesten Pass', async () => {
-    await db.query(`insert into lizenzen (verein_id, mitglied_id, art, nummer, gueltig_bis) values
-      ($1, $2, 'judopass', 'A1', '2024-12-31'), ($1, $2, 'judopass', 'A2', '2027-12-31')`, [v1.id, m1.id]);
+    await db.query(`insert into lizenzen (verein_id, mitglied_id, art, nummer, gueltig_bis, widerrufen_am) values
+      ($1, $2, 'judopass', 'A1', '2024-12-31', now()), ($1, $2, 'judopass', 'A2', '2027-12-31', null)`, [v1.id, m1.id]);
     const { rows: [p] } = await db.query(`select nummer from mitglied_judopass where mitglied_id = $1`, [m1.id]);
     assert.equal(p.nummer, 'A2');
   });
