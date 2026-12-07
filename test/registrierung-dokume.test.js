@@ -93,3 +93,44 @@ it('mit NUR_DOKUME_REGISTRIERUNG (Standard): QR-Selbstregistrierung und Einladun
     expect([e.status, e.body.code]).toEqual([410, 'registrierung_nur_dokume']);
   } finally { await t2.schliessen(); }
 });
+
+it('Daten gleich mitholen: Import-Auftrag nur für Admin-Vereine ohne Import bzw. älter als 7 Tage; einmal verwendbar', async () => {
+  const s = await start('hanna@example.org');
+  const r = await t.api('POST', '/v2/registrierung/dokume', {
+    auftrag: s.body.auftrag, person: { dokume_benutzer_id: '70020', vorname: 'Hanna' },
+    vereine: [{ profil: 77101, name: 'JC Import', administrator: true }, { profil: 77102, name: 'JC Nur Mitglied', administrator: false }],
+    konto_vereine: [{ profil: 77101 }, { profil: 77102 }],
+  });
+  expect(r.status).toBe(201);
+  const [adm, mit] = r.body.vereine;
+  expect(adm.import_auftrag).toEqual(expect.any(String));
+  expect(mit.import_auftrag).toBeUndefined();
+  expect((await t.api('GET', `/v2/registrierung/stand?auftrag=${s.body.auftrag}`)).body.vereine[0].import_auftrag).toBeUndefined();
+  const imp = (auftrag, body) => t.app.inject({ method: 'POST', url: '/mitglieder/import-dokume', headers: { 'x-dokume-import': auftrag }, payload: body })
+    .then((x) => ({ status: x.statusCode, body: JSON.parse(x.body) }));
+  const daten = { mitglieder: [{ ID: '990', ACTIVE: '1', CLUB_MANAGEMENT_FIELD_VALUES: { field_10459: 'Ida', field_10461: 'Import', field_10465: '2014-05-06', field_0_2_LICENSE: ['Judopass (J-0000990)'] } }],
+    guthaben: [{ BALANCE: '7', PRODUCT_ID: { ID: '11', NAME: 'Kyumarke' } }] };
+  expect((await imp(adm.import_auftrag, { profil: 77102, daten })).body.code).toBe('import_ungueltig'); // anderer Verein (Auftrag verbraucht)
+  const s2 = await start('ina@example.org');
+  const r2 = await t.api('POST', '/v2/registrierung/dokume', {
+    auftrag: s2.body.auftrag, person: { dokume_benutzer_id: '70021' }, vereine: [{ profil: 77101, name: 'JC Import', administrator: true }], konto_vereine: [{ profil: 77101 }],
+  });
+  const ok = await imp(r2.body.vereine[0].import_auftrag, { profil: 77101, daten });
+  expect(ok.status).toBe(200);
+  expect(ok.body.guthaben).toEqual({ arten: 1 });
+  expect((await q(`select count(*)::int n from mitglieder where verein_id = $1`, [adm.verein_id]))[0].n).toBe(1);
+  expect((await q(`select dokume_import_am is not null as da from vereine where id = $1`, [adm.verein_id]))[0].da).toBe(true);
+  expect((await imp(r2.body.vereine[0].import_auftrag, { profil: 77101, daten })).body.code).toBe('auftrag_ungueltig');
+  // frischer Import → die nächste Registrierung holt nichts; nach 7 Tagen wieder
+  const s3 = await start('jan@example.org');
+  const r3 = await t.api('POST', '/v2/registrierung/dokume', {
+    auftrag: s3.body.auftrag, person: { dokume_benutzer_id: '70022' }, vereine: [{ profil: 77101, name: 'JC Import', administrator: true }], konto_vereine: [{ profil: 77101 }],
+  });
+  expect(r3.body.vereine[0].import_auftrag).toBeUndefined();
+  await q(`update vereine set dokume_import_am = now() - interval '8 days' where id = $1`, [adm.verein_id]);
+  const s4 = await start('kai@example.org');
+  const r4 = await t.api('POST', '/v2/registrierung/dokume', {
+    auftrag: s4.body.auftrag, person: { dokume_benutzer_id: '70023' }, vereine: [{ profil: 77101, name: 'JC Import', administrator: true }], konto_vereine: [{ profil: 77101 }],
+  });
+  expect(r4.body.vereine[0].import_auftrag).toEqual(expect.any(String));
+});

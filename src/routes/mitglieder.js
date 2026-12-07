@@ -81,9 +81,16 @@ export default async function mitgliederRoutes(app) {
   }, async (req) => {
     const b = req.body;
     // Benutzer (Admin, Scope mitglieder:import) oder App (Client-Credentials, Scope mitglieder:abgleich, Verein freigegeben)
-    const claims = await pruefeBearer(app, req).catch(() => null);
+    // … oder Erweiterung direkt nach der Registrierung über DokuMe (Einmal-Auftrag im Kopf X-Dokume-Import, nur mit gelieferten Daten)
+    const regImport = req.headers['x-dokume-import'] ? app.zugang.importAuftragEinloesen(req.headers['x-dokume-import']) : undefined;
+    if (regImport === null) throw forbidden('Import-Auftrag ungültig oder abgelaufen', 'auftrag_ungueltig');
+    const claims = regImport ? null : await pruefeBearer(app, req).catch(() => null);
     let vereinId; let benutzerId = null;
-    if (claims && !claims.client) {
+    if (regImport) {
+      if (!b.daten || b.profil !== regImport.profil || b.pruefen) throw badRequest('Import nach der Registrierung nur mit den Daten des registrierten Vereins', 'import_ungueltig');
+      vereinId = regImport.verein_id;
+      benutzerId = regImport.benutzer_id;
+    } else if (claims && !claims.client) {
       braucht(claims, 'mitglieder:import');
       vereinId = verein(claims, b);
       benutzerId = claims.sub;
@@ -127,6 +134,7 @@ export default async function mitgliederRoutes(app) {
         bericht.konten_verknuepft = await kontenVerknuepfen(db, vereinId);
         bericht.pruefer = await prueferAusLizenz(db, vereinId); // Recht „pruefer“ = Graduierungslizenz aus DokuMe
         if (b.pruefen) throw new Trockenlauf();
+        await app.organisation.dokumeImportMerken(db, { verein_id: vereinId, jetzt: new Date(app.cfg.uhr()) });
       });
     } catch (e) {
       if (!(e instanceof Trockenlauf)) throw e;

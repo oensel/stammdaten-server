@@ -8,6 +8,9 @@ const mitVerein = objekt({ verein_id: uuid }, ['verein_id']);
 const token = { type: 'string', minLength: 20, maxLength: 200 };
 const name = { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' };
 
+/** Brücke für den DokuMe-Import (routes/mitglieder.js, Altcode): Import-Auftrag der Registrierung einlösen */
+export const bruecke = { importAuftragEinloesen: dienst.importAuftragEinloesen };
+
 export default function routen(v2) {
   v2({ method: 'GET', url: '/ich', handler: (ctx, db) => dienst.ichLesen(ctx, db) });
   v2({

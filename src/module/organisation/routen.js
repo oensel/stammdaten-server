@@ -1,7 +1,7 @@
 import * as dienst from './dienst.js';
 
 /** Brücke für den DokuMe-Import im Altcode (app.js → routes/mitglieder.js) */
-export const bruecke = { dokumeProfilLesen: dienst.dokumeProfilLesen, dokumeProfilVerknuepfen: dienst.dokumeProfilVerknuepfen };
+export const bruecke = { dokumeProfilLesen: dienst.dokumeProfilLesen, dokumeProfilVerknuepfen: dienst.dokumeProfilVerknuepfen, dokumeImportMerken: dienst.dokumeImportMerken };
 
 const uuid = { type: 'string', format: 'uuid' };
 const uuidOderNull = { type: ['string', 'null'], format: 'uuid' };

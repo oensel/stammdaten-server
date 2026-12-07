@@ -24,7 +24,7 @@ import lizenzRouten from './module/lizenzen/routen.js';
 import organisationRouten, { bruecke as organisation } from './module/organisation/routen.js';
 import personenRouten from './module/personen/routen.js';
 import rechteV2Routen from './module/rechte/routen.js';
-import zugangV2Routen from './module/zugang/routen.js';
+import zugangV2Routen, { bruecke as zugang } from './module/zugang/routen.js';
 import { registriereV2 } from './pipeline/index.js';
 import { registriereBackchannel } from './backchannel.js';
 import { createMailer } from './mailer.js';
@@ -42,6 +42,8 @@ export async function buildApp(overrides = {}) {
   });
   // Brücke für den DokuMe-Import (Altcode): DokuMe-Vereinsnummer am Verein (Modul organisation)
   app.decorate('organisation', organisation);
+  // Brücke für den Import direkt nach der Registrierung über DokuMe (Modul zugang)
+  app.decorate('zugang', { importAuftragEinloesen: (auftrag) => zugang.importAuftragEinloesen(auftrag, new Date(cfg.uhr()).getTime()) });
   app.decorate('pool', overrides.pool || createPool(cfg.databaseUrl));
   app.decorate('keys', await ladeSchluessel(app.pool, cfg.schluesselKek));
   app.decorate('mailer', overrides.mailer || createMailer(cfg, app.log));

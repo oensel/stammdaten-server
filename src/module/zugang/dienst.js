@@ -333,6 +333,22 @@ export function registrierungStand(ctx, db, { auftrag }) {
   return r.ergebnis ? { status: 'fertig', ...r.ergebnis } : { status: 'offen' };
 }
 
+/* Import-Aufträge der Registrierung: Die Erweiterung liest direkt danach die Vereinsdaten aus DokuMe und schickt sie mit diesem
+   Einmal-Auftrag an POST /mitglieder/import-dokume (Kopf X-Dokume-Import). Nur für Vereine, in denen der Benutzer DokuMe-Administrator
+   ist und deren letzter Import fehlt oder älter als IMPORT_ALTER_MS ist. Nur im Speicher, 30 Minuten gültig. */
+const IMPORT_ALTER_MS = 7 * 24 * 3600 * 1000;
+const IMPORT_GUELTIG_MS = 30 * 60 * 1000;
+const importAuftraege = new Map(); // sha256(auftrag) → { verein_id, profil, benutzer_id, bis }
+
+/** Import-Auftrag einlösen (einmal) → { verein_id, profil, benutzer_id } oder null */
+export function importAuftragEinloesen(auftrag, jetzt) {
+  for (const [k, a] of importAuftraege) if (a.bis < jetzt) importAuftraege.delete(k);
+  const k = sha256(String(auftrag || ''));
+  const a = importAuftraege.get(k);
+  importAuftraege.delete(k);
+  return a && a.bis >= jetzt ? a : null;
+}
+
 /**
  * Registrierung aus DokuMe: legt das Konto an und verknüpft es mit **allen** Vereinen des DokuMe-Kontos, die die Erweiterung mitschickt.
  * Unbekannte Vereine werden angelegt (Entscheidung 07.12.2026), die Rolle je Verein folgt DokuMe (Administrator → admin, sonst mitglied).
@@ -362,7 +378,9 @@ export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine
         let v = await org.vereinZuDokume(ctx, c, { dokume_profil: dv.profil });
         const neu = !v;
         if (neu) v = await org.vereinAusDokumeAnlegen(ctx, c, { name: dv.name, vereinsnummer: dv.vereinsnummer ?? null, dokume_profil: dv.profil, lv: dv.lv ?? null });
-        liste.push({ dv, v, neu, rolle: dv.administrator ? 'admin' : 'mitglied' });
+        const stand = neu ? null : await org.dokumeImportStand(ctx, c, { verein_id: v.id });
+        const importNoetig = dv.administrator && (!stand || ctx.jetzt.getTime() - new Date(stand).getTime() > IMPORT_ALTER_MS);
+        liste.push({ dv, v, neu, rolle: dv.administrator ? 'admin' : 'mitglied', importNoetig });
       }
       const stamm = liste.find((x) => x.dv.profil === stammverein);
       const { id } = await daten.kontoAusDokume(c, { benutzername: r.benutzername, vorname: person.vorname ?? null, nachname: person.nachname ?? null, hash: r.hash, dokumeId: String(person.dokume_benutzer_id), vereinId: stamm.v.id });
@@ -375,11 +393,24 @@ export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine
       }
       return {
         benutzer_id: id, benutzername: r.benutzername, verein_id: stamm.v.id, verein: stamm.v.name, verein_neu: stamm.neu, rolle: stamm.rolle,
-        vereine: liste.map(({ v, neu, rolle }) => ({ verein_id: v.id, verein: v.name, neu, rolle, stammverein: v.id === stamm.v.id })),
+        vereine: liste.map(({ dv, v, neu, rolle }) => ({ verein_id: v.id, verein: v.name, profil: dv.profil, neu, rolle, stammverein: v.id === stamm.v.id })),
+        _liste: liste,
       };
     });
-    r.ergebnis = ergebnis; // für registrierungStand; der Auftrag ist damit verbraucht
-    return ergebnis;
+    const { _liste, ...oeffentlich } = ergebnis;
+    r.ergebnis = oeffentlich; // für registrierungStand; der Auftrag ist damit verbraucht
+    // Import-Aufträge nur in der Antwort an die Erweiterung (nicht in registrierungStand)
+    const bis = ctx.jetzt.getTime() + IMPORT_GUELTIG_MS;
+    return {
+      ...oeffentlich,
+      vereine: oeffentlich.vereine.map((x, n) => {
+        const { dv, importNoetig } = _liste[n];
+        if (!importNoetig) return x;
+        const import_auftrag = neuesToken();
+        importAuftraege.set(sha256(import_auftrag), { verein_id: x.verein_id, profil: dv.profil, benutzer_id: ergebnis.benutzer_id, bis });
+        return { ...x, import_auftrag };
+      }),
+    };
   } catch (e) {
     if (e.constraint === 'benutzer_benutzername_uq') throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
     if (e.constraint === 'benutzer_dokume_benutzer_id_uq') throw conflict('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
