@@ -110,8 +110,8 @@ export const zugehoerigkeitAnlegen = (db, z) => eine(db,
    values ($1,$2,'mitglied',$3,'freigegeben','verwaltung',$4,$5,$4) returning id`, [z.benutzerId, z.vereinId, z.mitgliedId, z.von, z.jetzt]);
 export const kontoZuDokume = (db, dokumeId) => eine(db, 'select id, benutzername from benutzer where dokume_benutzer_id = $1 and geloescht_am is null', [dokumeId]);
 export const kontoAusDokume = (db, b) => eine(db,
-  'insert into benutzer (benutzername, vorname, nachname, passwort_hash, dokume_benutzer_id, heimatverein_id) values ($1,$2,$3,$4,$5,$6) returning id',
-  [b.benutzername, b.vorname, b.nachname, b.hash, b.dokumeId, b.vereinId]);
+  'insert into benutzer (benutzername, email, vorname, nachname, passwort_hash, dokume_benutzer_id, heimatverein_id) values ($1,$2,$3,$4,$5,$6,$7) returning id',
+  [b.benutzername, b.benutzername.includes('@') ? b.benutzername : null, b.vorname, b.nachname, b.hash, b.dokumeId, b.vereinId]);
 export const zugehoerigkeitAusDokume = (db, z) => eine(db,
   `insert into benutzer_vereine (benutzer_id, verein_id, rolle, status, angefragt_ueber, entschieden_am) values ($1,$2,$3,'freigegeben','dokume',$4) returning id`,
   [z.benutzerId, z.vereinId, z.rolle, z.jetzt]);
