@@ -354,11 +354,12 @@ export function importAuftragEinloesen(auftrag, jetzt) {
  * Unbekannte Vereine werden angelegt (Entscheidung 07.12.2026), die Rolle je Verein folgt DokuMe (Administrator → admin, sonst mitglied).
  * stammverein = Heimatverein des Kontos (Vorschlag beim Start der Apps). Altes Format { verein, administrator } = ein Verein.
  */
-export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine, stammverein, verein, administrator, konto_vereine }) {
+export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine, stammverein, verein, administrator, konto_vereine }, umgebung = {}) {
   regAufraeumen(ctx.jetzt.getTime());
   const schluessel = sha256(auftrag);
   const r = registrierungen.get(schluessel);
   if (!r || r.ergebnis) throw fehler(403, 'Registrierung ungültig oder abgelaufen – bitte in der App neu starten', 'auftrag_ungueltig');
+  if (r.art === 'passwort_reset') return dokumeResetBeantragen(ctx, db, { r, dokumeId: String(person.dokume_benutzer_id), ...umgebung });
   if (!vereine) {
     if (!verein || administrator === undefined) throw badRequest('Vereine fehlen', 'vereine_fehlen');
     vereine = [{ ...verein, administrator }];
@@ -417,4 +418,89 @@ export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine
     if (e.constraint === 'vereine_dokume_profil_eindeutig') throw conflict('Ein Verein wurde gerade registriert – bitte erneut versuchen', 'erneut_versuchen');
     throw e;
   }
+}
+
+// ---- Passwort vergessen über DokuMe (zweiter Weg neben /auth/passwort-vergessen) ----
+// Die DokuMe-Identität stellt dieselbe Strecke fest wie die Registrierung: Auftrag → Browser-Erweiterung → POST /v2/registrierung/dokume.
+// Der Server kann sie nicht kryptografisch prüfen; deshalb wirkt das neue Passwort erst nach cfg.dokumeResetStunden, das alte gilt
+// bis dahin, und der Besitzer bekommt sofort eine Mail mit Abbruch-Link. Antworten sind für jede DokuMe-ID gleich (verraten kein Konto).
+const RESET_JE_TAG = 3; // Anträge je Konto in 24 h; darüber wird still nichts angelegt
+
+/** Startet den DokuMe-Weg: prüft das neue Passwort, legt es gehasht im (Speicher-)Auftrag ab. Konto unbekannt bis zur Erweiterung. */
+export async function passwortResetStarten(ctx, db, { passwort }) {
+  const jetzt = ctx.jetzt.getTime();
+  regAufraeumen(jetzt);
+  if (registrierungen.size >= REG_MAX) throw tooMany('Zu viele offene Anfragen – bitte später erneut');
+  pruefeNeuesPasswort(passwort, null);
+  const auftrag = neuesToken();
+  registrierungen.set(sha256(auftrag), { art: 'passwort_reset', hash: await hashSecret(passwort), bis: jetzt + REG_MS });
+  return { auftrag, gueltig_bis: new Date(jetzt + REG_MS).toISOString() };
+}
+
+const berlin = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+export const zeitBerlin = (d) => `${berlin.format(d)} Uhr`;
+
+async function dokumeResetBeantragen(ctx, db, { r, dokumeId, cfg, konten }) {
+  const wirksamAb = new Date(ctx.jetzt.getTime() + cfg.dokumeResetStunden * 3600_000);
+  const ergebnis = { passwort_reset: true, wirksam_ab: wirksamAb.toISOString() };
+  r.ergebnis = ergebnis; // Auftrag verbraucht; gleiche Antwort mit und ohne passendes Konto
+  const mail = await inTransaktion(db, async (c) => {
+    const k = await daten.kontoFuerDokumeReset(c, dokumeId);
+    if (!k) return null;
+    if (await daten.dokumeAntraegeSeit(c, { id: k.id, seit: new Date(ctx.jetzt.getTime() - 24 * 3600_000) }) >= RESET_JE_TAG) return null;
+    const a = await daten.dokumeAntragAnlegen(c, { id: k.id, hash: r.hash, jetzt: ctx.jetzt, wirksamAb });
+    if (!k.email) return null;
+    const token = neuesToken();
+    await daten.abbruchLinkAnlegen(c, { id: k.id, hash: sha256(token), bis: wirksamAb });
+    return { antrag: a.id, an: k.email, benutzername: k.benutzername, token };
+  });
+  if (mail) {
+    try {
+      await konten.mail({
+        to: mail.an, subject: 'Neues Passwort über DokuMe angefordert',
+        text: `Hallo,
+
+für das Konto „${mail.benutzername}“ wurde über DokuMe ein neues Passwort angefordert. Es gilt ab ${zeitBerlin(wirksamAb)}; `
+          + `bis dahin bleibt dein bisheriges Passwort gültig.
+
+Warst du das nicht? Dann brich die Änderung hier ab:
+
+${konten.link('dokume-reset-abbrechen', mail.token)}
+
+`
+          + 'Ändere danach am besten auch dein Passwort bei DokuMe.',
+      });
+    } catch (e) {
+      // Ohne Warnung an den Besitzer kein Antrag: verwerfen (die Antwort bleibt gleich)
+      await daten.dokumeAntragVerwerfen(db, { antrag: mail.antrag, jetzt: ctx.jetzt });
+      throw fehler(503, 'Die Benachrichtigung konnte nicht verschickt werden – bitte später erneut', 'mail_fehlgeschlagen');
+    }
+  }
+  return { ...ergebnis, vereine: [] };
+}
+
+/** Abbruch per Link aus der Mail: verwirft den offenen Antrag; das alte Passwort bleibt. */
+export async function dokumeResetAbbrechen(ctx, db, { token }) {
+  return inTransaktion(db, async (c) => {
+    const id = await daten.abbruchLinkVerbrauchen(c, { hash: sha256(token), jetzt: ctx.jetzt });
+    if (!id) throw unauthorized('Link ungültig oder abgelaufen', 'link_ungueltig');
+    return { ok: true, abgebrochen: (await daten.dokumeAntragAbbrechen(c, { id, jetzt: ctx.jetzt })) > 0 };
+  });
+}
+
+/**
+ * Aktiviert fällige DokuMe-Anträge (träge, vor jeder Passwort-Anmeldung; mit kennung nur für dieses Konto): Passwort setzen, Fehlversuche
+ * zurück, alle Sitzungen beenden. Liefert [{ benutzer_id, sids }] für den Back-Channel. Läuft im Web-Prozess, weil nur dort der
+ * Back-Channel-Logout an die Apps verschickt wird.
+ */
+export async function dokumeResetAktivieren(ctx, db, { kennung = null, sitzungenBeenden }) {
+  return inTransaktion(db, async (c) => {
+    const faellig = await daten.dokumeFaelligeAktivieren(c, { jetzt: ctx.jetzt, kennung });
+    const aus = [];
+    for (const a of faellig) {
+      await daten.passwortAusDokumeSetzen(c, { id: a.benutzer_id, hash: a.passwort_hash, jetzt: ctx.jetzt });
+      aus.push({ benutzer_id: a.benutzer_id, sids: await sitzungenBeenden(c, a.benutzer_id) });
+    }
+    return aus;
+  });
 }

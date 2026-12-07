@@ -3,7 +3,7 @@ import { tx } from '../db.js';
 import { badRequest, conflict, forbidden, notFound, tooMany, unauthorized } from '../errors.js';
 import { ladeAnwendung, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, pruefeBearer, rotiere, stelleAus, widerrufeAlle, widerrufeFamilie } from '../auth.js';
 import { PIN_RE, PW_MAX, sha256, verifyDummy, verifySecret } from '../passwords.js';
-import { v2Fehler, zweiterFaktor } from '../pipeline/index.js';
+import { dokumeResetFaellig, v2Fehler, zweiterFaktor } from '../pipeline/index.js';
 import { signJwt, verifyJwt } from '../jwt.js';
 import { randomUUID } from 'node:crypto';
 
@@ -112,6 +112,7 @@ export default async function authRoutes(app) {
     { iss: cfg.issuer, aud: MFA_AUD, sub: u.id, pw: sha256(u.passwort_hash), exp: Math.floor(Date.now() / 1000) + 600 }, app.keys, 'mfa+jwt');
 
   const mfa = zweiterFaktor(pool, cfg);
+  const dokumeReset = dokumeResetFaellig(app);
 
   const mfaBenutzer = async (token) => {
     const p = verifyJwt(token, app.keys, { aud: MFA_AUD, iss: cfg.issuer, typ: 'mfa+jwt' });
@@ -178,6 +179,7 @@ export default async function authRoutes(app) {
   }, async (req, reply) => {
     const { benutzername, passwort, client_id: clientId, verein_id: vereinId, geraet, geraet_token: geraetToken } = req.body;
     const anwendung = await ladeAnwendung(pool, clientId);
+    await dokumeReset(benutzername.trim()); // Passwort über DokuMe: nach Ablauf der Wartezeit sofort wirksam
     const u = await sucheBenutzer(benutzername);
     if (!u) { await verifyDummy(passwort); throw unauthorized(FALSCH, 'anmeldung_fehlgeschlagen'); }
     if (u.gesperrt) throw tooMany(`Zu viele Fehlversuche – bitte in ${u.min} Min. erneut versuchen`, { gesperrt_minuten: u.min });
@@ -210,6 +212,7 @@ export default async function authRoutes(app) {
   }, async (req, reply) => {
     const { benutzername, pin, geraet_id: geraetId, client_id: clientId, geraet_token: geraetToken } = req.body;
     const anwendung = await ladeAnwendung(pool, clientId);
+    await dokumeReset(benutzername.trim()); // Passwort über DokuMe: nach Ablauf der Wartezeit sofort wirksam
     const u = await sucheBenutzer(benutzername);
     const g = u && (await pool.query(
       `select id, verein_id, gesperrt from geraete where id = $1 and anwendung_id = $2 and (benutzer_id = $3 or benutzer_id is null)`,
