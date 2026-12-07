@@ -8,6 +8,9 @@ const mitVerein = objekt({ verein_id: uuid }, ['verein_id']);
 const token = { type: 'string', minLength: 20, maxLength: 200 };
 const name = { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' };
 
+/** Brücke für den DokuMe-Import (routes/mitglieder.js, Altcode): Import-Auftrag der Registrierung einlösen */
+export const bruecke = { importAuftragEinloesen: dienst.importAuftragEinloesen };
+
 export default function routen(v2) {
   v2({ method: 'GET', url: '/ich', handler: (ctx, db) => dienst.ichLesen(ctx, db) });
   v2({
@@ -45,10 +48,13 @@ export default function routen(v2) {
       body: objekt({
         auftrag: token,
         person: objekt({ dokume_benutzer_id: { type: ['string', 'integer'] }, vorname: { type: 'string', maxLength: 100 }, nachname: { type: 'string', maxLength: 100 } }, ['dokume_benutzer_id']),
+        // neu: alle Vereine des DokuMe-Kontos mit eigener Rolle + Stammverein; alt (eine Erweiterung vor 0.2): verein + administrator
+        vereine: { type: 'array', minItems: 1, maxItems: 50, items: objekt({ profil, name: { type: 'string', minLength: 1, maxLength: 200 }, vereinsnummer: { type: ['string', 'null'], maxLength: 40 }, lv: { type: ['string', 'null'], maxLength: 20 }, administrator: { type: 'boolean' } }, ['profil', 'name', 'administrator']) },
+        stammverein: profil,
         verein: objekt({ profil, name: { type: 'string', minLength: 1, maxLength: 200 }, vereinsnummer: { type: ['string', 'null'], maxLength: 40 }, lv: { type: ['string', 'null'], maxLength: 20 } }, ['profil', 'name']),
         administrator: { type: 'boolean' },
         konto_vereine: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', required: ['profil'], properties: { profil, name: { type: 'string', maxLength: 200 } } } },
-      }, ['auftrag', 'person', 'verein', 'administrator', 'konto_vereine']),
+      }, ['auftrag', 'person', 'konto_vereine']),
     },
     handler: (ctx, db, { body }) => dienst.registrierungAusDokume(ctx, db, body),
   });

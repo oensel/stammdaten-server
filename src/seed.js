@@ -9,6 +9,13 @@ export const DEMO_ZUGAENGE = [
   { benutzername: 'eltern1', rolle: 'mitglied', rechte: [], mitglied: null, vorname: 'Monika', nachname: 'Schmidt', kinder: [1, 2] },
 ];
 
+/** Dachverband (Wurzel des Verbandsbaums): nötig, damit Vereine aus DokuMe unter ihrem Landesverband angelegt werden können (idempotent). */
+export async function seedDachverband(pool) {
+  await pool.query(
+    `insert into verbaende (name, kurzname, typ) select 'Deutscher Judo-Bund', 'DJB', 'dachverband'
+      where not exists (select 1 from verbaende where typ = 'dachverband' and geloescht_am is null)`);
+}
+
 /** Demo-Client-Secret für die Apps setzen (nur wo noch keins gesetzt ist). */
 export async function seedClientSecret(pool, secret) {
   if (!secret) return;

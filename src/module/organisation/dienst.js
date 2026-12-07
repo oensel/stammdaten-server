@@ -77,6 +77,9 @@ async function meldeVerbandswechsel(ctx, c, verein, altLv) {
 }
 
 /** DokuMe-Vereinsnummer des Vereins oder null (Brücke für den DokuMe-Import im Altcode). */
+/** Zeitpunkt des letzten DokuMe-Imports (Date|null) bzw. merken (Migration 061). In der Transaktion des Aufrufers. */
+export const dokumeImportStand = (ctx, c, { verein_id }) => daten.dokumeImportStand(c, verein_id);
+export const dokumeImportMerken = (c, { verein_id, jetzt }) => daten.dokumeImportMerken(c, verein_id, jetzt);
 export const dokumeProfilLesen = async (db, verein_id) => (await daten.dokumeVerein(db, verein_id))?.dokume_profil ?? null;
 /** Erste Verknüpfung mit DokuMe (danach fest); dieselbe Nummer an einem anderen Verein → 409. In der Transaktion des Aufrufers. */
 export async function dokumeProfilVerknuepfen(c, { verein_id, profil }) {

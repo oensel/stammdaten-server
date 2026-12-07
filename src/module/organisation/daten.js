@@ -29,6 +29,8 @@ export const verbandFinden = async (db, { typ, name = null, kurzname = null, ueb
 export const vereinZuDokume = (db, profil) => eine(db, `select ${VEREIN} from vereine where dokume_profil = $1 and aufgeloest_am is null`, [profil]);
 export const dokumeVerein = (db, id) => eine(db, 'select id, name, dokume_profil from vereine where id = $1', [id]);
 export const dokumeProfilBelegt = (db, { profil, id }) => eine(db, 'select id from vereine where dokume_profil = $1 and id <> $2', [profil, id]);
+export const dokumeImportStand = async (db, id) => (await db.query('select dokume_import_am from vereine where id = $1', [id])).rows[0]?.dokume_import_am ?? null;
+export const dokumeImportMerken = (db, id, jetzt) => db.query('update vereine set dokume_import_am = $2 where id = $1', [id, jetzt]);
 export const dokumeProfilSetzen = (db, { id, profil }) => db.query('update vereine set dokume_profil = $2 where id = $1 and dokume_profil is null', [id, profil]);
 export const vereinAendern = (db, v) => eine(db,
   `update vereine set name = $2, kurzname = $3, vereinsnummer = $4, ort = $5, verband_id = $6, aufgeloest_am = $7, geaendert_von = $8
