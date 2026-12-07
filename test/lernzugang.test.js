@@ -100,3 +100,16 @@ describe('Einladung', () => {
     expect((await einloesen('erfunden-erfunden-erfunden')).status).toBe(401);
   });
 });
+
+describe('Rolle lernzugang', () => {
+  it('Konto ohne Passwort bekommt den Claim lernzugang, Konten mit Passwort nicht', async () => {
+    const mail = 'rolle@example.org';
+    const kind = await mitglied('Rolf', '2014-04-04', mail);
+    await einladen({ email: mail, anrede: 'eltern', kinder_ids: [kind] });
+    const e = await einloesen(tokenAus(mails[0]));
+    expect((await claims(e)).lernzugang).toBe(true);
+    expect(e.body.benutzer.lernzugang).toBe(true);
+    const normal = await claims(await t.login('trainer1'));
+    expect(normal.lernzugang).toBeUndefined();
+  });
+});

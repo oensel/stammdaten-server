@@ -382,6 +382,7 @@ Ein Trainer lädt in Kyu-Manager-Pro per E-Mail ein; Kyu prüft Recht, Adresse u
   plus `personen_zugriffe` Art `erziehungsberechtigt`, Umfang `lesen`). Konto **ohne Passwort** → Sitzung wie `/auth/login` (Web: Cookie, kein Refresh-Token im Body);
   Konto mit Passwort → `{ok: true, angemeldet: false}` und normale Anmeldung. Der Link beweist das Postfach (`email_bestaetigt_am`).
 - Kein Passwort-Login für diese Konten; Verlust des Geräts → neue Einladung. Entzug wie bei Eltern: `personen_zugriffe` widerrufen.
+- **Rolle `lernzugang`:** Jedes Token eines Kontos ohne Passwort (kein Super-Admin) trägt den Claim `lernzugang: true`; `GET /ich` und die Anmeldeantwort liefern `benutzer.lernzugang`. Wer später ein Passwort setzt, ist ein normales Konto (Claim entfällt). Die Anwendung entscheidet, was das bedeutet (Kyu: nur Lernansicht, kein Passwort ändern).
 
 #### 6.1.6 Einmal-Links (Passwort vergessen, Einladung, E-Mail bestätigen)
 

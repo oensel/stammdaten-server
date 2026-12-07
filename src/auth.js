@@ -59,6 +59,10 @@ export async function ladeKontext(db, benutzer, vereinId, { ohneWahl = false } =
   };
 }
 
+/** Lernzugang-Konto: ohne Passwort angelegt (Einmal-Link, module/zugang/lernzugang.js), kein Super-Admin. Wer später ein Passwort setzt, ist ein normales Konto. */
+export const istLernzugang = async (db, benutzer) => !benutzer.ist_super_admin
+  && !!(await db.query('select 1 from benutzer where id = $1 and passwort_hash is null', [benutzer.id])).rowCount;
+
 /** Benutzerzeile, wie sie ladeKontext braucht. */
 export const ladeBenutzerFuerKontext = async (db, id) =>
   (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id, (select person_rang(p.id) from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as eigener_rang from benutzer where id = $1', [id])).rows[0];
@@ -117,10 +121,10 @@ const mitgliedIds = (x) => [...new Set([...(x.mitglied_id ? [x.mitglied_id] : []
  */
 export async function ladeBenutzerObjekt(db, benutzerId, anwendung, aktivVereinId = null) {
   const u = (await db.query(
-    `select id, benutzername, email, vorname, nachname, ist_super_admin, heimatverein_id from benutzer where id = $1`, [benutzerId])).rows[0];
+    `select id, benutzername, email, vorname, nachname, ist_super_admin, heimatverein_id, passwort_hash is null as lernzugang from benutzer where id = $1`, [benutzerId])).rows[0];
   const z = await ladeZugehoerigkeiten(db, benutzerId);
   return {
-    id: u.id, benutzername: u.benutzername, email: u.email, vorname: u.vorname, nachname: u.nachname, super_admin: u.ist_super_admin, heimatverein_id: u.heimatverein_id,
+    id: u.id, benutzername: u.benutzername, email: u.email, vorname: u.vorname, nachname: u.nachname, super_admin: u.ist_super_admin, heimatverein_id: u.heimatverein_id, lernzugang: !u.ist_super_admin && u.lernzugang,
     aktiver_verein_id: aktivVereinId,
     vereine: z.map((x) => ({
       id: x.verein_id, name: x.name, rolle: x.rolle, rechte: x.rechte,
@@ -162,7 +166,7 @@ export async function ladeVereineMap(db, benutzer, anfragendeApp = null) {
  * Geräte-Tokens (geraetId) bleiben an eine App und einen Verein gebunden: `aud` ist ein String, `vereine` enthält nur diesen Verein.
  * Bei Passwortwechsel-Pflicht: keine Vereine, leerer Scope, nur /ich nutzbar.
  */
-export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] } }) {
+export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, lernzugang = false }) {
   const cfg = app.cfg;
   const jetzt = Math.floor(Date.now() / 1000);
   const muss = benutzer.muss_passwort_aendern;
@@ -184,7 +188,7 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
     verein_id: kontext.verein_id, rolle: kontext.rolle, rechte: kontext.rechte,
     scope: scope.join(' '), mitglied_id: kontext.mitglied_id, mitglied_ids: kontext.mitglied_ids,
     ...(kontext.verband_id ? { kontext: { art: 'verband', id: kontext.verband_id }, verbandsrollen: kontext.verbandsrollen } : {}),
-    ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}),
+    ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}), ...(lernzugang ? { lernzugang: true } : {}),
   };
   return { token: signJwt(claims, app.keys), claims };
 }
@@ -202,7 +206,8 @@ export async function stelleAus(app, db, { benutzer, kontext, anwendung, sitzung
   if (benutzer.ist_super_admin && cfg.zweiFaktorPflicht && !ins.rows[0].mfa) throw unauthorized('Bitte mit zweitem Faktor neu anmelden', 'zweiter_faktor_noetig');
   if (prevId) await db.query('update refresh_tokens set ersetzt_durch = $2 where id = $1', [prevId, ins.rows[0].id]);
   const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer, anwendung.schluessel);
-  const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo });
+  const lernzugang = await istLernzugang(db, benutzer);
+  const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo, lernzugang });
   const benutzerObjekt = await ladeBenutzerObjekt(db, benutzer.id, anwendung, kontext.verein_id);
   return {
     benutzer: benutzerObjekt,
