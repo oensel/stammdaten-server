@@ -4,7 +4,7 @@ import { loadConfig } from '../src/config.js';
 import { createPool } from '../src/db.js';
 import { migrate } from '../src/migrate.js';
 import { ladeSchluessel } from '../src/keys.js';
-import { seedAnwendungAdressen, seedAnwendungVereine, seedClientSecret, seedDemo } from '../src/seed.js';
+import { seedAnwendungAdressen, seedAnwendungVereine, seedClientSecret, seedDachverband, seedDemo } from '../src/seed.js';
 
 const cfg = loadConfig();
 const pool = createPool(cfg.databaseUrl);
@@ -14,6 +14,7 @@ try {
   await ladeSchluessel(pool, cfg.schluesselKek);
   await seedClientSecret(pool, cfg.demoClientSecret);
   await seedAnwendungAdressen(pool);
+  await seedDachverband(pool);
   if (process.argv.includes('--leer')) {
     console.log('Ohne Demo-Daten eingerichtet');
   } else {
