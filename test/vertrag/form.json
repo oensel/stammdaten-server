@@ -810,6 +810,7 @@
     {
      "anonymisiert_am": "null",
      "djb_id": "null",
+     "email": "null",
      "geburtsdatum": "datum",
      "geloescht_am": "null",
      "id": "uuid",

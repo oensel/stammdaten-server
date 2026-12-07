@@ -375,3 +375,36 @@ export const verbraucheEinladungen = (db, { verein_id, mitglied_id, benutzer_id 
   [verein_id, mitglied_id, benutzer_id, jetzt]);
 export const kontoAktiv = async (db, id) => !!(await db.query('select 1 from benutzer where id = $1 and aktiv and geloescht_am is null', [id])).rows[0];
 export const aufMitgliedsrolle = (db, id, von) => db.query(`update benutzer_vereine set rolle = 'mitglied', geaendert_von = $2 where id = $1`, [id, von]);
+
+/* ---------- Lernzugang (module/zugang/lernzugang.js): Tabellen anderer Module und die Sitzung, die der Dienst nicht selbst anfassen darf ---------- */
+export const lernzugangMitglieder = async (db, vereinId, ids) => (await db.query(
+  'select id, person_id, vorname, lower(email) as email from mitglieder where verein_id = $1 and geloescht_am is null and id = any($2::uuid[]) order by id', [vereinId, ids])).rows;
+
+/** Lesezugriff der Person für das Konto; eine Person ohne Geburtsdatum scheitert an der Prüfung, der Zugriff über erziehungsberechtigte (Claims) genügt dann für Kyu. */
+export async function lernzugangPersonZugriff(db, { personId, benutzerId }) {
+  await db.query('savepoint zugriff');
+  try {
+    await db.query(
+      `insert into personen_zugriffe (person_id, benutzer_id, art, umfang, erteilt_am) values ($1,$2,'erziehungsberechtigt','lesen', now())
+       on conflict (person_id, benutzer_id) where widerrufen_am is null do nothing`, [personId, benutzerId]);
+    await db.query('release savepoint zugriff');
+  } catch (e) {
+    await db.query('rollback to savepoint zugriff');
+    if (e.code !== '23514') throw e;
+  }
+}
+
+/** Sitzung wie bei /auth/login (ohne Passwort); optional mit Gerät. */
+export async function lernzugangSitzung(app, db, { benutzerId, vereinId, clientId, geraet }) {
+  const anwendung = await ladeAnwendung(app.pool, clientId);
+  const benutzer = await ladeBenutzerFuerKontext(db, benutzerId);
+  const kontext = await ladeKontext(db, benutzer, vereinId);
+  let geraetId = null;
+  if (geraet) {
+    geraetId = (await db.query(
+      'insert into geraete (verein_id, anwendung_id, benutzer_id, name, typ) values ($1,$2,$3,$4,$5) returning id',
+      [vereinId, anwendung.id, benutzerId, (geraet.name || '').trim() || { pc: 'Browser', phone: 'Handy', tablet: 'Tablet' }[geraet.typ || 'pc'], geraet.typ || 'pc'])).rows[0].id;
+  }
+  await db.query('update benutzer set letzte_anmeldung_am = now() where id = $1', [benutzerId]);
+  return stelleAus(app, db, { benutzer, kontext, anwendung, geraetId, art: 'normal' });
+}

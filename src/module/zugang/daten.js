@@ -164,3 +164,40 @@ export const anwendungAendern = (db, a) => db.query(
   [a.schluessel, a.name, a.scopes, a.clientScopes, a.lizenzArten, a.redirectUris, a.port, a.url, a.aktiv, a.jetzt]);
 export const freigabeSetzen = async (db, { anwendungId, vereinId }) => (await db.query('insert into anwendung_vereine (anwendung_id, verein_id) values ($1,$2) on conflict do nothing', [anwendungId, vereinId])).rowCount === 1;
 export const freigabeEntfernen = async (db, { anwendungId, vereinId }) => (await db.query('delete from anwendung_vereine where anwendung_id = $1 and verein_id = $2', [anwendungId, vereinId])).rowCount === 1;
+
+/* ---------- Lernzugang (lernzugang.js): nur eigene Tabellen; Mitglieder, Personen, Geräte und Sitzungen reicht die Pipeline herein ---------- */
+export const kontoZurAdresse = (db, mail) => eine(db,
+  'select id, passwort_hash, email_bestaetigt_am from benutzer where lower(email) = $1 and aktiv and geloescht_am is null', [mail]);
+export const lernzugangKontoAnlegen = (db, { benutzername, mail }) => eine(db, 'insert into benutzer (benutzername, email) values ($1,$2) returning id', [benutzername, mail]);
+export const aktivesKonto = (db, id) => eine(db, 'select id, passwort_hash from benutzer where id = $1 and aktiv and geloescht_am is null', [id]);
+export const lernzugangTokenAnlegen = (db, { benutzerId, vereinId, hash, ablauf, nutzlast }) => db.query(
+  `insert into einmal_tokens (benutzer_id, zweck, verein_id, rolle, token_hash, laeuft_ab_am, nutzlast) values ($1,'lernzugang',$2,'mitglied',$3,$4,$5)`,
+  [benutzerId, vereinId, hash, ablauf, JSON.stringify(nutzlast)]);
+export const lernzugangTokenLesen = (db, { hash, jetzt }) => eine(db,
+  `select id, benutzer_id, verein_id, nutzlast from einmal_tokens where token_hash = $1 and zweck = 'lernzugang' and benutzt_am is null and laeuft_ab_am > $2`, [hash, jetzt]);
+/** Atomar verbrauchen: true, wenn dieser Aufruf das Token benutzt hat. */
+export const lernzugangTokenVerbrauchen = async (db, { id, jetzt }) => (await db.query(
+  'update einmal_tokens set benutzt_am = $2 where id = $1 and benutzt_am is null returning id', [id, jetzt])).rowCount === 1;
+export const zugehoerigkeitSperren = (db, { benutzerId, vereinId }) => eine(db,
+  'select status from benutzer_vereine where benutzer_id = $1 and verein_id = $2 for update', [benutzerId, vereinId]);
+export const zugehoerigkeitFreigeben = (db, { benutzerId, vereinId, jetzt }) => db.query(
+  `insert into benutzer_vereine (benutzer_id, verein_id, rolle, status, angefragt_ueber, entschieden_am)
+   values ($1,$2,'mitglied','freigegeben','einladung',$3) on conflict (benutzer_id, verein_id) do update set geloescht_am = null`, [benutzerId, vereinId, jetzt]);
+/** Eigenes Mitglied nur, wenn frei (sonst bleibt es beim bisherigen Konto); true = verknüpft. */
+export async function mitgliedVerknuepfen(db, { benutzerId, vereinId, mitgliedId }) {
+  await db.query('savepoint selbst');
+  try {
+    const ok = (await db.query('update benutzer_vereine set mitglied_id = $3 where benutzer_id = $1 and verein_id = $2 and mitglied_id is null', [benutzerId, vereinId, mitgliedId])).rowCount === 1;
+    await db.query('release savepoint selbst');
+    return ok;
+  } catch (e) {
+    await db.query('rollback to savepoint selbst');
+    if (e.code !== '23505') throw e;
+    return false;
+  }
+}
+export const kindVerknuepfen = (db, { benutzerId, vereinId, mitgliedId, jetzt }) => db.query(
+  `insert into erziehungsberechtigte (benutzer_id, verein_id, mitglied_id) values ($1,$2,$3)
+   on conflict (benutzer_id, mitglied_id) do update set geloescht_am = null, geaendert_am = $4`, [benutzerId, vereinId, mitgliedId, jetzt]);
+export const emailBestaetigen = (db, { id, jetzt }) => db.query(
+  'update benutzer set email_bestaetigt_am = coalesce(email_bestaetigt_am, $2), geaendert_am = $2 where id = $1', [id, jetzt]);
