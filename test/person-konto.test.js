@@ -31,7 +31,7 @@ const ablegen = async (wer) => (await t.app.inject({ method: 'POST', url: url('/
 const erteile = async (wer, b) => t.api('POST', url('/zugriffe'), { umfang: 'lesen', ...b }, await tok(wer));
 const NEU = 'noch-ein-neues-Passwort-88';
 const bestaetige = (token) => t.api('POST', '/v2/auth/konto-bestaetigen', { token, passwort_neu: NEU });
-const linkToken = () => /#token=(\S+)/.exec(mails.at(-1).text)[1];
+const linkToken = () => /#token=(\S+)/.exec(mails.findLast((m) => m.text.includes('#token=')).text)[1];
 /** Anmelden mit Startpasswort, eigenes setzen, neu anmelden. */
 async function uebernehmen(name, start) {
   const pw = 'ein-ganz-eigenes-Passwort-77';
@@ -250,4 +250,21 @@ it('mit 18 ruhen alle Zugriffe außer dem Vormund; die Jahresfrage schaltet frei
   uhr = new Date('2033-05-02T12:00:00Z');
   expect((await frage()).faellig).toBe(true);
   expect((await t.api('GET', url('/zugriffsabfrage'), null, await tok('eltern1'))).status).toBe(404);
+});
+
+it('Reset durch den Verein: Hinweis-Mail an die Adresse ohne Startpasswort; ohne Adresse keine Mail', async () => {
+  const { body } = await t.api('POST', `/benutzer/${id.eltern1}/passwort-zuruecksetzen`, null, await tok('trainer1'));
+  expect(mails).toHaveLength(1);
+  expect(mails[0].to).toBe('eltern@example.org');
+  expect(mails[0].text).toContain('JC Demo');
+  expect(mails[0].text).not.toContain(body.startpasswort);
+  mails.length = 0;
+  await q('update benutzer set email = null where id = $1', [id.eltern1]);
+  expect((await t.api('POST', `/benutzer/${id.eltern1}/passwort-zuruecksetzen`, null, await tok('trainer1'))).status).toBe(200);
+  expect(mails).toEqual([]);
+});
+
+it('ein Mailfehler lässt den Reset nicht scheitern', async () => {
+  t.app.mailer.send = async () => { throw new Error('SMTP weg'); };
+  expect((await t.api('POST', `/benutzer/${id.eltern1}/passwort-zuruecksetzen`, null, await tok('trainer1'))).status).toBe(200);
 });

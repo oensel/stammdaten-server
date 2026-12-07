@@ -66,7 +66,7 @@ export default async function benutzerRoutes(app) {
   }, async (req) => {
     const { claims, admin } = await berechtigt(req);
     const ziel = (await pool.query(
-      `select b.id, b.ist_super_admin,
+      `select b.id, b.ist_super_admin, b.email, (select v.name from vereine v where v.id = $2) as verein,
               (select count(*) from benutzer_vereine x where x.benutzer_id = b.id and x.geloescht_am is null)::int as vereine,
               bv.rolle,
               (select count(*) from benutzer_wirksame_rechte w where w.benutzer_id = b.id)::int as rechte
@@ -86,6 +86,25 @@ export default async function benutzerRoutes(app) {
       return widerrufeAlle(db, ziel.id);
     });
     app.sitzungBeendet(ziel.id, beendet);
+    if (ziel.email) {
+      // Nur Hinweis, nie das Startpasswort; ein Mailfehler lässt den Reset nicht scheitern
+      try {
+        const von = ziel.verein ? `einem Verwalter deines Vereins „${ziel.verein}“` : 'einem Verwalter deines Vereins';
+        await app.mailer.send({
+          to: ziel.email,
+          subject: 'Dein Passwort wurde zurückgesetzt',
+          text: `Hallo,
+
+dein Passwort wurde von ${von} zurückgesetzt. Das Startpasswort bekommst du von ihm; beim nächsten Anmelden musst du ein eigenes Passwort festlegen.
+
+Alle bisherigen Anmeldungen wurden beendet.
+
+Warst du das nicht oder hast du das nicht erwartet, wende dich bitte an deinen Verein.`,
+        });
+      } catch (e) {
+        req.log.error({ err: e, benutzer_id: ziel.id }, 'Benachrichtigung über Passwort-Reset nicht versandt');
+      }
+    }
     return { id: ziel.id, startpasswort: start, muss_passwort_aendern: true };
   });
 }
