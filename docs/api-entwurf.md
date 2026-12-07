@@ -229,6 +229,23 @@ Die Rolle „Administrator“ prüft der Server nicht selbst bei DokuMe (nur die
 Mit `NUR_DOKUME_REGISTRIERUNG=true` (Standard) antworten `POST /v2/auth/registrieren` und Einladungen für noch nicht vorhandene Konten
 (`POST /einladungen`, `POST /auth/einladung-annehmen` ohne Passwort) mit 410 `registrierung_nur_dokume`.
 
+**Passwort vergessen über DokuMe** (öffentlich; zweiter Weg neben `POST /auth/passwort-vergessen`, der unverändert sofort wirkt). Die DokuMe-Identität
+stellt dieselbe Strecke fest wie die Registrierung; weil der Server sie nicht selbst prüfen kann, gilt das neue Passwort erst nach
+`DOKUME_RESET_STUNDEN` (Standard 24), bis dahin das alte.
+1. `POST /v2/passwort-vergessen/dokume { passwort_neu }` → 201 `{ auftrag, gueltig_bis }` (15 Min., nur im Speicher; das Passwort liegt nur gehasht darin).
+   400 `passwort_zu_kurz` / `passwort_zu_lang`, 429 bei zu vielen offenen Aufträgen.
+2. Die Browser-Erweiterung schickt den Auftrag wie bei der Registrierung an `POST /v2/registrierung/dokume { auftrag, person: { dokume_benutzer_id }, konto_vereine, … }`
+   (Vereinsangaben werden hier ignoriert) → 201 `{ passwort_reset: true, wirksam_ab, vereine: [] }`; 403 `auftrag_ungueltig`;
+   503 `mail_fehlgeschlagen` (Warn-Mail nicht zustellbar, Antrag verworfen).
+3. Die Seite fragt `GET /v2/registrierung/stand?auftrag=` → `{ status: 'offen' }` bzw. `{ status: 'fertig', passwort_reset: true, wirksam_ab }`.
+Antworten aus 2./3. sind gleich, ob es zur DokuMe-ID ein Konto gibt oder nicht. In Frage kommen nur aktive Konten mit `benutzer.dokume_benutzer_id`.
+Ein Antrag (`dokume_passwort_antraege`) ersetzt einen offenen; höchstens 3 je Konto in 24 h (darüber still ignoriert). Sofort geht eine Mail an die
+Adresse des Kontos (falls vorhanden): Zeitpunkt (Europe/Berlin) und Abbruch-Link `<PUBLIC_BASE_URL>/dokume-reset-abbrechen#token=…`, nie das Passwort.
+`POST /v2/passwort-vergessen/dokume/abbrechen { token }` → 200 `{ ok: true, abgebrochen }` (Antrag verworfen, Link verbraucht); 401 `link_ungueltig`.
+Aktivierung träge beim nächsten `POST /auth/login` bzw. `/auth/pin` mit dieser Kennung nach Fristablauf: Passwort gesetzt, Fehlversuche/Sperre/PIN
+zurück, `muss_passwort_aendern = false`, alle Sitzungen widerrufen (Back-Channel-Logout an die Apps); die Anmeldung gilt dann schon mit dem neuen Passwort.
+Jede andere Passwortänderung (Mail-Reset, Passwortwechsel, Startpasswort) verwirft einen offenen Antrag (Trigger).
+
 **DokuMe-Verknüpfung des Vereins** – `GET /v2/dokume/verein?verein_id=` (App-Token, Scope `vereine:lesen`) → `{ verein_id, name, dokume_profil }`.
 `vereine.dokume_profil` (DokuMe-Vereinsnummer, eindeutig) setzt der erste DokuMe-Import; danach fest: ein Import mit anderem `profil` → 409
 `dokume_fremder_verein`, dieselbe Nummer an einem zweiten Verein → 409 `dokume_profil_vergeben`. Die Apps übernehmen sie von hier (führend).

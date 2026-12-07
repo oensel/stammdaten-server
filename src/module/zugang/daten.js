@@ -164,3 +164,37 @@ export const anwendungAendern = (db, a) => db.query(
   [a.schluessel, a.name, a.scopes, a.clientScopes, a.lizenzArten, a.redirectUris, a.port, a.url, a.aktiv, a.jetzt]);
 export const freigabeSetzen = async (db, { anwendungId, vereinId }) => (await db.query('insert into anwendung_vereine (anwendung_id, verein_id) values ($1,$2) on conflict do nothing', [anwendungId, vereinId])).rowCount === 1;
 export const freigabeEntfernen = async (db, { anwendungId, vereinId }) => (await db.query('delete from anwendung_vereine where anwendung_id = $1 and verein_id = $2', [anwendungId, vereinId])).rowCount === 1;
+
+// ---- Passwort vergessen über DokuMe (Migration 063) ----
+export const kontoFuerDokumeReset = (db, dokumeId) => eine(db,
+  `select id, benutzername, email from benutzer where dokume_benutzer_id = $1 and aktiv and geloescht_am is null and anonymisiert_am is null for update`, [dokumeId]);
+export const dokumeAntraegeSeit = async (db, { id, seit }) => (await eine(db,
+  'select count(*)::int n from dokume_passwort_antraege where benutzer_id = $1 and beantragt_am > $2', [id, seit])).n;
+/** Offenen Antrag ersetzen: alter Antrag und seine Abbruch-Links werden verworfen. */
+export async function dokumeAntragAnlegen(db, { id, hash, jetzt, wirksamAb }) {
+  await db.query(`update dokume_passwort_antraege set status = 'verworfen', erledigt_am = $2 where benutzer_id = $1 and status = 'offen'`, [id, jetzt]);
+  await db.query(`update einmal_tokens set benutzt_am = $2 where benutzer_id = $1 and zweck = 'dokume_reset_abbrechen' and benutzt_am is null`, [id, jetzt]);
+  return eine(db, 'insert into dokume_passwort_antraege (benutzer_id, passwort_hash, beantragt_am, wirksam_ab) values ($1,$2,$3,$4) returning id, wirksam_ab', [id, hash, jetzt, wirksamAb]);
+}
+export const dokumeAntragAbbrechen = async (db, { id, jetzt }) => (await db.query(
+  `update dokume_passwort_antraege set status = 'abgebrochen', erledigt_am = $2 where benutzer_id = $1 and status = 'offen'`, [id, jetzt])).rowCount;
+/** Fällige Anträge sperren und als aktiviert markieren (vor dem Passwort, sonst verwirft sie der Trigger). Nur für die Kennung, wenn angegeben. */
+export const dokumeFaelligeAktivieren = async (db, { jetzt, kennung = null }) => (await db.query(
+  `update dokume_passwort_antraege a set status = 'aktiviert', erledigt_am = $1
+     from benutzer b
+    where a.benutzer_id = b.id and a.status = 'offen' and a.wirksam_ab <= $1
+      and ($2::text is null or lower(b.benutzername) = lower($2) or lower(b.email) = lower($2))
+      and b.aktiv and b.geloescht_am is null
+   returning a.benutzer_id, a.passwort_hash`, [jetzt, kennung])).rows;
+export const passwortAusDokumeSetzen = (db, { id, hash, jetzt }) => db.query(
+  `update benutzer set passwort_hash = $2, muss_passwort_aendern = false, pin_fehlversuche = 0, pin_hash = null, passwort_von_eltern = false,
+          fehlversuche = case when ist_super_admin then fehlversuche else 0 end, gesperrt_bis = case when ist_super_admin then gesperrt_bis end,
+          passwort_geaendert_am = $3, geaendert_am = $3 where id = $1`, [id, hash, jetzt]);
+export const abbruchLinkAnlegen = (db, { id, hash, bis }) => db.query(
+  `insert into einmal_tokens (benutzer_id, zweck, token_hash, laeuft_ab_am) values ($1, 'dokume_reset_abbrechen', $2, $3)`, [id, hash, bis]);
+/** Abbruch-Link einlösen (atomar, einmal) → benutzer_id oder undefined */
+export const abbruchLinkVerbrauchen = async (db, { hash, jetzt }) => (await eine(db,
+  `update einmal_tokens set benutzt_am = $2 where token_hash = $1 and zweck = 'dokume_reset_abbrechen' and benutzt_am is null and laeuft_ab_am > $2
+   returning benutzer_id`, [hash, jetzt]))?.benutzer_id;
+export const dokumeAntragVerwerfen = (db, { antrag, jetzt }) => db.query(
+  `update dokume_passwort_antraege set status = 'verworfen', erledigt_am = $2 where id = $1 and status = 'offen'`, [antrag, jetzt]);

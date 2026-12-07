@@ -56,7 +56,17 @@ export default function routen(v2) {
         konto_vereine: { type: 'array', minItems: 1, maxItems: 500, items: { type: 'object', required: ['profil'], properties: { profil, name: { type: 'string', maxLength: 200 } } } },
       }, ['auftrag', 'person', 'konto_vereine']),
     },
-    handler: (ctx, db, { body }) => dienst.registrierungAusDokume(ctx, db, body),
+    handler: (ctx, db, { body, cfg, konten }) => dienst.registrierungAusDokume(ctx, db, body, { cfg, konten }),
+  });
+  // Passwort vergessen über DokuMe: Start (Auftrag für die Erweiterung, die wie bei der Registrierung POST /registrierung/dokume schickt;
+  // Stand über GET /registrierung/stand) und Abbruch per Mail-Link. Aktivierung nach Frist: träge in /auth/login.
+  v2({
+    method: 'POST', url: '/passwort-vergessen/dokume', status: 201, oeffentlich: true, schema: { body: objekt({ passwort_neu: { type: 'string', maxLength: 200 } }, ['passwort_neu']) },
+    handler: (ctx, db, { body }) => dienst.passwortResetStarten(ctx, db, { passwort: body.passwort_neu }),
+  });
+  v2({
+    method: 'POST', url: '/passwort-vergessen/dokume/abbrechen', oeffentlich: true, schema: { body: objekt({ token }, ['token']) },
+    handler: (ctx, db, { body }) => dienst.dokumeResetAbbrechen(ctx, db, body),
   });
   v2({
     method: 'POST', url: '/auth/konto-bestaetigen', oeffentlich: true, schema: { body: objekt({ token, passwort_neu: { type: 'string', maxLength: 200 } }, ['token', 'passwort_neu']) },

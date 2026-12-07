@@ -138,10 +138,16 @@ export const zweiterFaktor = (pool, cfg) => {
   };
 };
 
+/** Passwort vergessen über DokuMe: fällige Anträge (für die Kennung) aktivieren und die Apps per Back-Channel abmelden. Brücke für /auth/login. */
+export const dokumeResetFaellig = (app) => async (kennung) => {
+  const aus = await zugang.dokumeResetAktivieren(systemCtx('auth', { jetzt: app.cfg.uhr() }), app.pool, { kennung, sitzungenBeenden: (c, id) => widerrufeAlle(c, id) });
+  for (const { benutzer_id, sids } of aus) app.sitzungBeendet(benutzer_id, sids);
+};
+
 /** Kontodienste, die das Modul personen braucht, ohne zugang zu importieren (kein Pfeil dorthin); wie `adresseVon` beim Mailversand. */
 const konten = (app) => ({
   adminsVon: ladeVereinsAdmins, zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen, aktiv: kontoAktiv,
-  sitzungenBeenden: (c, id) => widerrufeAlle(c, id), adressen: zugang.sichereAdressen, elternPasswort: zugang.passwortVonElternGesetzt,
+  sitzungenBeenden: (c, id) => widerrufeAlle(c, id), mail: (m) => app.mailer.send(m), link: (pfad, token) => link(app.cfg, pfad, token), adressen: zugang.sichereAdressen, elternPasswort: zugang.passwortVonElternGesetzt,
   anlegen: zugang.kontoFuerPersonAnlegen, adresse: zugang.bestaetigungsAdresse, linkAnlegen: zugang.bestaetigungAnlegen,
   senden: (an, token) => app.mailer.send({
     to: an, subject: 'Zugang bestätigen',

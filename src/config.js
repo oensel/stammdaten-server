@@ -31,6 +31,8 @@ export function loadConfig(overrides = {}) {
     publicBaseUrl: env('PUBLIC_BASE_URL', 'http://127.0.0.1:4000').replace(/\/+$/, ''),
     smtp: { host: process.env.SMTP_HOST || '', port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true', user: process.env.SMTP_USER || '', password: process.env.SMTP_PASSWORD || '', from: process.env.SMTP_FROM || '"Stammdaten" <no-reply@stammdaten.local>' },
     resetStunden: Number(env('RESET_STUNDEN', '1')),
+    // Passwort vergessen über DokuMe: Wartezeit, bis das neue Passwort gilt (der Besitzer kann per Mail-Link abbrechen)
+    dokumeResetStunden: Number(process.env.DOKUME_RESET_STUNDEN || 24),
     einladungTage: Number(env('EINLADUNG_TAGE', '7')),
     // Neue Konten nur über die Registrierung mit DokuMe (/v2/registrierung, Entscheidung 2026-12-04); QR-Selbstregistrierung und
     // Einladungen für noch nicht vorhandene Konten → 410. Bestehende Konten können weiter eingeladen werden / per QR beitreten.
