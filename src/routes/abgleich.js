@@ -54,7 +54,7 @@ export default async function abgleichRoutes(app) {
     if (s.has('mitglieder:lesen')) {
       tabellen.push({
         name: 'mitglieder',
-        sql: `select id, mitgliedsnr, vorname, nachname, ${s.has('mitglieder:person') ? 'geburtsdatum,' : ''} djb_id, status, geloescht_am, anonymisiert_am, ${X} as _x
+        sql: `select id, mitgliedsnr, vorname, nachname, ${s.has('mitglieder:person') ? 'geburtsdatum,' : ''} ${s.has('mitglieder:kontakt') ? 'email,' : ''} djb_id, status, geloescht_am, anonymisiert_am, ${X} as _x
                 from mitglieder where verein_id = $1`,
       });
     }
@@ -98,7 +98,7 @@ export default async function abgleichRoutes(app) {
       antwort[t.name] = ergebnis[i].rows.map(({ _x, ...zeile }) => {
         // ohne Scope mitglieder:ausgetretene nur der Hinweis „ausgetreten“ (kein Name), damit die App den Eintrag deaktivieren kann
         if (t.name === 'mitglieder' && !ausgetretene && zeile.status === 'ausgetreten') {
-          return { ...zeile, vorname: null, nachname: null, ...('geburtsdatum' in zeile ? { geburtsdatum: null } : {}) };
+          return { ...zeile, vorname: null, nachname: null, ...('geburtsdatum' in zeile ? { geburtsdatum: null } : {}), ...('email' in zeile ? { email: null } : {}) };
         }
         return zeile;
       });

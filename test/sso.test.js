@@ -2,7 +2,7 @@
 import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createLocalJWKSet, jwtVerify } from 'jose';
-import { CLIENT, neueApp } from './helper.js';
+import { CLIENT, PW, neueApp } from './helper.js';
 
 let t; let jcDemo; let zweit; let adminId;
 const cookieAus = (r) => /sd_refresh=([^;]*)/.exec(r.headers['set-cookie'] || '')?.[1];
@@ -169,6 +169,26 @@ describe('Logout und Back-Channel', () => {
     const sids = erhalten.map((e) => JSON.parse(Buffer.from(e.body.logout_token.split('.')[1], 'base64url').toString()).sid).sort();
     const erwartet = [(await t.pruefe(a.body.access_token)).payload.sid, (await t.pruefe(b.body.access_token)).payload.sid].sort();
     expect(sids).toEqual(erwartet);
+  });
+
+  it('Passwortwechsel meldet die übrigen Sitzungen per Back-Channel ab, auch bei einer App für alle (Hajime-Pro)', async () => {
+    await t.pool.query(`update anwendungen set backchannel_url = $1 where schluessel = 'hajime-pro'`, [`http://127.0.0.1:${port}/hajime`]);
+    await t.api('POST', '/auth/logout', { alle_geraete: true }, (await t.login('trainer1', web)).body.access_token);
+    await t.app.backchannelFertig();
+    erhalten.length = 0;
+    const a = await t.login('trainer1', web); const b = await t.login('trainer1', web);
+    const neu = `${PW}-Neu!9x`;
+    const r = await t.api('PATCH', '/ich', { passwort_alt: PW, passwort_neu: neu }, a.body.access_token);
+    expect(r.status).toBe(200);
+    await t.app.backchannelFertig();
+    const sidB = (await t.pruefe(b.body.access_token)).payload.sid;
+    const sidA = (await t.pruefe(a.body.access_token)).payload.sid;
+    const an = (url) => erhalten.filter((e) => e.url === url).map((e) => JSON.parse(Buffer.from(e.body.logout_token.split('.')[1], 'base64url').toString()).sid);
+    expect(an('/hajime')).toEqual([sidB]); // die eigene Sitzung (a) bleibt
+    expect(an('/hajime')).not.toContain(sidA);
+    await t.pool.query(`update anwendungen set backchannel_url = null where schluessel = 'hajime-pro'`);
+    await t.api('PATCH', '/ich', { passwort_alt: neu, passwort_neu: PW }, a.body.access_token);
+    await t.app.backchannelFertig();
   });
 
   it('App ohne backchannel_url wird übersprungen (kein Fehler)', async () => {

@@ -79,12 +79,13 @@ export default async function benutzerRoutes(app) {
     if (!admin && (ziel.rolle !== 'mitglied' || ziel.rechte > 0 || await hatSonderrechte(pool, ziel.id))) throw forbidden('Trainer dürfen nur Schüler-Zugänge zurücksetzen', 'konto_geschuetzt');
     if (ziel.id === claims.sub) throw forbidden('Das eigene Passwort bitte unter „Mein Konto“ ändern', 'eigenes_konto');
     const start = startpasswort();
-    await tx(pool, async (db) => {
+    const beendet = await tx(pool, async (db) => {
       await db.query(
         `update benutzer set passwort_hash = $2, muss_passwort_aendern = true, pin_hash = null, fehlversuche = 0, pin_fehlversuche = 0, gesperrt_bis = null,
                 geaendert_am = now(), geaendert_von = $3 where id = $1`, [ziel.id, await hashSecret(start), claims.sub]);
-      await widerrufeAlle(db, ziel.id);
+      return widerrufeAlle(db, ziel.id);
     });
+    app.sitzungBeendet(ziel.id, beendet);
     return { id: ziel.id, startpasswort: start, muss_passwort_aendern: true };
   });
 }

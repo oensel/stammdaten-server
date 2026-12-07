@@ -30,7 +30,7 @@ async function alles(limit, seit = '') {
 }
 
 describe('GET /v1/abgleich', () => {
-  it('Vollabgleich: Mitglieder, Gruppen, Graduierungen, Lizenzen – ohne Kontakt-/Adressdaten, nur erlaubte Lizenzarten', async () => {
+  it('Vollabgleich: Mitglieder (mit E-Mail, Scope mitglieder:kontakt – aber ohne Anschrift), Gruppen, Graduierungen, Lizenzen, nur erlaubte Lizenzarten', async () => {
     const m = (await t.pool.query(`select id from mitglieder where verein_id = $1 and mitgliedsnr = 1`, [verein])).rows[0].id;
     const g = (await t.pool.query(`insert into gruppen (verein_id, name, trainingszeiten) values ($1, 'Kinder', 'Mo 17:00') returning id`, [verein])).rows[0].id;
     await t.pool.query(`insert into mitglied_gruppen (verein_id, mitglied_id, gruppe_id) values ($1,$2,$3)`, [verein, m, g]);
@@ -44,8 +44,9 @@ describe('GET /v1/abgleich', () => {
     expect(r.body.mehr).toBe(false);
     expect(r.body.mitglieder.length).toBeGreaterThanOrEqual(5);
     const lena = r.body.mitglieder.find((x) => x.id === m);
-    expect(Object.keys(lena).sort()).toEqual(['anonymisiert_am', 'djb_id', 'geburtsdatum', 'geloescht_am', 'id', 'mitgliedsnr', 'nachname', 'status', 'vorname']);
-    expect(JSON.stringify(r.body)).not.toContain('geheim@example.org');
+    expect(Object.keys(lena).sort()).toEqual(['anonymisiert_am', 'djb_id', 'email', 'geburtsdatum', 'geloescht_am', 'id', 'mitgliedsnr', 'nachname', 'status', 'vorname']);
+    expect(lena.email).toBe('geheim@example.org');
+    expect(JSON.stringify(r.body)).not.toContain('Weg 1'); // Anschrift gehört nicht zum Abgleich
     expect(r.body.gruppen).toEqual([{ id: g, name: 'Kinder', sortierung: 0, trainingszeiten: 'Mo 17:00', geloescht_am: null }]);
     expect(r.body.mitglied_gruppen).toEqual([{ mitglied_id: m, gruppe_id: g, geloescht_am: null }]);
     expect(r.body.graduierungen).toMatchObject([{ mitglied_id: m, art: 'kyu', stufe: 6, datum: '2024-05-01', quelle: 'import', geloescht_am: null }]);
@@ -131,5 +132,19 @@ describe('GET /v1/abgleich', () => {
     // limit außerhalb 1..1000 → 400
     expect((await abgleich('&limit=0')).status).toBe(400);
     expect((await abgleich('&limit=1001')).status).toBe(400);
+  });
+});
+
+describe('GET /v1/abgleich: E-Mail nur mit Scope mitglieder:kontakt', () => {
+  it('ohne den Scope fehlt das Feld', async () => {
+    await t.pool.query(`update anwendungen set client_scopes = array_remove(client_scopes, 'mitglieder:kontakt') where schluessel = $1`, [CLIENT]);
+    try {
+      const r = await abgleich();
+      expect(r.status).toBe(200);
+      expect(r.body.mitglieder.length).toBeGreaterThan(0);
+      expect(r.body.mitglieder.every((x) => !('email' in x))).toBe(true);
+    } finally {
+      await t.pool.query(`update anwendungen set client_scopes = array_append(client_scopes, 'mitglieder:kontakt') where schluessel = $1 and not ('mitglieder:kontakt' = any(client_scopes))`, [CLIENT]);
+    }
   });
 });

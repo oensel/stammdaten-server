@@ -91,6 +91,7 @@ export default async function ichRoutes(app) {
       }
     }
     if (!sets.length) return { ok: true };
+    let beendet = [];
     try {
       await tx(pool, async (db) => {
         werte.push(u.id);
@@ -98,12 +99,13 @@ export default async function ichRoutes(app) {
         // Links an die alte Adresse dürfen die neue nie bestätigen
         if (sets.includes('email_bestaetigt_am = null')) await db.query('update einmal_tokens set benutzt_am = now() where benutzer_id = $1 and benutzt_am is null', [u.id]);
         // andere Anmeldungen (andere Geräte) enden bei Passwortwechsel; die aktuelle (sid) bleibt
-        if (passwortGeaendert) await widerrufeAlle(db, u.id, claims.sid);
+        if (passwortGeaendert) beendet = await widerrufeAlle(db, u.id, claims.sid);
       });
     } catch (e) {
       if (e.code === '23505') throw conflict('Diese E-Mail-Adresse wird schon verwendet', 'email_vergeben');
       throw e;
     }
+    if (beendet.length) app.sitzungBeendet(u.id, beendet);
     if (neueMail) {
       const t = await erzeugeEinmalToken(pool, { benutzerId: u.id, zweck: 'email_bestaetigung', stunden: 48 });
       await app.mailer.send({ to: neueMail, subject: 'E-Mail-Adresse bestätigen', text: `Bitte bestätige deine E-Mail-Adresse:\n\n${link(app.cfg, 'email-bestaetigen', t)}\n` });
@@ -118,14 +120,15 @@ export default async function ichRoutes(app) {
     const claims = await pruefeBearer(app, req, { erlaubeMussPasswort: true });
     const u = await lade(claims.sub);
     await pruefePasswort(u, req.body.passwort);
-    await tx(pool, async (db) => {
+    const beendet = await tx(pool, async (db) => {
       await db.query(
         `update benutzer set geloescht_am = now(), aktiv = false, passwort_hash = null, pin_hash = null, geaendert_am = now() where id = $1`, [u.id]);
       await db.query(`update benutzer_vereine set geloescht_am = now() where benutzer_id = $1 and geloescht_am is null`, [u.id]);
       await beendeKontorechte(db, claims);
       await auditiere(db, claims, { aktion: 'recht_entzogen', objekt_art: 'benutzer', objekt_id: u.id, grund: 'Konto selbst gelöscht' });
-      await widerrufeAlle(db, u.id);
+      return widerrufeAlle(db, u.id);
     });
+    app.sitzungBeendet(u.id, beendet);
     return reply.code(204).send();
   });
 }
