@@ -59,3 +59,17 @@ it('7.1: GET /v1/anwendungen bleibt vertragsgleich', async () => {
   expect(r.status).toBe(200);
   for (const a of r.body) expect(Object.keys(a).sort()).toEqual(['icon', 'name', 'schluessel', 'url']);
 });
+
+it('fuer_alle: Hajime-Pro steht nur im eigenen Token in jedem Verein der Person; Tokens anderer Apps bleiben unverändert', async () => {
+  await q(`delete from anwendung_vereine av using anwendungen a where a.id = av.anwendung_id and a.schluessel = 'hajime-pro'`);
+  expect((await q(`select schluessel from anwendungen where fuer_alle`)).map((x) => x.schluessel)).toEqual(['hajime-pro']);
+  const hajime = (await t.pruefe((await t.login('trainer1', { client_id: 'hajime-pro' })).body.access_token, 'hajime-pro')).payload;
+  const vereine = Object.values(hajime.vereine);
+  expect(vereine.length).toBeGreaterThan(0);
+  for (const v of vereine) expect(Object.keys(v.apps)).toContain('hajime-pro');
+  expect([hajime.aud].flat()).toContain('hajime-pro');
+  // Kyu: weder in aud noch in apps – das Token bleibt vertragsgleich
+  const kyu = (await t.pruefe((await t.login('trainer1')).body.access_token)).payload;
+  expect([kyu.aud].flat()).not.toContain('hajime-pro');
+  for (const v of Object.values(kyu.vereine)) expect(Object.keys(v.apps)).not.toContain('hajime-pro');
+});

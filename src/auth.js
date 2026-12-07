@@ -133,14 +133,15 @@ export async function ladeBenutzerObjekt(db, benutzerId, anwendung, aktivVereinI
 
 /**
  * SSO-Claim `vereine` (docs/sso-entscheidung.md 2): Map verein_id → { name, rolle, rechte, mitglied_id, mitglied_ids, apps: { schluessel: scope } }.
- * apps = aktive Apps aus anwendung_vereine für den Verein, scope = Benutzer-Scopes ∩ anwendungen.scopes. Vereine ohne freigegebene App fehlen.
+ * apps = aktive Apps aus anwendung_vereine für den Verein (plus die anfragende App, wenn sie anwendungen.fuer_alle hat: sie gilt dann in jedem Verein der Person – nur in Tokens, die sie selbst anfordert, damit sich die Tokens der anderen Apps nicht ändern), scope = Benutzer-Scopes ∩ anwendungen.scopes. Vereine ohne freigegebene App fehlen.
  * Liefert { vereine, aud } (aud = alle Apps, die die Person in mindestens einem Verein nutzen darf).
  */
-export async function ladeVereineMap(db, benutzer) {
+export async function ladeVereineMap(db, benutzer, anfragendeApp = null) {
   const z = await ladeZugehoerigkeiten(db, benutzer.id);
   const apps = z.length ? (await db.query(
-    `select av.verein_id, a.schluessel, a.scopes from anwendung_vereine av join anwendungen a on a.id = av.anwendung_id and a.aktiv
-      where av.verein_id = any($1::uuid[]) order by a.schluessel`, [z.map((x) => x.verein_id)])).rows : [];
+    `select v.verein_id, a.schluessel, a.scopes from unnest($1::uuid[]) as v(verein_id)
+       join anwendungen a on a.aktiv and ((a.fuer_alle and a.schluessel = $2) or exists (select 1 from anwendung_vereine av where av.anwendung_id = a.id and av.verein_id = v.verein_id))
+      order by a.schluessel`, [z.map((x) => x.verein_id), anfragendeApp])).rows : [];
   const vereine = {}; const aud = new Set();
   for (const x of z) {
     const meine = apps.filter((a) => a.verein_id === x.verein_id);
@@ -200,7 +201,7 @@ export async function stelleAus(app, db, { benutzer, kontext, anwendung, sitzung
   // Anmeldungen ohne zweiten Faktor (vor der Pflicht, vor der Ernennung) lassen sich weder erneuern noch in einen Kontext wechseln
   if (benutzer.ist_super_admin && cfg.zweiFaktorPflicht && !ins.rows[0].mfa) throw unauthorized('Bitte mit zweitem Faktor neu anmelden', 'zweiter_faktor_noetig');
   if (prevId) await db.query('update refresh_tokens set ersetzt_durch = $2 where id = $1', [prevId, ins.rows[0].id]);
-  const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer);
+  const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer, anwendung.schluessel);
   const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo });
   const benutzerObjekt = await ladeBenutzerObjekt(db, benutzer.id, anwendung, kontext.verein_id);
   return {

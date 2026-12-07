@@ -38,8 +38,9 @@ export function registriereBackchannel(app) {
       const apps = (await app.pool.query(
         `select a.schluessel, a.backchannel_url from anwendungen a
           where a.aktiv and a.backchannel_url is not null
-            and exists (select 1 from anwendung_vereine av join benutzer_vereine bv on bv.verein_id = av.verein_id
-                         where av.anwendung_id = a.id and bv.benutzer_id = $1 and bv.status = 'freigegeben' and bv.geloescht_am is null)`,
+            -- fuer_alle (Migration 062): die App steht ohne Freigabe je Verein im Token, also erfährt sie auch jedes Sitzungsende
+            and (a.fuer_alle or exists (select 1 from anwendung_vereine av join benutzer_vereine bv on bv.verein_id = av.verein_id
+                         where av.anwendung_id = a.id and bv.benutzer_id = $1 and bv.status = 'freigegeben' and bv.geloescht_am is null))`,
         [benutzerId])).rows;
       await Promise.all(apps.flatMap((a) => sids.map((sid) => senden(a, benutzerId, sid))));
     })().catch((e) => app.log.warn({ fehler: e.message }, 'Back-Channel-Logout fehlgeschlagen')).finally(() => laufend.delete(p));

@@ -48,19 +48,20 @@ export default async function einmalRoutes(app) {
   }, async (req) => {
     const t = await liesEinmalToken(pool, req.body.token, 'passwort_reset');
     if (!t) throw unauthorized(UNGUELTIG, 'link_ungueltig');
-    const u = (await pool.query('select id, benutzername from benutzer where id = $1 and aktiv and geloescht_am is null', [t.benutzer_id])).rows[0];
+    const u = (await pool.query('select id, benutzername, passwort_hash is not null as hat_passwort from benutzer where id = $1 and aktiv and geloescht_am is null', [t.benutzer_id])).rows[0];
     if (!u) throw unauthorized(UNGUELTIG, 'link_ungueltig');
-    if (cfg.nurDokumeRegistrierung && !u.passwort_hash) throw NUR_DOKUME(); // Einladung für ein neues Konto
+    if (cfg.nurDokumeRegistrierung && !u.hat_passwort) throw NUR_DOKUME(); // Einladung für ein neues Konto
     pruefeNeuesPasswort(req.body.passwort_neu, u.benutzername); // vor dem Verbrauchen: Tippfehler kosten den Link nicht
     const hash = await hashSecret(req.body.passwort_neu);
-    await tx(pool, async (db) => {
+    const beendet = await tx(pool, async (db) => {
       if (!(await verbrauche(db, t.id))) throw unauthorized(UNGUELTIG, 'link_ungueltig');
       await db.query(
         `update benutzer set passwort_hash = $2, muss_passwort_aendern = false, pin_fehlversuche = 0, pin_hash = null, passwort_von_eltern = false,
                 fehlversuche = case when ist_super_admin then fehlversuche else 0 end, gesperrt_bis = case when ist_super_admin then gesperrt_bis end,
                 email_bestaetigt_am = coalesce(email_bestaetigt_am, now()), passwort_geaendert_am = now(), geaendert_am = now() where id = $1`, [u.id, hash]);
-      await widerrufeAlle(db, u.id);
+      return widerrufeAlle(db, u.id);
     });
+    app.sitzungBeendet(u.id, beendet); // auch die Apps (Back-Channel) melden die alten Anmeldungen ab
     return { ok: true };
   });
 
