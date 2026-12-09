@@ -54,6 +54,7 @@ export async function einladen(ctx, db, b, { cfg, fremd }) {
   const appUrl = String(anw?.url || cfg.publicBaseUrl).replace(/\/+$/, '');
   const nutzlast = { selbst: direkt ? b.empfaenger_id : null, kinder: b.kinder_ids, anrede: b.anrede };
 
+  const ablauf = new Date(ctx.jetzt.getTime() + cfg.einladungTage * 86_400_000);
   const token = await inTransaktion(db, async (c) => {
     let u = await daten.kontoZurAdresse(c, mail);
     // Ein Konto mit Passwort, dessen Adresse nie bestätigt wurde, könnte jemand anderem gehören: nicht mit Kindern verknüpfen
@@ -61,16 +62,19 @@ export async function einladen(ctx, db, b, { cfg, fremd }) {
     if (!u) u = await daten.lernzugangKontoAnlegen(c, { benutzername: `lernzugang-${sha256(neuesToken()).slice(0, 8)}`, mail });
     const t = neuesToken();
     await daten.lernzugangTokenAnlegen(c, {
-      benutzerId: u.id, vereinId: b.verein_id, hash: sha256(t), ablauf: new Date(ctx.jetzt.getTime() + cfg.einladungTage * 86_400_000), nutzlast,
+      benutzerId: u.id, vereinId: b.verein_id, hash: sha256(t), ablauf, nutzlast,
     });
     return t;
   });
+  const link = `${appUrl}/#lernzugang=${token}`;
+  // versand 'link': keine Mail, die App zeigt Link und QR-Code (Direktzugang am Handy); der Link ist derselbe Einmal-Link
+  if (b.versand === 'link') return { ok: true, link, gueltig_bis: ablauf.toISOString() };
   const text = einladungstext({ anrede: b.anrede, empfaenger: direkt ? vorname(b.empfaenger_id) : null, kinder: b.kinder_ids.map(vorname) });
   await fremd.mail({
     to: mail, subject: `Einladung zum Lernen – ${verein.name}`,
-    text: `${text.anrede}\n\n${text.text}\n\nDer Link gilt ${cfg.einladungTage} Tage und lässt sich einmal verwenden:\n\n${appUrl}/#lernzugang=${token}\n\nDein Trainer-Team von ${verein.name}\n`,
+    text: `${text.anrede}\n\n${text.text}\n\nDer Link gilt ${cfg.einladungTage} Tage und lässt sich einmal verwenden:\n\n${link}\n\nDein Trainer-Team von ${verein.name}\n`,
   });
-  return { ok: true };
+  return { ok: true, link, gueltig_bis: ablauf.toISOString() };
 }
 
 export async function einloesen(ctx, db, { token, client_id: clientId, client_typ: clientTyp, geraet }, { cfg, fremd }) {

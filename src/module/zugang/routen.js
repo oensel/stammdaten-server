@@ -120,6 +120,7 @@ export default function routen(v2) {
         verein_id: uuid, email: { type: 'string', format: 'email', maxLength: 200 }, anrede: { type: 'string', enum: ['direkt', 'eltern'] },
         empfaenger_id: { anyOf: [uuid, { type: 'null' }] }, elternteil_id: { anyOf: [uuid, { type: 'null' }] },
         kinder_ids: { type: 'array', maxItems: 10, uniqueItems: true, items: uuid },
+        versand: { type: 'string', enum: ['mail', 'link'] },
       }, ['verein_id', 'email', 'anrede', 'kinder_ids']),
     },
     handler: (ctx, db, { body, cfg, fremd }) => lernzugang.einladen(ctx, db, body, { cfg, fremd }),
