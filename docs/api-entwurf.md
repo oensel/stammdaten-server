@@ -375,7 +375,7 @@ Ein Trainer lädt in Kyu-Manager-Pro per E-Mail ein; Kyu prüft Recht, Adresse u
   Nur App-Token mit Scope `lernzugang:einladen` (Migration 064, nur Kyu-Manager-Pro; Benutzer bekommen ihn nie) und freigegebenem Verein.
   Alle genannten Mitglieder müssen die Adresse tragen (`422 email_abweichend`). Zur Adresse wird ein Konto ohne Passwort angelegt (auch bei
   `NUR_DOKUME_REGISTRIERUNG`: es ist kein Registrierungsweg, sondern ein Lernzugang) oder das vorhandene genutzt; ein Konto **mit Passwort und unbestätigter
-  Adresse** wird abgelehnt (`409 konto_unbestaetigt`). Einmal-Link (`einmal_tokens.zweck = 'lernzugang'`, `nutzlast`, `EINLADUNG_TAGE`) per Mail an die Adresse,
+  Adresse** wird abgelehnt (`409 konto_unbestaetigt`). Zugangslink (`einmal_tokens.zweck = 'lernzugang'`, `nutzlast`, `LERNZUGANG_TAGE`, 0 = dauerhaft, neue Einladung widerruft) per Mail an die Adresse,
   Anrede nur mit Vornamen; der Link zeigt auf die App (`anwendungen.url` + `/#lernzugang=<token>`).
 - `POST /v2/auth/lernzugang-einloesen` `{token, client_id, client_typ?, geraet?}` (öffentlich; Link einmal gültig): verknüpft das Konto mit dem Verein (Rolle `mitglied`,
   bestehende Rolle bleibt), bei „direkt“ mit dem eigenen Mitglied (nur wenn frei) und mit den Kindern (`erziehungsberechtigte` für die Claims `mitglied_ids`
