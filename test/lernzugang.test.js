@@ -25,7 +25,7 @@ const einloesen = (token, extra = {}) => t.api('POST', '/v2/auth/lernzugang-einl
 const claims = async (r) => (await t.pruefe(r.body.access_token)).payload;
 
 describe('Einladung', () => {
-  it('Elternteil direkt, Kinder in der Einladung: Mail mit Vornamen, Verknüpfung erst beim Einlösen, Link nur einmal', async () => {
+  it('Elternteil direkt, Kinder in der Einladung: Mail mit Vornamen, Verknüpfung erst beim Einlösen, Link wiederverwendbar', async () => {
     const mail = 'berger@example.org';
     const papa = await mitglied('Thomas', '1983-03-01', mail), mia = await mitglied('Mia', '2015-05-01', mail), ben = await mitglied('Ben', '2017-08-20', mail);
     const r = await einladen({ email: 'Berger@Example.org', anrede: 'direkt', empfaenger_id: papa, kinder_ids: [mia, ben], elternteil_id: papa });
@@ -46,8 +46,22 @@ describe('Einladung', () => {
     expect(c.mitglied_id).toBe(papa);
     expect([...c.mitglied_ids].sort()).toEqual([papa, mia, ben].sort());
     expect(c.rolle).toBe('mitglied');
-    expect((await t.pool.query(`select count(*)::int n from personen_zugriffe z join mitglieder m on m.person_id = z.person_id where m.id = any($1) and z.art = 'erziehungsberechtigt' and z.umfang = 'lesen'`, [[mia, ben]])).rows[0].n).toBe(2);
+    expect((await t.pool.query(`select count(*)::int n from personen_zugriffe z join mitglieder m on m.person_id = z.person_id where m.id = any($1) and z.art = 'erziehungsberechtigt' and z.umfang = 'lesen'`, [[mia, ben]])).rows[0].n).toBe(0); // Lernzugang: keine Personenakte
+    // Auch ein (älterer) Zugriff wirkt für den Lernzugang nicht: keine Adresse/Telefon der Kinder über /ich/personen
+    await t.pool.query(`insert into personen_zugriffe (person_id, benutzer_id, art, umfang, erteilt_am) select m.person_id, $2, 'erziehungsberechtigt', 'lesen', now() from mitglieder m where m.id = $1`, [mia, c.sub]);
+    const ich = await t.api('GET', '/v2/ich/personen', undefined, e.body.access_token);
+    expect(ich.status).toBe(200);
+    expect(ich.body.personen.map((p) => p.vorname)).not.toContain('Mia');
+    expect(r.body.gueltig_bis).toBeNull(); // ohne Ablauf
+    // Erneut öffnen (anderes Gerät): wieder angemeldet, nichts neu verknüpft – ein entzogenes Kind bleibt entzogen
+    await t.pool.query(`update erziehungsberechtigte set geloescht_am = now() where mitglied_id = $1`, [ben]);
+    const w = await einloesen(token);
+    expect(w.status).toBe(200);
+    expect((await t.pool.query(`select count(*)::int n from erziehungsberechtigte where mitglied_id = $1 and geloescht_am is null`, [ben])).rows[0].n).toBe(0);
+    // Neue Einladung widerruft den alten Link
+    expect((await einladen({ email: mail, anrede: 'direkt', empfaenger_id: papa, kinder_ids: [mia], elternteil_id: papa })).status).toBe(202);
     expect((await einloesen(token)).status).toBe(401);
+    expect((await einloesen(tokenAus(mails[1]))).status).toBe(200);
   });
 
   it('Eltern angesprochen: nur das Kind, kein eigenes Mitglied; Cookie bei Web-Clients', async () => {

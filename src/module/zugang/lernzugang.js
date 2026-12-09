@@ -1,5 +1,6 @@
 // Lernzugang für Schüler und Eltern ohne DokuMe-Konto (Plan: Kyu-Manager Pro docs/PLAN-dokume-abgleich.md „Lernzugang“).
-//   einladen:  App (Client-Credentials, Scope lernzugang:einladen, Verein freigegeben) → Konto zur Adresse (ohne Passwort) oder bestehendes, Einmal-Link (7 Tage) per Mail.
+//   einladen:  App (Client-Credentials, Scope lernzugang:einladen, Verein freigegeben) → Konto zur Adresse (ohne Passwort) oder bestehendes, Zugangslink per Mail: wiederverwendbar, ohne Ablauf bei
+//              LERNZUGANG_TAGE=0 (Standard); eine neue Einladung desselben Kontos im Verein macht den alten Link ungültig.
 //              Verknüpft wird erst beim Einlösen: der Link beweist den Zugriff auf das Postfach.
 //   einloesen: öffentlich. Verknüpft Konto und Verein (Rolle mitglied), das eigene Mitglied (bei „direkt“) und die Kinder (erziehungsberechtigt, nur lesen).
 //              Konten ohne Passwort bekommen dabei eine Sitzung wie bei /auth/login; Konten mit Passwort melden sich normal an.
@@ -54,27 +55,30 @@ export async function einladen(ctx, db, b, { cfg, fremd }) {
   const appUrl = String(anw?.url || cfg.publicBaseUrl).replace(/\/+$/, '');
   const nutzlast = { selbst: direkt ? b.empfaenger_id : null, kinder: b.kinder_ids, anrede: b.anrede };
 
-  const ablauf = new Date(ctx.jetzt.getTime() + cfg.einladungTage * 86_400_000);
+  // Ohne Ablauf (Standard): der Link ist der dauerhafte Zugang zum Lernen; widerrufen wird über eine neue Einladung oder das Sperren des Kontos
+  const ablauf = cfg.lernzugangTage > 0 ? new Date(ctx.jetzt.getTime() + cfg.lernzugangTage * 86_400_000) : null;
+  const gueltigBis = ablauf ? ablauf.toISOString() : null;
   const token = await inTransaktion(db, async (c) => {
     let u = await daten.kontoZurAdresse(c, mail);
     // Ein Konto mit Passwort, dessen Adresse nie bestätigt wurde, könnte jemand anderem gehören: nicht mit Kindern verknüpfen
     if (u?.passwort_hash && !u.email_bestaetigt_am) throw conflict('Zu dieser Adresse gibt es ein Konto mit unbestätigter E-Mail-Adresse', 'konto_unbestaetigt');
     if (!u) u = await daten.lernzugangKontoAnlegen(c, { benutzername: `lernzugang-${sha256(neuesToken()).slice(0, 8)}`, mail });
+    await daten.lernzugangTokensWiderrufen(c, { benutzerId: u.id, vereinId: b.verein_id, jetzt: ctx.jetzt });
     const t = neuesToken();
     await daten.lernzugangTokenAnlegen(c, {
-      benutzerId: u.id, vereinId: b.verein_id, hash: sha256(t), ablauf, nutzlast,
+      benutzerId: u.id, vereinId: b.verein_id, hash: sha256(t), ablauf: ablauf || 'infinity', nutzlast,
     });
     return t;
   });
   const link = `${appUrl}/#lernzugang=${token}`;
-  // versand 'link': keine Mail, die App zeigt Link und QR-Code (Direktzugang am Handy); der Link ist derselbe Einmal-Link
-  if (b.versand === 'link') return { ok: true, link, gueltig_bis: ablauf.toISOString() };
+  // versand 'link': keine Mail, die App zeigt Link und QR-Code (Direktzugang am Handy); der Link ist derselbe
+  if (b.versand === 'link') return { ok: true, link, gueltig_bis: gueltigBis };
   const text = einladungstext({ anrede: b.anrede, empfaenger: direkt ? vorname(b.empfaenger_id) : null, kinder: b.kinder_ids.map(vorname) });
   await fremd.mail({
     to: mail, subject: `Einladung zum Lernen – ${verein.name}`,
-    text: `${text.anrede}\n\n${text.text}\n\nDer Link gilt ${cfg.einladungTage} Tage und lässt sich einmal verwenden:\n\n${link}\n\nDein Trainer-Team von ${verein.name}\n`,
+    text: `${text.anrede}\n\n${text.text}\n\n${ablauf ? `Der Link gilt ${cfg.lernzugangTage} Tage.` : 'Den Link können Sie auf jedem Gerät immer wieder öffnen.'} Bitte geben Sie ihn nicht weiter, er ist Ihr persönlicher Zugang:\n\n${link}\n\nDein Trainer-Team von ${verein.name}\n`,
   });
-  return { ok: true, link, gueltig_bis: ablauf.toISOString() };
+  return { ok: true, link, gueltig_bis: gueltigBis };
 }
 
 export async function einloesen(ctx, db, { token, client_id: clientId, client_typ: clientTyp, geraet }, { cfg, fremd }) {
@@ -86,17 +90,22 @@ export async function einloesen(ctx, db, { token, client_id: clientId, client_ty
   const akteur = { ...ctx, benutzer: { id: u.id, person_id: null }, kontext: { art: 'verein', id: t.verein_id } };
 
   const sitzung = await inTransaktion(db, async (c) => {
-    // Zugehörigkeit zuerst (gleiche Sperrreihenfolge wie bei Einladungen), dann den Link verbrauchen
+    // Zugehörigkeit zuerst (gleiche Sperrreihenfolge wie bei Einladungen), dann das erste Einlösen markieren
     const alt = await daten.zugehoerigkeitSperren(c, { benutzerId: u.id, vereinId: t.verein_id });
+    if (!await daten.lernzugangTokenVerbrauchen(c, { id: t.id, jetzt: ctx.jetzt })) {
+      // Erneutes Öffnen: nur anmelden, nichts verknüpfen – was der Verein inzwischen entzogen hat (Zugehörigkeit, Kinder), bleibt entzogen
+      if (!alt || alt.status !== 'freigegeben' || alt.geloescht_am) throw unauthorized(UNGUELTIG, 'link_ungueltig');
+      return u.passwort_hash ? null : fremd.sitzung(c, { benutzerId: u.id, vereinId: t.verein_id, clientId, geraet });
+    }
     if (alt && alt.status !== 'freigegeben') throw conflict('Die Zugehörigkeit zu diesem Verein ist nicht freigegeben', 'zugang_gesperrt');
-    if (!await daten.lernzugangTokenVerbrauchen(c, { id: t.id, jetzt: ctx.jetzt })) throw unauthorized(UNGUELTIG, 'link_ungueltig');
     await daten.zugehoerigkeitFreigeben(c, { benutzerId: u.id, vereinId: t.verein_id, jetzt: ctx.jetzt });
     const selbstVerknuepft = n.selbst ? await daten.mitgliedVerknuepfen(c, { benutzerId: u.id, vereinId: t.verein_id, mitgliedId: n.selbst }) : false;
     let kinder = 0;
     for (const m of await fremd.mitglieder(c, t.verein_id, n.kinder || [])) {
       if (m.id === n.selbst) continue;
       await daten.kindVerknuepfen(c, { benutzerId: u.id, vereinId: t.verein_id, mitgliedId: m.id, jetzt: ctx.jetzt });
-      if (m.person_id) await fremd.personZugriff(c, { personId: m.person_id, benutzerId: u.id });
+      // Personenakte (Adresse, Telefon …) nur für Konten mit Passwort; ein Lernzugang sieht sie nie
+      if (m.person_id && u.passwort_hash) await fremd.personZugriff(c, { personId: m.person_id, benutzerId: u.id });
       kinder++;
     }
     await daten.emailBestaetigen(c, { id: u.id, jetzt: ctx.jetzt });

@@ -36,6 +36,8 @@ async function ladeCtx(app, req) {
   const alleVerbandsrollen = claims.geraet_id ? [] : await ladeVerbandsrollen(null, app.pool, { benutzer_id: benutzer.id });
   const app_scopes = anwendung.scopes;
   const geraet = !!claims.geraet_id; const unbestaetigt = !!benutzer.unbestaetigt;
+  // Lernzugang (Konto ohne Passwort, nur per Link): keine Personenakten über Zugriffe (Adresse, Telefon …), siehe personen/dienst.js zieleFuer
+  const lernzugang = !!benutzer.lernzugang;
   const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null }), anwendung: anwendung.schluessel, jetzt };
   const vereinId = gewaehlt || claims.verein_id;
   // FR-15: genau ein Kontext. Verbandsrollen wirken nur im Kontext ihres Verbands, Vereinsrechte nur im Verein.
@@ -52,7 +54,7 @@ async function ladeCtx(app, req) {
   }
   if (!vereinId) {
     const superAdmin = benutzer.ist_super_admin;
-    return baueCtx({ ...basis, rechte: { app_scopes, geraet, unbestaetigt, super_admin: superAdmin, scopes: superAdmin ? wirksameScopes({ superAdmin }, anwendung.scopes) : [] } });
+    return baueCtx({ ...basis, rechte: { app_scopes, geraet, unbestaetigt, lernzugang, super_admin: superAdmin, scopes: superAdmin ? wirksameScopes({ superAdmin }, anwendung.scopes) : [] } });
   }
   let k;
   try {
@@ -65,7 +67,7 @@ async function ladeCtx(app, req) {
   return baueCtx({
     ...basis, kontext,
     rechte: {
-      app_scopes, geraet, unbestaetigt, eigener_rang: benutzer.eigener_rang ?? null,
+      app_scopes, geraet, unbestaetigt, lernzugang, eigener_rang: benutzer.eigener_rang ?? null,
       quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte, lizenzquellen: geraet ? [] : await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) }),
       rolle: k.rolle, rechte: k.rechte, super_admin: k.super_admin,
       scopes: wirksameScopes({ rolle: k.rolle, rechte: k.rechte, superAdmin: k.super_admin }, anwendung.scopes),

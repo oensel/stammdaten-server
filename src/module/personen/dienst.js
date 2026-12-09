@@ -53,7 +53,8 @@ async function zieleFuer(ctx, db, person) {
   // Am Gerät (PIN) gibt es keine Rechte als Person oder mit Zugriff: sie gälten über den Verein des Geräts hinaus
   const selbst = !ctx.rechte.geraet && person.benutzer_id === ctx.benutzer.id;
   const tag = heute(ctx);
-  const gefunden = selbst || ctx.rechte.geraet ? null : await daten.zugriffFuer(db, { personId: person.id, benutzerId: ctx.benutzer.id });
+  // Lernzugang (Link ohne Passwort, kann weitergeleitet werden): keine Personenakten anderer über Zugriffe
+  const gefunden = selbst || ctx.rechte.geraet || ctx.rechte.lernzugang ? null : await daten.zugriffFuer(db, { personId: person.id, benutzerId: ctx.benutzer.id });
   const zugriff = zugriffWirkt(person, gefunden, tag) ? gefunden : null;
   const vereine = [...new Set([person.heimatverein_id, ...ms.filter((m) => m.status !== 'ausgetreten').map((m) => m.verein_id)])];
   const basis = { heimatverein_id: person.heimatverein_id, person: { aktiv: ms.some((m) => m.status === 'aktiv'), rang: null, lizenzen: [] } };

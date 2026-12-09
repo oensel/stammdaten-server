@@ -174,12 +174,15 @@ export const lernzugangTokenAnlegen = (db, { benutzerId, vereinId, hash, ablauf,
   `insert into einmal_tokens (benutzer_id, zweck, verein_id, rolle, token_hash, laeuft_ab_am, nutzlast) values ($1,'lernzugang',$2,'mitglied',$3,$4,$5)`,
   [benutzerId, vereinId, hash, ablauf, JSON.stringify(nutzlast)]);
 export const lernzugangTokenLesen = (db, { hash, jetzt }) => eine(db,
-  `select id, benutzer_id, verein_id, nutzlast from einmal_tokens where token_hash = $1 and zweck = 'lernzugang' and benutzt_am is null and laeuft_ab_am > $2`, [hash, jetzt]);
-/** Atomar verbrauchen: true, wenn dieser Aufruf das Token benutzt hat. */
+  `select id, benutzer_id, verein_id, nutzlast from einmal_tokens where token_hash = $1 and zweck = 'lernzugang' and laeuft_ab_am > $2`, [hash, jetzt]);
+/** Erstes Einlösen atomar markieren: true nur beim ersten Mal (der Link bleibt danach gültig, verknüpft aber nichts mehr). */
 export const lernzugangTokenVerbrauchen = async (db, { id, jetzt }) => (await db.query(
   'update einmal_tokens set benutzt_am = $2 where id = $1 and benutzt_am is null returning id', [id, jetzt])).rowCount === 1;
+/** Neue Einladung: bisherige Lernzugangs-Links dieses Kontos im Verein verfallen (Widerruf durch den Trainer). */
+export const lernzugangTokensWiderrufen = (db, { benutzerId, vereinId, jetzt }) => db.query(
+  `update einmal_tokens set laeuft_ab_am = $3 where benutzer_id = $1 and verein_id = $2 and zweck = 'lernzugang' and laeuft_ab_am > $3`, [benutzerId, vereinId, jetzt]);
 export const zugehoerigkeitSperren = (db, { benutzerId, vereinId }) => eine(db,
-  'select status from benutzer_vereine where benutzer_id = $1 and verein_id = $2 for update', [benutzerId, vereinId]);
+  'select status, geloescht_am from benutzer_vereine where benutzer_id = $1 and verein_id = $2 for update', [benutzerId, vereinId]);
 export const zugehoerigkeitFreigeben = (db, { benutzerId, vereinId, jetzt }) => db.query(
   `insert into benutzer_vereine (benutzer_id, verein_id, rolle, status, angefragt_ueber, entschieden_am)
    values ($1,$2,'mitglied','freigegeben','einladung',$3) on conflict (benutzer_id, verein_id) do update set geloescht_am = null`, [benutzerId, vereinId, jetzt]);

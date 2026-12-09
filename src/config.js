@@ -32,6 +32,7 @@ export function loadConfig(overrides = {}) {
     smtp: { host: process.env.SMTP_HOST || '', port: Number(process.env.SMTP_PORT || 587), secure: process.env.SMTP_SECURE === 'true', user: process.env.SMTP_USER || '', password: process.env.SMTP_PASSWORD || '', from: process.env.SMTP_FROM || '"Stammdaten" <no-reply@stammdaten.local>' },
     resetStunden: Number(env('RESET_STUNDEN', '1')),
     einladungTage: Number(env('EINLADUNG_TAGE', '7')),
+    lernzugangTage: Number(env('LERNZUGANG_TAGE', '0')), // 0 = Lernzugangs-Link ohne Ablauf (wiederverwendbar)
     // Neue Konten nur über die Registrierung mit DokuMe (/v2/registrierung, Entscheidung 2026-12-04); QR-Selbstregistrierung und
     // Einladungen für noch nicht vorhandene Konten → 410. Bestehende Konten können weiter eingeladen werden / per QR beitreten.
     nurDokumeRegistrierung: process.env.NUR_DOKUME_REGISTRIERUNG !== 'false',

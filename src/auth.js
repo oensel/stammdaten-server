@@ -65,7 +65,7 @@ export const istLernzugang = async (db, benutzer) => !benutzer.ist_super_admin
 
 /** Benutzerzeile, wie sie ladeKontext braucht. */
 export const ladeBenutzerFuerKontext = async (db, id) =>
-  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id, (select person_rang(p.id) from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as eigener_rang from benutzer where id = $1', [id])).rows[0];
+  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (passwort_hash is null and not ist_super_admin) as lernzugang, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id, (select person_rang(p.id) from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as eigener_rang from benutzer where id = $1', [id])).rows[0];
 
 /**
  * Verbandskontext (FR-15): nur wählbar, wenn der Benutzer dort eine aktive Rolle hat und einem Verein angehört (FR-14), sonst null. Vereinsrechte wirken darin nicht;
