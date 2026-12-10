@@ -130,6 +130,20 @@ export async function lizenzenVon(ctx, db, { person_id, gradart = null }) {
   return { lizenzen: (await daten.lizenzenVon(db, person_id, gradart)).map((l) => lizenzSicht(l, tag)) };
 }
 
+/** Wettkampf-Lizenzen vieler Personen (Aufrufer hat die Personen schon geprüft): je Person Liste mit Zeitraum und Aussetzungen,
+ *  damit die App die Gültigkeit am Turniertag selbst bestimmt. */
+export const WETTKAMPF_ARTEN = ['judopass', 'wettkampflizenz', 'wettkampflizenz_einzel', 'wettkampflizenz_mannschaft'];
+export async function wettkampfLizenzen(ctx, db, { person_ids, arten = WETTKAMPF_ARTEN }) {
+  const tag = tagVon(ctx.jetzt);
+  const je = new Map();
+  for (const l of await daten.lizenzenVieler(db, { personIds: person_ids, schluessel: arten })) {
+    const { geloescht_am, widerrufen_am, widerruf_grund, change_seq, lizenzart_id, art_name, ...rest } = l;
+    if (!je.has(l.person_id)) je.set(l.person_id, []);
+    je.get(l.person_id).push({ ...rest, wirksam_heute: wirksam(l, tag) });
+  }
+  return je;
+}
+
 /** Der ausstellende Verband ist der aktive Verbandskontext; seine Ebene muss die Lizenzart erlauben. */
 export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, nummer = null, bezeichnung = null, gilt_in_verband_id = null, gueltig_von = null, gueltig_bis = null, fuer_verein_id = null, saison = null }) {
   if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();

@@ -136,6 +136,12 @@ export const abgleichLizenzen = async (db, { vereine, von, bis, limit, arten }) 
     where a.im_abgleich and ($4::text[] is null or a.schluessel = any($4::text[])) and (l.verein_id = any($1::uuid[]) or person_in_vereinen(l.person_id, $1::uuid[]))
       and l.change_xid::text::bigint >= $2::bigint and l.change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis, arten])).rows;
 
+/** Lizenzen vieler Personen in einer Abfrage (Meldeliste der Wettkämpfer), nur der genannten Arten. */
+export const lizenzenVieler = async (db, { personIds, schluessel }) => (await db.query(
+  `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
+    where l.person_id = any($1::uuid[]) and a.schluessel = any($2::text[]) and l.geloescht_am is null and l.widerrufen_am is null
+    order by l.person_id, l.gueltig_bis desc nulls first, l.id`, [personIds, schluessel])).rows;
+
 // ---- Judopass (Epic 9): der Pass ist eine Lizenz der Art judopass ----
 const PASS = `l.id, l.person_id, l.nummer, l.gueltig_bis::text as gueltig_bis, l.gueltig_von::text as gueltig_von, l.widerrufen_am, l.erstellt_am, l.ausgestellt_von_verband_id`;
 export const passVon = (db, personId) => eine(db, `select ${PASS} from lizenzen l where l.person_id = $1 and l.art = 'judopass' and l.widerrufen_am is null and l.geloescht_am is null`, [personId]);

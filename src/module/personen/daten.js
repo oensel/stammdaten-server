@@ -150,6 +150,13 @@ export const gruppeAustragen = async (db, { id, mitgliedId, jetzt, von }) => (aw
 export const gruppenAustragen = (db, { mitgliedId, jetzt, von }) => db.query(
   'update mitglied_gruppen set geloescht_am = $2, geaendert_von = coalesce($3, geaendert_von) where mitglied_id = $1 and geloescht_am is null', [mitgliedId, jetzt, von]);
 
+/** Aktive Mitglieder eines Vereins mit den Personendaten für die Turniermeldung. */
+export const wettkaempferDesVereins = async (db, vereinId) => (await db.query(
+  `select m.id as mitglied_id, m.person_id, m.mitgliedsnr, p.vorname, p.nachname, p.geburtsdatum::text as geburtsdatum, p.geschlecht, p.nationalitaet
+     from mitglieder m join personen p on p.id = m.person_id and p.geloescht_am is null
+    where m.verein_id = $1 and m.status = 'aktiv' and m.geloescht_am is null and m.anonymisiert_am is null
+    order by lower(p.nachname), lower(p.vorname), m.id`, [vereinId])).rows;
+
 // ---- Transfer ----
 const TRANSFER = `id, person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, status, wirksam_ab::text as wirksam_ab, reaktivieren, grund,
   gesendet_im_kontext, gesendet_von, erstellt_am, entschieden_am, change_seq`;

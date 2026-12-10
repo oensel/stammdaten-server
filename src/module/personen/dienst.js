@@ -697,6 +697,37 @@ export async function austritteVollziehen(ctx, db, { konten }) {
   return { vollzogen };
 }
 
+// ---- Wettkämpfer für die Turniermeldung (Hajime-Pro) ----
+/** Aktive Mitglieder des Vereins mit Judopass-Nr., Judopass-Lizenz, Wettkampflizenz/Startrechten und höchstem Grad – eine Abfrage statt
+ *  je Person. Nur im Kontext des eigenen Vereins und mit mitglieder:LESEN (Trainer, Admin); Lizenzen nur mit Scope lizenzen:lesen bzw.
+ *  lizenzen:judopass und in den Lizenzarten der App, der Grad nur mit graduierungen:lesen. */
+export async function wettkaempferLesen(ctx, db, { verein_id }) {
+  const s = ctx.rechte.app_scopes;
+  if (!s.includes('mitglieder:lesen') || !s.includes('mitglieder:person')) throw notFound();
+  if (ctx.kontext?.art !== 'verein' || ctx.kontext.id !== verein_id) throw notFound();
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', mitgliedsZiel(verein_id, 'aktiv'));
+  const ms = await daten.wettkaempferDesVereins(db, verein_id);
+  const ids = ms.map((m) => m.person_id);
+  const erlaubt = ctx.rechte.lizenz_arten ?? null;
+  const arten = lizenzen.WETTKAMPF_ARTEN.filter((a) => (erlaubt ? erlaubt.includes(a) : true)
+    && (a === 'judopass' ? s.includes('lizenzen:judopass') || s.includes('lizenzen:lesen') : s.includes('lizenzen:lesen')));
+  const liz = arten.length ? await lizenzen.wettkampfLizenzen(ctx, db, { person_ids: ids, arten }) : new Map();
+  const grade = s.includes('graduierungen:lesen') ? await graduierung.hoechsteGrade(ctx, db, { person_ids: ids }) : null;
+  return {
+    stand: ctx.jetzt.toISOString(),
+    wettkaempfer: ms.map((m) => {
+      const l = liz.get(m.person_id) ?? [];
+      const pass = l.find((x) => x.schluessel === 'judopass') ?? null;
+      return {
+        ...m,
+        judopass: pass ? { nummer: pass.nummer, gueltig_von: pass.gueltig_von, gueltig_bis: pass.gueltig_bis, aussetzungen: pass.aussetzungen, wirksam_heute: pass.wirksam_heute } : null,
+        lizenzen: l.filter((x) => x.schluessel !== 'judopass').map(({ id, schluessel, gueltig_von, gueltig_bis, saison, fuer_verein_id, aussetzungen, wirksam_heute }) => ({ id, schluessel, gueltig_von, gueltig_bis, saison, fuer_verein_id, aussetzungen, wirksam_heute })),
+        ...(grade ? { graduierung: grade.get(m.person_id) ?? null } : {}),
+      };
+    }),
+  };
+}
+
 // ---- Gruppen (FR-77) ----
 // Nur im Kontext des eigenen Vereins; Rechte wie die Mitglieder. Schreiben begrenzt nur der Gruppen-Scope der App, nicht mitglieder:schreiben
 async function verlangeGruppen(ctx, db, verein_id, schreiben) {

@@ -58,6 +58,9 @@ async function konfliktRecht(ctx, db, recht) {
   if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
   if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw notFound();
 }
+/** Höchster Grad je Person als Map person_id → { art, stufe, datum } (Aufrufer hat die Personen geprüft). */
+export const hoechsteGrade = async (_ctx, db, { person_ids }) => new Map((await daten.hoechsteGrade(db, person_ids)).map(({ person_id, ...g }) => [person_id, g]));
+
 export async function konflikteLesen(ctx, db, { status = 'offen' }) {
   await konfliktRecht(ctx, db, 'graduierung:LESEN');
   return { konflikte: await daten.konflikteImGebiet(db, { verbandId: ctx.kontext.id, status }) };

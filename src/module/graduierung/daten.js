@@ -8,6 +8,11 @@ const AKTIV = 'g.geloescht_am is null and g.zurueckgenommen_am is null';
 export const gradLesen = (db, id) => eine(db, `select ${GRAD} from graduierungen g where g.id = $1`, [id]);
 export const gradMitSchluessel = (db, { personId, art, stufe }) => eine(db, `select ${GRAD} from graduierungen g where g.person_id = $1 and g.art = $2 and g.stufe = $3 and ${AKTIV} for update of g`, [personId, art, stufe]);
 export const gradeVon = async (db, personId) => (await db.query(`select ${GRAD} from graduierungen g where g.person_id = $1 and ${AKTIV} order by g.art desc, g.stufe`, [personId])).rows;
+/** Höchster gültiger Grad je Person (Dan vor Kyu, dann kleinste Kyu- bzw. größte Dan-Stufe). */
+export const hoechsteGrade = async (db, personIds) => (await db.query(
+  `select distinct on (g.person_id) g.person_id, g.art, g.stufe, g.datum::text as datum from graduierungen g
+    where g.person_id = any($1::uuid[]) and ${AKTIV}
+    order by g.person_id, (g.art = 'dan') desc, case when g.art = 'dan' then -g.stufe else g.stufe end`, [personIds])).rows;
 export const naechsteUrkunde = async (db, art) => (await eine(db, `select nextval($1::regclass) as n`, [art === 'kyu' ? 'urkunde_kyu_seq' : 'urkunde_dan_seq'])).n;
 export const gradAnlegen = (db, g) => eine(db,
   `insert into graduierungen (verein_id, mitglied_id, person_id, art, stufe, datum, urkunden_nr, pruefer, ort, quelle, automatisch, pruefung_id, geaendert_von)
