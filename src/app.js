@@ -39,6 +39,8 @@ export async function buildApp(overrides = {}) {
     token: (sitzung, anwendung, vereinId) => dokume.sitzungsToken(sitzung, anwendung, vereinId, new Date(cfg.uhr()).getTime()),
     guthabenAktualisieren: (db, a) => dokume.guthabenAktualisieren(db, { ...a, cfg, jetzt: cfg.uhr() }),
     guthabenSpeichern: (db, a) => dokume.guthabenSpeichern(db, { ...a, jetzt: cfg.uhr() }),
+    pruefungenAktualisieren: (db, a) => dokume.pruefungenAktualisieren(db, { ...a, cfg, jetzt: cfg.uhr() }),
+    pruefungenSpeichern: (db, a) => dokume.pruefungenSpeichern(db, { ...a, jetzt: cfg.uhr() }),
   });
   // Brücke für den DokuMe-Import (Altcode): DokuMe-Vereinsnummer am Verein (Modul organisation)
   app.decorate('organisation', organisation);

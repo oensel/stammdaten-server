@@ -72,6 +72,7 @@ export default async function mitgliederRoutes(app) {
               export_xlsx: { type: 'string', maxLength: DATEN_MAX }, // Base64 der Export-Datei
               mitglieder: { type: 'array', maxItems: 20000, items: { type: 'object' } }, // MEMBERS aus club_management/member/all
               guthaben: { type: 'array', maxItems: 1000, items: { type: 'object' } }, // MESSAGE aus billing/finance/customer/balance/at/48958
+              pruefungen: { type: 'array', maxItems: 2000, items: { type: 'object' } }, // je Prüfung die Antwort von licensemanager/reviews/host/exams/{id}
             },
             anyOf: [{ required: ['export_xlsx'] }, { required: ['mitglieder'] }],
           } },
@@ -149,7 +150,17 @@ export default async function mitgliederRoutes(app) {
       }
       catch (e) { guthaben = { fehler: e.message }; }
     }
-    return { trockenlauf: !!b.pruefen, profil, dokume_profil: b.pruefen ? fest : profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
+    /* Prüfungen des Vereins (Menü „Prüfungen“); Fehler brechen den Import ebenfalls nicht ab */
+    let pruefungen = null;
+    if (!b.pruefen && (!b.daten || b.daten.pruefungen)) {
+      try {
+        pruefungen = await tx(pool, (db) => (b.daten
+          ? app.dokume.pruefungenSpeichern(db, { verein_id: vereinId, liste: b.daten.pruefungen })
+          : app.dokume.pruefungenAktualisieren(db, { verein_id: vereinId, token, profil })));
+      }
+      catch (e) { pruefungen = { fehler: e.message }; }
+    }
+    return { trockenlauf: !!b.pruefen, profil, dokume_profil: b.pruefen ? fest : profil, quelle: export_ ? 'export' : 'liste', guthaben, pruefungen, ...bericht };
   });
 
   /* ---------- Lesen ---------- */

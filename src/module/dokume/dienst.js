@@ -160,3 +160,63 @@ export async function guthabenSpeichern(db, { verein_id, liste, jetzt }) {
   await daten.guthabenErsetzen(db, verein_id, [...out.values()], jetzt);
   return out.size;
 }
+
+/* ---------- Prüfungen (Menü „Prüfungen“ in DokuMe) ---------- */
+const PRUEFUNGEN = 'protected.php/licensemanager/reviews/host/exams';
+const ABGESCHLOSSEN = 4; // DokuMe STATUS
+const BEZAHLT = 4; // DokuMe PAYMENT_STATUS
+/** DokuMe-Lizenzart der Kyu-Prüfung (LICENSE_TYPE_ID) → Ziel-Kyu */
+const LIZENZ_KYU = { 56: 8, 62: 7, 63: 6, 64: 5, 65: 4, 66: 3, 67: 2, 68: 1 };
+const zeit = (v) => (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}/.test(text(v)) ? text(v).replace(' ', 'T').slice(0, 19) : null);
+const kopf = (e) => ({
+  dokume_pruefung_nr: text(e.ID), pruefung_am: zeit(e.REVIEW_DATE), ort: text(e.LOCATION) || null,
+  abgeschlossen: Number(e.STATUS) === ABGESCHLOSSEN, bezahlt: Number(e.PAYMENT_STATUS) === BEZAHLT,
+  pruefer_dokume_nr: text(typeof e.EXAMINER_ID === 'object' ? e.EXAMINER_ID?.ID : e.EXAMINER_ID) || null, in_dokume_geaendert_am: zeit(e.LAST_UPDATE),
+  roh: Object.fromEntries(Object.entries(e).filter(([k]) => k !== 'LICENSE_REVIEW_EVENT_PARTICIPATION')),
+});
+const prueflingeVon = (e) => (Array.isArray(e?.LICENSE_REVIEW_EVENT_PARTICIPATION) ? e.LICENSE_REVIEW_EVENT_PARTICIPATION : Object.values(e?.LICENSE_REVIEW_EVENT_PARTICIPATION || {}))
+  .map((t) => ({ djb_id: text(t.MEMBER_ID), name: text(t.NAME) || null, ziel_kyu: LIZENZ_KYU[Number(t.LICENSE_TYPE_ID)] ?? null, bestanden: t.PASSED == null ? null : String(t.PASSED) === '1' }))
+  .filter((t) => t.djb_id);
+
+/**
+ * Prüfungen des Vereins aus DokuMe lesen und speichern (beim DokuMe-Import, wie das Guthaben). Prüflinge nur für neue oder in DokuMe
+ * geänderte Prüfungen (ein Aufruf je Prüfung). → { pruefungen, gelesen }
+ */
+export async function pruefungenAktualisieren(db, { verein_id, token, profil, cfg, jetzt }) {
+  const roh = await senden(cfg, token, { pfad: PRUEFUNGEN, profil });
+  const liste = (Array.isArray(roh) ? roh : Object.values(roh || {})).filter((e) => text(e?.ID));
+  const stand = await daten.pruefungenStand(db, verein_id);
+  let gelesen = 0;
+  for (const e of liste) {
+    const k = kopf(e);
+    const alt = stand.get(k.dokume_pruefung_nr);
+    const neuLesen = !alt || !k.in_dokume_geaendert_am || new Date(alt).getTime() !== new Date(k.in_dokume_geaendert_am).getTime();
+    const prueflinge = neuLesen ? prueflingeVon(await senden(cfg, token, { pfad: `${PRUEFUNGEN}/${k.dokume_pruefung_nr}`, profil })) : null;
+    if (neuLesen) gelesen++;
+    await daten.pruefungSchreiben(db, verein_id, k, prueflinge, jetzt);
+  }
+  await daten.pruefungenAusserDiesen(db, verein_id, liste.map((e) => text(e.ID)));
+  return { pruefungen: liste.length, gelesen };
+}
+
+/** Prüfungen mit Prüflingen, von der Browser-Erweiterung geliefert (Rohform von …/exams/{id}) → Anzahl */
+export async function pruefungenSpeichern(db, { verein_id, liste, jetzt }) {
+  const l = (Array.isArray(liste) ? liste : Object.values(liste || {})).filter((e) => text(e?.ID));
+  for (const e of l) await daten.pruefungSchreiben(db, verein_id, kopf(e), prueflingeVon(e), jetzt);
+  await daten.pruefungenAusserDiesen(db, verein_id, l.map((e) => text(e.ID)));
+  return { pruefungen: l.length, gelesen: l.length };
+}
+
+/** Prüfungen mit Prüflingen und „mit Gürtel“ (vom Kyu-Manager) für eine App mit freigegebenem Verein */
+export async function pruefungen(ctx, db, { verein_id }) {
+  if (!(ctx.rechte.anwendung_vereine || []).includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  if (!(ctx.rechte.app_scopes || []).includes('vereine:lesen')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+  return { pruefungen: await daten.pruefungenLesen(db, verein_id) };
+}
+
+/** „Mit Gürtel“ je Prüfling einer DokuMe-Prüfung melden (Kyu-Manager; dieselbe Freigabe wie das DokuMe-Tor) */
+export async function guertelMelden(ctx, db, { verein_id, dokume_pruefung_nr, prueflinge }) {
+  pruefeApp(ctx, verein_id);
+  await daten.guertelSchreiben(db, verein_id, dokume_pruefung_nr, prueflinge, ctx.anwendung, ctx.jetzt);
+  return { gemeldet: prueflinge.length };
+}
