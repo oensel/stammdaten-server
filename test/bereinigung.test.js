@@ -53,11 +53,11 @@ describe('datenschutz_bereinigen()', () => {
   });
 
   it('löscht Audit-Einträge nur jenseits der Frist', async () => {
-    await q(`insert into audit_log (zeitpunkt, objekt_art, aktion) values (now() - interval '3 years', 'mitglieder', 'aendern'),
+    await q(`insert into protokoll (zeitpunkt, objekt_art, aktion) values (now() - interval '3 years', 'mitglieder', 'aendern'),
              (now() - interval '1 day', 'mitglieder', 'aendern')`);
     await q('select * from datenschutz_bereinigen()');
-    const rest = await q(`select zeitpunkt from audit_log where zeitpunkt < now() - interval '2 years'`);
+    const rest = await q(`select zeitpunkt from protokoll where zeitpunkt < now() - interval '2 years'`);
     expect(rest).toHaveLength(0);
-    expect((await q(`select 1 from audit_log where zeitpunkt > now() - interval '2 days'`)).length).toBeGreaterThan(0);
+    expect((await q(`select 1 from protokoll where zeitpunkt > now() - interval '2 days'`)).length).toBeGreaterThan(0);
   });
 });

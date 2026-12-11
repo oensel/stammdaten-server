@@ -26,7 +26,7 @@ it('DokuMe-Administrator: Verein und Konto entstehen sofort, Admin-Rolle, App fr
   const login = await t.login('anna');
   expect(login.status).toBe(200);
   expect(login.body.benutzer.vereine).toMatchObject([{ id: r.body.verein_id, rolle: 'admin' }]);
-  expect((await q(`select count(*)::int n from audit_log where aktion = 'verein_angelegt' and objekt_id = $1`, [r.body.verein_id]))[0].n).toBe(1);
+  expect((await q(`select count(*)::int n from protokoll where aktion = 'verein_angelegt' and objekt_id = $1`, [r.body.verein_id]))[0].n).toBe(1);
   expect((await dokume(s.body.auftrag)).body.code).toBe('auftrag_ungueltig');
 });
 

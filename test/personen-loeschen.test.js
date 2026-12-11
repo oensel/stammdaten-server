@@ -26,7 +26,7 @@ it('löscht eine leere Person per Soft Delete, auditiert mit Grund und blendet s
   expect(r).toMatchObject({ status: 200, body: { id: leer, geloescht: true } });
   expect((await q('select geloescht_am from personen where id = $1', [leer]))[0].geloescht_am).not.toBeNull();
   expect((await q('select geloescht_am from mitglieder where id = $1', [leerM]))[0].geloescht_am).not.toBeNull();
-  const a = await q(`select objekt_id, grund from audit_log where aktion = 'geloescht' and objekt_art = 'person'`);
+  const a = await q(`select objekt_id, grund from protokoll where aktion = 'geloescht' and objekt_art = 'person'`);
   expect(a).toEqual([{ objekt_id: leer, grund: 'Versehentlich angelegt' }]);
   const g = await t.app.inject({ method: 'GET', url: `/v2/personen/${leer}`, headers: { authorization: `Bearer ${lv}` } });
   expect(g.statusCode).toBe(404);

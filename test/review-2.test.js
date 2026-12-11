@@ -17,7 +17,7 @@ const q = async (sql, p) => (await t.pool.query(sql, p)).rows;
 const claims = (j) => JSON.parse(Buffer.from(j.split('.')[1], 'base64url').toString());
 const uid = async (n) => (await q('select id from benutzer where benutzername = $1', [n]))[0].id;
 const tok = async (n, x) => (await t.login(n, x)).body.access_token;
-const audits = () => q('select aktion, objekt_art, akteur, rolle, ebene_id, anwendung, alt, neu, grund from audit_log order by id');
+const audits = () => q('select aktion, objekt_art, akteur, rolle, ebene_id, anwendung, alt, neu, grund from protokoll order by id');
 const entscheide = async (id, entscheidung) => {
   const [z] = await q('select change_seq from benutzer_vereine where id = $1', [id]);
   return t.app.inject({

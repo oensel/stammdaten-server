@@ -31,7 +31,7 @@ describe('Rollen anlegen', () => {
     expect((await ruf('POST', `${basis()}/${rolle}/benutzer`, { benutzer_id: id.schueler1 })).status).toBe(201);
     const ich = (await ruf('GET', '/v2/ich', null, (await t.login('schueler1')).body.access_token)).body;
     expect(ich.rollen).toContain('eigen_zeugwart_ue');
-    const audit = (await t.pool.query(`select aktion, objekt_art from audit_log where objekt_art = 'vereinsrolle'`)).rows;
+    const audit = (await t.pool.query(`select aktion, objekt_art from protokoll where objekt_art = 'vereinsrolle'`)).rows;
     expect(audit).toEqual([{ aktion: 'recht_vergeben', objekt_art: 'vereinsrolle' }]);
   });
   it('lehnt Rechte außerhalb der Positivliste und nicht delegierbare Operationen ab', async () => {
@@ -64,7 +64,7 @@ describe('Rollen löschen', () => {
   it('eine vergebene Rolle wird abgewiesen, eine freie gelöscht', async () => {
     expect((await ruf('DELETE', `${basis()}/${rolle}`)).body).toMatchObject({ status: 409, code: 'rolle_vergeben' });
     expect((await ruf('DELETE', `${basis()}/${rolle}/benutzer/${id.schueler1}`)).status).toBe(200);
-    const entzogen = (await t.pool.query(`select aktion from audit_log where objekt_art = 'vereinsrolle' order by id`)).rows.map((r) => r.aktion);
+    const entzogen = (await t.pool.query(`select aktion from protokoll where objekt_art = 'vereinsrolle' order by id`)).rows.map((r) => r.aktion);
     expect(entzogen).toEqual(['recht_vergeben', 'recht_entzogen']);
     expect((await ruf('DELETE', `${basis()}/${rolle}`)).status).toBe(200);
     expect((await ruf('GET', basis())).body.rollen).toEqual([]);

@@ -28,7 +28,7 @@ it('7.1: der Super-Admin registriert eine Anwendung; das Secret wird nur einmal 
   expect((await api('POST', '/v2/anwendungen', { ...NEU, schluessel: 'x2', port: 9002, client_scopes: ['vereine:lesen'] })).body.code).toBe('client_scopes_ungueltig');
   const p = await api('PATCH', '/v2/anwendungen/test-app', { port: 9005, aktiv: false });
   expect(p).toMatchObject({ status: 200, body: { port: 9005, aktiv: false } });
-  const audit = await q(`select aktion, alt is not null as hat_alt from audit_log where objekt_art = 'anwendung' order by id`);
+  const audit = await q(`select aktion, alt is not null as hat_alt from protokoll where objekt_art = 'anwendung' order by id`);
   expect(audit).toEqual([{ aktion: 'recht_vergeben', hat_alt: false }, { aktion: 'recht_vergeben', hat_alt: true }]);
 });
 
@@ -48,7 +48,7 @@ it('7.1: Freigabe und Entzug je Verein wirken sofort auf den Abgleich und sind a
   await api('PUT', `/v2/anwendungen/test-app/vereine/${jc}`); // zweites Freigeben ändert nichts
   expect((await api('DELETE', `/v2/anwendungen/test-app/vereine/${jc}`)).body.freigegeben).toBe(false);
   expect(await q(`select count(*)::int n from anwendung_vereine av join anwendungen a on a.id = av.anwendung_id where a.schluessel = 'test-app'`)).toEqual([{ n: 0 }]);
-  const a = await q(`select aktion from audit_log where objekt_art = 'anwendung_freigabe' order by id`);
+  const a = await q(`select aktion from protokoll where objekt_art = 'anwendung_freigabe' order by id`);
   expect(a).toEqual([{ aktion: 'recht_vergeben' }, { aktion: 'recht_entzogen' }]);
   expect((await api('PUT', '/v2/anwendungen/test-app/vereine/00000000-0000-4000-8000-000000000000')).status).toBe(404);
   expect((await api('PUT', `/v2/anwendungen/gibt-es-nicht/vereine/${jc}`)).status).toBe(404);

@@ -789,7 +789,7 @@ export async function mitgliedZuordnen(ctx, db, { verein_id, id, mitglied_id, zu
 }
 
 // ---- Transfer (FR-9, FR-10, E27, E31, E73, E82) ----
-Object.assign(VERSTOSS, { transfer_je_person_offen: [409, 'Für die Person gibt es schon einen offenen Transfer', 'transfer_offen'] });
+Object.assign(VERSTOSS, { vereinswechsel_je_person_offen: [409, 'Für die Person gibt es schon einen offenen Transfer', 'transfer_offen'] });
 const OFFEN = ['gesendet', 'angenommen'];
 
 /** Der Absender sieht den ganzen Vorgang. */

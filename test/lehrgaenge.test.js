@@ -85,7 +85,7 @@ it('Antrag und Freigabe: nur die zuständige Stelle; ohne Freigabe nie veröffen
   expect(frei.body.voraussetzungen_stand.voraussetzungen).toEqual([{ art: 'mindestalter', mindestalter_jahre: 16 }]);
   expect((await api('GET', `/v2/lehrgaenge/${l.id}`, null, fremd)).status).toBe(200);
   expect(await q('select entscheidung, art, gebuehr_alt_cent, gebuehr_neu_cent from lehrgang_freigaben')).toEqual([{ entscheidung: 'freigegeben', art: 'normal', gebuehr_alt_cent: 2000, gebuehr_neu_cent: 2500 }]);
-  expect((await q(`select aktion, neu from audit_log where aktion = 'lehrgang_freigegeben'`))).toHaveLength(1);
+  expect((await q(`select aktion, neu from protokoll where aktion = 'lehrgang_freigegeben'`))).toHaveLength(1);
   const abgelehnt = (await api('POST', '/v2/lehrgaenge', lehrgangBody({ einreichen: true }), trainer)).body;
   expect((await api('POST', `/v2/lehrgaenge/${abgelehnt.id}/ablehnung`, { grund: 'Termin kollidiert' }, kreisT)).body.status).toBe('abgelehnt');
   expect((await api('POST', `/v2/lehrgaenge/${abgelehnt.id}/freigabe`, {}, kreisT)).status).toBe(409);
@@ -97,7 +97,7 @@ it('Selbstfreigabe ist erlaubt und als solche protokolliert', async () => {
   const l = (await api('POST', '/v2/lehrgaenge', lehrgangBody({ einreichen: true }), selbst)).body;
   expect((await api('POST', `/v2/lehrgaenge/${l.id}/freigabe`, {}, selbst)).status).toBe(200);
   expect((await q('select art from lehrgang_freigaben'))[0].art).toBe('selbst');
-  expect(await q(`select 1 from audit_log where aktion = 'lehrgang_selbst_freigegeben'`)).toHaveLength(1);
+  expect(await q(`select 1 from protokoll where aktion = 'lehrgang_selbst_freigegeben'`)).toHaveLength(1);
 });
 
 it('Fristjob: Erinnerung nach 7, Ersatzfreigabe der Stelle darüber nach 14 Tagen, beim DJB nur Erinnerung', async () => {
@@ -179,7 +179,7 @@ it('Änderung nach Freigabe: ohne neue Freigabe, Mail an alle, alt/neu im Audit;
   const r = await api('PATCH', `/v2/lehrgaenge/${l.id}`, { titel: 'Trainerkurs II', ort: 'Neue Halle' }, trainer);
   expect(r).toMatchObject({ status: 200, body: { status: 'veroeffentlicht', titel: 'Trainerkurs II' } });
   expect((await q(`select art from nachrichten where art = 'lehrgang_geaendert'`))).toHaveLength(1);
-  const audit = (await q(`select alt, neu from audit_log where aktion = 'lehrgang_geaendert'`))[0];
+  const audit = (await q(`select alt, neu from protokoll where aktion = 'lehrgang_geaendert'`))[0];
   expect(audit.alt).toMatchObject({ titel: 'Trainerkurs' });
   expect(audit.neu).toMatchObject({ titel: 'Trainerkurs II', ort: 'Neue Halle' });
   expect((await api('PATCH', `/v2/lehrgaenge/${l.id}`, { gebuehr_cent: 100 }, trainer)).status).toBe(404);
@@ -199,7 +199,7 @@ it('Absage storniert die Forderungen und benachrichtigt; nach dem Beginn nicht m
   expect((await api('POST', `/v2/lehrgaenge/${l.id}/absage`, {}, await tok('schueler1', jc))).status).toBe(404);
   expect((await api('POST', `/v2/lehrgaenge/${l.id}/absage`, { grund: 'Hallenschaden' }, trainer)).body.status).toBe('abgesagt');
   expect((await q(`select status from forderungen where art = 'lehrgangsgebuehr'`))[0].status).toBe('storniert');
-  expect(await q(`select 1 from audit_log where aktion = 'lehrgang_abgesagt'`)).toHaveLength(1);
+  expect(await q(`select 1 from protokoll where aktion = 'lehrgang_abgesagt'`)).toHaveLength(1);
   const l2 = await freigegeben();
   await q(`update lehrgaenge set beginn = now() - interval '1 day', ende = now(), anmeldeschluss = null where id = $1`, [l2.id]);
   expect((await api('POST', `/v2/lehrgaenge/${l2.id}/absage`, {}, trainer)).status).toBe(409);
@@ -237,7 +237,7 @@ it('Abschluss: Anwesenheit und Erfolg festschreiben, signierte Nachweise, Lizenz
   expect((await q(`select gueltig_bis::text from lizenzen where person_id = $1 and lizenzart_id = $2`, [schon, lizenzartC]))[0].gueltig_bis).toBe('2035-12-31');
   expect((await q(`select count(*)::int n from lizenzen where person_id = $1 and lizenzart_id = $2`, [ja, lizenzartC]))[0].n).toBe(1);
   expect(await q(`select ergebnis from lehrgang_nachweise where person_id = $1`, [nein])).toEqual([{ ergebnis: 'nicht_erfolgreich' }]);
-  expect(await q(`select 1 from audit_log where aktion = 'lehrgang_abgeschlossen'`)).toHaveLength(1);
+  expect(await q(`select 1 from protokoll where aktion = 'lehrgang_abgeschlossen'`)).toHaveLength(1);
   const nachweis = (await q('select id, signatur, pruefcode from lehrgang_nachweise where person_id = $1', [ja]))[0];
   expect(nachweis.signatur).toMatch(/^JP1\./);
   await expect(t.pool.query(`update lehrgang_nachweise set titel = 'x' where id = $1`, [nachweis.id])).rejects.toMatchObject({ constraint: 'nachweis_unveraenderlich' });
@@ -248,7 +248,7 @@ it('Abschluss: Anwesenheit und Erfolg festschreiben, signierte Nachweise, Lizenz
   expect((await api('POST', `/v2/lehrgang-nachweise/${nachweis.id}/widerruf`, { grund: ' ' }, kreisT)).status).toBe(400);
   expect((await api('POST', `/v2/lehrgang-nachweise/${nachweis.id}/widerruf`, { grund: 'Irrtum' }, kreisT)).status).toBe(200);
   expect((await api('GET', `/v2/lehrgang-nachweise/pruefung/${nachweis.pruefcode}`, null, trainer)).body.gueltig).toBe(false);
-  expect(await q(`select 1 from audit_log where aktion = 'nachweis_widerrufen'`)).toHaveLength(1);
+  expect(await q(`select 1 from protokoll where aktion = 'nachweis_widerrufen'`)).toHaveLength(1);
   // abrufen: die Person selbst und Berechtigte, sonst 404
   await q(`update personen set benutzer_id = null where benutzer_id = (select id from benutzer where benutzername = 'schueler1')`);
   await q(`update personen set benutzer_id = (select id from benutzer where benutzername = 'schueler1') where id = $1`, [ja]);

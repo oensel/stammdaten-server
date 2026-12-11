@@ -70,7 +70,7 @@ it('Vollzug: Mitgliedschaften, Zugriffe und Dokumente wandern, die Dublette verw
   // Passfoto: der Standard behält das der führenden Person; das der Dublette ist gelöscht, der Scan wandert
   expect((await q(`select dateiname from dokumente where person_id = $1 and geloescht_am is null order by dateiname`, [lenaP])).map((x) => x.dateiname)).toEqual(['b.png', 's.pdf']);
   expect(await q('select 1 from dokumente where person_id = $1', [lenaP])).toHaveLength(3); // nichts geht verloren: das Passfoto der Dublette liegt gelöscht bei der führenden Person
-  const a = await q(`select benutzer_id, objekt_id, grund, neu from audit_log where aktion = 'person_zusammengefuehrt'`);
+  const a = await q(`select benutzer_id, objekt_id, grund, neu from protokoll where aktion = 'person_zusammengefuehrt'`);
   expect(a).toHaveLength(1);
   expect(a[0]).toMatchObject({ benutzer_id: id.trainer1, objekt_id: dub, grund: 'Dublette' });
   expect((await q(`select benutzer_id from nachrichten where art = 'person_zusammengefuehrt'`)).map((x) => x.benutzer_id)).toContain(id.admin1);
@@ -111,10 +111,10 @@ it('Das Konto der Dublette wandert zur führenden Person; zwei verschiedene Kont
 it('Abweisungen: offener Transfer, Doppelmitgliedschaft, fremder Landesverband, ohne Recht, unbekannte Entscheidung', async () => {
   // offener Transfer
   await q(`update anwendungen set scopes = scopes || '{mitglieder:schreiben}' where schluessel = $1`, [CLIENT]);
-  await q(`insert into transfers (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am)
+  await q(`insert into vereinswechsel (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am)
     values ($1,$2,$3,$4,'vereinswechsel','2031-01-01',$5,'abgebender_verein',now())`, [dub, v2, dubM, jc, id.admin1]);
   expect(await fuehre()).toMatchObject({ status: 409, body: { code: 'transfer_offen' } });
-  await q(`update transfers set status = 'abgelehnt'`);
+  await q(`update vereinswechsel set status = 'abgelehnt'`);
   // beide im selben Verein
   await q(`insert into mitglieder (person_id, verein_id, mitgliedsnr, vorname, nachname) values ($1,$2,9,'x','x')`, [dub, jc]);
   expect(await fuehre()).toMatchObject({ status: 422, body: { code: 'doppelte_mitgliedschaft' } });

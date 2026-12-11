@@ -190,7 +190,7 @@ export async function pruefungenAktualisieren(db, { verein_id, token, profil, cf
   for (const e of liste) {
     const k = kopf(e);
     const alt = stand.get(k.dokume_pruefung_nr);
-    const neuLesen = !alt || !k.in_dokume_geaendert_am || new Date(alt).getTime() !== new Date(k.in_dokume_geaendert_am).getTime();
+    const neuLesen = !alt || !k.in_dokume_geaendert_am || alt !== k.in_dokume_geaendert_am.padEnd(19, ':00');
     const prueflinge = neuLesen ? prueflingeVon(await senden(cfg, token, { pfad: `${PRUEFUNGEN}/${k.dokume_pruefung_nr}`, profil })) : null;
     if (neuLesen) gelesen++;
     await daten.pruefungSchreiben(db, verein_id, k, prueflinge, jetzt);

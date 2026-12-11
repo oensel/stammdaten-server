@@ -70,7 +70,7 @@ it('Ende der Tätigkeit: nach der Frist (90 Tage) ist die Einsicht endgültig ge
   uhr = new Date('2026-08-30T10:00:00Z');
   await lauf();
   expect((await q('select count(*)::int n from lizenzen where id = $1', [r.body.id]))[0].n).toBe(0);
-  const a = await q(`select objekt_id, grund from audit_log where aktion = 'geloescht' and objekt_art = 'fuehrungszeugnis_einsicht'`);
+  const a = await q(`select objekt_id, grund from protokoll where aktion = 'geloescht' and objekt_art = 'fuehrungszeugnis_einsicht'`);
   expect(a).toEqual([{ objekt_id: r.body.id, grund: 'Löschfrist nach Ende der Tätigkeit' }]);
 });
 

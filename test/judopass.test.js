@@ -57,7 +57,7 @@ it('9.2/9.3: Erteilung: Antrag im Eingang, Genehmigung legt Pass, Code, Sichtmar
   expect(pd.sperrliste).toEqual([]);
   // ein zweiter Pass entsteht nicht
   expect((await stelle('erteilung')).body.code).toBe('pass_vorhanden');
-  expect((await q(`select audit.aktion from audit_log audit where audit.aktion = 'lizenz_ausgestellt' and audit.objekt_art = 'judopass'`))).toHaveLength(1);
+  expect((await q(`select audit.aktion from protokoll audit where audit.aktion = 'lizenz_ausgestellt' and audit.objekt_art = 'judopass'`))).toHaveLength(1);
 });
 
 it('9.3: geänderte Daten seit dem Antrag, Ablehnung nur mit Grund, keine Teilgenehmigung; ein offener Antrag je Art', async () => {
@@ -87,7 +87,7 @@ it('9.2/9.4: Änderung erzeugt einen neuen Code, der alte steht auf der Sperrlis
   const direkt = await api('POST', `/v2/personen/${lena}/judopass/aenderung`, { daten: { nationalitaet: 'Schweiz' }, grund: 'Pass der Schweiz vorgelegt' }, lv);
   expect(direkt.status).toBe(200);
   expect((await pruefdaten()).sperrliste).toHaveLength(2);
-  expect(await q(`select grund from audit_log where aktion = 'lv_direktaenderung' and objekt_art = 'judopass'`)).toEqual([{ grund: 'Pass der Schweiz vorgelegt' }]);
+  expect(await q(`select grund from protokoll where aktion = 'lv_direktaenderung' and objekt_art = 'judopass'`)).toEqual([{ grund: 'Pass der Schweiz vorgelegt' }]);
   expect((await api('POST', `/v2/personen/${lena}/judopass/aenderung`, { daten: { nachname: 'X' }, grund: 'x' }, adminJc)).status).toBe(404);
   const anzeige = await api('GET', `/v2/personen/${lena}/judopass`, null, await tok('schueler1'));
   expect(anzeige.body.pass.code).toBeTruthy();

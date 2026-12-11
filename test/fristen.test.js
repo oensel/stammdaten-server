@@ -24,7 +24,7 @@ const setze = async (token, verband, wert, art = ART) => {
   return { status: r.statusCode, body: r.json() };
 };
 const wert = async (id) => (await fristFuer(null, t.pool, { art: ART, verband_id: id })).wert;
-const letzterAudit = async () => (await q(`select alt, neu, akteur from audit_log where aktion = 'frist_geaendert' order by id desc limit 1`))[0];
+const letzterAudit = async () => (await q(`select alt, neu, akteur from protokoll where aktion = 'frist_geaendert' order by id desc limit 1`))[0];
 
 it('liegt mit den Standardwerten der Fristentabelle vor, eindeutig je Art und Verband', async () => {
   const alle = Object.fromEntries((await q('select art, wert, einheit from fristen where verband_id is null')).map((f) => [f.art, `${f.wert} ${f.einheit}`]));

@@ -30,7 +30,7 @@ it('wechselt in einen anderen Landesverband: Pfade, Audit, beide LV benachrichti
   expect([await unter(a.lv), await unter(b.lv)]).toEqual([true, false]);
   expect((await wechsle(b.kreis)).statusCode).toBe(200);
   expect([await unter(a.lv), await unter(b.lv)]).toEqual([false, true]);
-  expect((await q(`select aktion, alt, neu, akteur is not null as akteur from audit_log where objekt_id = $1`, [a.verein]))).toMatchObject([
+  expect((await q(`select aktion, alt, neu, akteur is not null as akteur from protokoll where objekt_id = $1`, [a.verein]))).toMatchObject([
     { aktion: 'verein_verbandswechsel', alt: { verband_id: a.kreis }, neu: { verband_id: b.kreis }, akteur: true }]);
   expect(await benachrichtigt('nachrichten')).toEqual(['eltern1', 'pruefer1']);
   expect(await benachrichtigt('mail_auftraege')).toEqual(['eltern1', 'pruefer1']);
@@ -38,14 +38,14 @@ it('wechselt in einen anderen Landesverband: Pfade, Audit, beide LV benachrichti
 
 it('ein Wechsel innerhalb des Landesverbands wird auditiert, aber nicht gemeldet', async () => {
   expect((await wechsle(await verband(t.pool, 'kreis', b.bezirk))).statusCode).toBe(200);
-  expect((await q(`select aktion from audit_log where objekt_id = $1 order by id desc limit 1`, [a.verein]))[0].aktion).toBe('verein_verbandswechsel');
+  expect((await q(`select aktion from protokoll where objekt_id = $1 order by id desc limit 1`, [a.verein]))[0].aktion).toBe('verein_verbandswechsel');
   expect(await benachrichtigt('nachrichten')).toEqual([]);
 });
 
 it('ein abgelehnter Wechsel hinterlässt nichts', async () => {
-  const vorher = (await q('select count(*) from audit_log'))[0].count;
+  const vorher = (await q('select count(*) from protokoll'))[0].count;
   expect((await wechsle(a.bezirk)).json()).toMatchObject({ status: 422, code: 'ebenenfolge_verletzt' });
   expect(await unter(b.lv)).toBe(true);
-  expect((await q('select count(*) from audit_log'))[0].count).toBe(vorher);
+  expect((await q('select count(*) from protokoll'))[0].count).toBe(vorher);
   expect(await benachrichtigt('nachrichten')).toEqual([]);
 });

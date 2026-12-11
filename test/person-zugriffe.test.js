@@ -56,7 +56,7 @@ it('ein Benutzer in einem fremden Vereinskontext sieht die Person mit Zugriff; n
   expect((await entziehe('admin1', r.body.id)).status).toBe(200);
   expect((await t.api('GET', url(), null, token)).status).toBe(404);
   expect((await t.api('GET', '/v2/ich/personen', null, token)).body.personen).toEqual([]);
-  expect(await q(`select aktion, benutzer_id from audit_log where objekt_art = 'personen_zugriff' order by zeitpunkt, aktion desc`)).toEqual([
+  expect(await q(`select aktion, benutzer_id from protokoll where objekt_art = 'personen_zugriff' order by zeitpunkt, aktion desc`)).toEqual([
     { aktion: 'recht_vergeben', benutzer_id: id.admin1 }, { aktion: 'recht_entzogen', benutzer_id: id.admin1 }]);
 });
 

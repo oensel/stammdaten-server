@@ -56,7 +56,7 @@ it('10.1/10.3: der Super-Admin sieht eine IBAN nur per Notfallzugriff mit Grund 
   expect((await api('POST', `/v2/konten/${k.id}/notfallzugriff`, { grund: 'x' }, trainerT)).status).toBe(404);
   const r = await api('POST', `/v2/konten/${k.id}/notfallzugriff`, { grund: 'Rückfrage der Bank' }, sa);
   expect(r.body.iban).toBe(IBAN);
-  expect(await q(`select grund from audit_log where aktion = 'bankdaten_notfallzugriff'`)).toEqual([{ grund: 'Rückfrage der Bank' }]);
+  expect(await q(`select grund from protokoll where aktion = 'bankdaten_notfallzugriff'`)).toEqual([{ grund: 'Rückfrage der Bank' }]);
 });
 
 it('10.2: Mandate: Zustimmung, Volljährigkeit, ein aktives je Konto und Gläubiger, Gläubiger-ID; Konto mit Mandat nicht löschbar; Widerruf', async () => {

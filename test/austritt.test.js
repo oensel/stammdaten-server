@@ -46,7 +46,7 @@ it('der Austritt lässt Heimatverein, Person und Historie stehen und beendet Rol
   const ich = (await t.api('GET', '/v2/ich', null, await tok('trainer1'))).body; // Anmeldung bleibt, aber nur als Mitglied
   expect(ich.rollen).not.toContain('trainer');
   expect(ich.berechtigungen).not.toContain('mitglieder:LESEN');
-  expect(await q(`select benutzer_id from audit_log where aktion = 'recht_entzogen' and grund = 'Austritt'`)).toEqual([{ benutzer_id: id.admin1 }]);
+  expect(await q(`select benutzer_id from protokoll where aktion = 'recht_entzogen' and grund = 'Austritt'`)).toEqual([{ benutzer_id: id.admin1 }]);
   expect((await setze({ austritt: null })).body.code).toBe('status_unzulaessig');
 });
 
@@ -62,7 +62,7 @@ it('ein künftiger Austritt wirkt erst am Tag, durch den Worker, und lässt sich
   expect((await zeile()).status).toBe('ausgetreten');
   expect(await rechte()).toBe(0);
   expect(await lauf('2030-12-31T13:00:00Z')).toEqual({ vollzogen: 0 });
-  expect(await q(`select anwendung from audit_log where grund = 'Austritt'`)).toHaveLength(1);
+  expect(await q(`select anwendung from protokoll where grund = 'Austritt'`)).toHaveLength(1);
 });
 
 it('nur der eigene Verein mit Änderungsrecht; Trainer, Mitglied und Verbandsrolle nicht', async () => {

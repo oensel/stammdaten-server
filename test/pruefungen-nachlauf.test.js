@@ -105,7 +105,7 @@ it('6.9: die Korrektur nimmt Graduierung und Ergebnisse zurück, storniert Forde
   expect(await grad7()).toEqual([]);
   expect((await q(`select zurueckgenommen_grund from graduierungen where stufe = 7 and person_id = $1`, [lena]))[0].zurueckgenommen_grund).toBe('Falsches Ergebnis');
   expect((await q(`select count(*)::int n from forderungen where status = 'storniert'`))[0].n).toBe(3);
-  const a = await q(`select objekt_id, grund from audit_log where aktion = 'pruefung_korrigiert'`);
+  const a = await q(`select objekt_id, grund from protokoll where aktion = 'pruefung_korrigiert'`);
   expect(a).toEqual([{ objekt_id: p.id, grund: 'Falsches Ergebnis' }]);
   await lauf('2026-01-01'); // der Tageslauf erzeugt aus einer korrigierten Prüfung nichts
   expect(await grad7()).toEqual([]);

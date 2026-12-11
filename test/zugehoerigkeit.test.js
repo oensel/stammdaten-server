@@ -34,7 +34,7 @@ const anfrage = async (tok) => {
 const zeile = async () => (await q('select * from benutzer_vereine where id = $1', [id]))[0];
 const entscheide = async (entscheidung, extra = {}) => ruf('PATCH', `/${id}`, { entscheidung, ...extra }, { version: (await zeile()).change_seq });
 const vereineImToken = async (n) => (await t.login(n)).body.benutzer.vereine.map((v) => v.id);
-const letzterAudit = async () => (await q('select aktion, akteur, alt, neu, grund, ebene_id from audit_log where objekt_id = $1 order by id desc limit 1', [id]))[0];
+const letzterAudit = async () => (await q('select aktion, akteur, alt, neu, grund, ebene_id from protokoll where objekt_id = $1 order by id desc limit 1', [id]))[0];
 
 it('eine Anfrage gibt keine Rechte', async () => {
   const r = await anfrage(await token('schueler1'));

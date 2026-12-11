@@ -23,7 +23,7 @@ const ruf = async (method, url, payload, token = lvAdmin) => {
   return { status: r.statusCode, body: r.json() };
 };
 const rollen = (verband) => `/v2/verbaende/${verband}/rollen`;
-const audit = async (aktion, objekt) => (await t.pool.query('select aktion, grund, neu, alt, stellvertreter from audit_log where aktion = $1 and objekt_id = $2 order by id', [aktion, objekt])).rows;
+const audit = async (aktion, objekt) => (await t.pool.query('select aktion, grund, neu, alt, stellvertreter from protokoll where aktion = $1 and objekt_id = $2 order by id', [aktion, objekt])).rows;
 let amt;
 
 describe('Vergabe', () => {

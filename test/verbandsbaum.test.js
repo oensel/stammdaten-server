@@ -20,7 +20,7 @@ const ruf = async (method, url, payload, { token = admin, version } = {}) => {
   return { status: r.statusCode, body: r.json(), etag: r.headers.etag };
 };
 const vorfahren = async (id) => (await q('select vorfahr_id from verband_pfade where nachfahr_id = $1 order by tiefe', [id])).map((r) => r.vorfahr_id);
-const letzterAudit = async (id) => (await q('select aktion, akteur, alt, neu from audit_log where objekt_id = $1 order by id desc limit 1', [id]))[0];
+const letzterAudit = async (id) => (await q('select aktion, akteur, alt, neu from protokoll where objekt_id = $1 order by id desc limit 1', [id]))[0];
 
 describe('Pfade', () => {
   it('die Fabrik legt den ganzen Baum samt verband_pfade an', async () => {
@@ -95,11 +95,11 @@ describe('Rechte', () => {
     (await ruf('PATCH', `/v2/vereine/${baum.verein}`, { name: `R ${randomUUID()}` }, { token, version: '1' })).status,
   ];
   it('weist Benutzer ohne Admin-Recht und LV-Admins ab, ohne etwas zu schreiben', async () => {
-    const vorher = (await q('select count(*) from audit_log'))[0].count;
+    const vorher = (await q('select count(*) from protokoll'))[0].count;
     expect(await versuche(mitglied)).toEqual([404, 404, 404, 404]);
     await gibRolle(t.pool, 'pruefer1', 'lv_admin', baum.lv);
     expect(await versuche(await verbandsToken(t, 'pruefer1', baum.lv))).toEqual([404, 404, 404, 404]);
-    expect((await q('select count(*) from audit_log'))[0].count).toBe(vorher);
+    expect((await q('select count(*) from protokoll'))[0].count).toBe(vorher);
   });
   it('lässt den Super-Admin zu und beendet die Rolle sofort', async () => {
     await t.pool.query(`update benutzer set ist_super_admin = true where benutzername = 'eltern1'`);

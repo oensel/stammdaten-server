@@ -161,23 +161,23 @@ export const wettkaempferDesVereins = async (db, vereinId) => (await db.query(
 const TRANSFER = `id, person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, status, wirksam_ab::text as wirksam_ab, reaktivieren, grund,
   gesendet_im_kontext, gesendet_von, erstellt_am, entschieden_am, change_seq`;
 const MIT_PERSON = `select t.id, t.person_id, t.von_verein_id, t.von_mitgliedschaft, t.nach_verein_id, t.nach_mitgliedschaft, t.art, t.status, t.wirksam_ab::text as wirksam_ab, t.reaktivieren, t.grund,
-  t.gesendet_im_kontext, t.erstellt_am, t.entschieden_am, t.change_seq, p.vorname, p.nachname, p.geburtsdatum::text as geburtsdatum from transfers t join personen p on p.id = t.person_id`;
+  t.gesendet_im_kontext, t.erstellt_am, t.entschieden_am, t.change_seq, p.vorname, p.nachname, p.geburtsdatum::text as geburtsdatum from vereinswechsel t join personen p on p.id = t.person_id`;
 export const transferAnlegen = (db, t) => eine(db,
-  `insert into transfers (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am, geaendert_von)
+  `insert into vereinswechsel (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am, geaendert_von)
    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$8) returning ${TRANSFER}`,
   [t.personId, t.vonVereinId, t.vonMitgliedschaft, t.nachVereinId, t.nachMitgliedschaft, t.art, t.wirksamAb, t.von, t.kontext, t.jetzt]);
-export const transferSperren = (db, id) => eine(db, `select ${TRANSFER} from transfers where id = $1 for update`, [id]);
+export const transferSperren = (db, id) => eine(db, `select ${TRANSFER} from vereinswechsel where id = $1 for update`, [id]);
 export const transferMitPerson = (db, id) => eine(db, `${MIT_PERSON} where t.id = $1`, [id]);
 export const transfersVon = async (db, { vereinId, richtung, status }) => (await db.query(
   `${MIT_PERSON} where ${richtung === 'eingehend' ? 't.nach_verein_id' : 't.von_verein_id'} = $1 and ($2::text is null or t.status = $2) order by t.erstellt_am desc, t.id`, [vereinId, status])).rows;
 /** Für Story 3.11: Zusammenführen ist gesperrt, solange die Person einen offenen Transfer hat. */
-export const offenerTransfer = (db, personId) => eine(db, `select ${TRANSFER} from transfers where person_id = $1 and status in ('gesendet', 'angenommen')`, [personId]);
+export const offenerTransfer = (db, personId) => eine(db, `select ${TRANSFER} from vereinswechsel where person_id = $1 and status in ('gesendet', 'angenommen')`, [personId]);
 export const transferEntscheiden = (db, t) => eine(db,
-  `update transfers set status = $2, grund = coalesce($3, grund), reaktivieren = coalesce($4, reaktivieren), entschieden_von = coalesce($5, entschieden_von),
+  `update vereinswechsel set status = $2, grund = coalesce($3, grund), reaktivieren = coalesce($4, reaktivieren), entschieden_von = coalesce($5, entschieden_von),
           entschieden_am = $6, geaendert_von = coalesce($5, geaendert_von) where id = $1 returning ${TRANSFER}`,
   [t.id, t.status, t.grund ?? null, t.reaktivieren ?? null, t.von, t.jetzt]);
 export const faelligeTransfers = async (db, tag) => (await db.query(
-  `select id from transfers where status = 'angenommen' and wirksam_ab <= $1::date order by wirksam_ab, id`, [tag])).rows;
+  `select id from vereinswechsel where status = 'angenommen' and wirksam_ab <= $1::date order by wirksam_ab, id`, [tag])).rows;
 export const mitgliedLesen = (db, { id, personId }) => eine(db,
   `select ${MITGLIED} from mitglieder where id = $1 and person_id = $2 and geloescht_am is null and anonymisiert_am is null for update`, [id, personId]);
 export const heimatSetzen = (db, { personId, vereinId, von }) => db.query('update personen set heimatverein_id = $2, geaendert_von = coalesce($3, geaendert_von) where id = $1', [personId, vereinId, von]);
@@ -304,7 +304,7 @@ export const auskunftZugriffe = async (db, personId) => (await db.query(
 export const auskunftAntraege = async (db, personId) => (await db.query(
   `select ${ANTRAG} from mitgliedschaftsantraege where person_id = $1 order by erstellt_am, id`, [personId])).rows;
 export const auskunftTransfers = async (db, personId) => (await db.query(
-  `select id, von_verein_id, nach_verein_id, art, status, wirksam_ab::text as wirksam_ab, grund, erstellt_am from transfers where person_id = $1 order by erstellt_am, id`, [personId])).rows;
+  `select id, von_verein_id, nach_verein_id, art, status, wirksam_ab::text as wirksam_ab, grund, erstellt_am from vereinswechsel where person_id = $1 order by erstellt_am, id`, [personId])).rows;
 export const auskunftAltdaten = async (db, personId) => (await eine(db, 'select person_auskunft_altdaten($1) as d', [personId])).d;
 export const auskunftStamm = (db, personId) => eine(db,
   `select id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, judopass_hinweis, benutzer_id is not null as hat_konto,

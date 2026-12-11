@@ -16,7 +16,7 @@ beforeAll(async () => {
   verein = (await t.pool.query('select id from vereine limit 1')).rows[0].id;
 });
 afterAll(() => t.schliessen());
-beforeEach(() => t.pool.query('delete from audit_log; delete from nachrichten; delete from mail_auftraege'));
+beforeEach(() => t.pool.query('delete from protokoll; delete from nachrichten; delete from mail_auftraege'));
 const q = async (sql) => (await t.pool.query(sql)).rows;
 const ctx = () => baueCtx({ benutzer: { id: benutzer }, kontext: { art: 'verein', id: verein }, rechte: { rolle: 'admin' }, anwendung: 'kyu-manager-pro', jetzt: JETZT });
 const eintrag = { aktion: 'recht_vergeben', objekt_art: 'benutzer', alt: { a: 1 }, neu: { a: 2 }, grund: 'Test' };
@@ -24,18 +24,18 @@ const eintrag = { aktion: 'recht_vergeben', objekt_art: 'benutzer', alt: { a: 1 
 describe('audit', () => {
   it('schreibt Akteur, Rolle, Ebene und Zeit aus ctx', async () => {
     await tx(t.pool, (db) => audit.schreiben(ctx(), db, { ...eintrag, objekt_id: benutzer }));
-    expect(await q('select * from audit_log')).toMatchObject([{
+    expect(await q('select * from protokoll')).toMatchObject([{
       zeitpunkt: JETZT, akteur: benutzer, benutzer_id: benutzer, anwendung: 'kyu-manager-pro', rolle: 'admin', stellvertreter: false,
       ebene_art: 'verein', ebene_id: verein, objekt_id: benutzer, ...eintrag,
     }]);
   });
   it('Systemlauf: Akteur ist system:<name>', async () => {
     await tx(t.pool, (db) => audit.schreiben(systemCtx('probe'), db, eintrag));
-    expect(await q('select akteur, benutzer_id from audit_log')).toEqual([{ akteur: 'system:probe', benutzer_id: null }]);
+    expect(await q('select akteur, benutzer_id from protokoll')).toEqual([{ akteur: 'system:probe', benutzer_id: null }]);
   });
   it('bei Rollback entsteht kein Eintrag', async () => {
     await expect(tx(t.pool, async (db) => { await audit.schreiben(ctx(), db, eintrag); throw new Error('abbruch'); })).rejects.toThrow('abbruch');
-    expect(await q('select 1 from audit_log')).toEqual([]);
+    expect(await q('select 1 from protokoll')).toEqual([]);
   });
   it('lehnt unbekannte Aktionen und den Pool ab', async () => {
     await expect(tx(t.pool, (db) => audit.schreiben(ctx(), db, { ...eintrag, aktion: 'irgendwas' }))).rejects.toThrow('Unbekannte Audit-Aktion');

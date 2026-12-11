@@ -23,7 +23,7 @@ const ruf = async (method, url, payload, token = admin, header = {}) => {
 };
 const in_tagen = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const delegiere = (extra, token = admin) => ruf('POST', '/v2/delegationen', { empfaenger_id: id.schueler1, recht: 'mitglieder:LESEN', verein_id: verein, gueltig_bis: in_tagen(365), ...extra }, token);
-const audit = async (aktion, objekt) => (await t.pool.query('select aktion, grund, alt, neu from audit_log where aktion = $1 and objekt_id = $2', [aktion, objekt])).rows;
+const audit = async (aktion, objekt) => (await t.pool.query('select aktion, grund, alt, neu from protokoll where aktion = $1 and objekt_id = $2', [aktion, objekt])).rows;
 
 describe('Filter enger oder gleich', () => {
   const f = (x) => ({ nur_aktive: false, felder: null, ...x });

@@ -57,6 +57,7 @@ describe('Prüfungen aus DokuMe', () => {
   });
 
   it('erneuter Import liest Prüflinge nur bei geänderter Prüfung; in DokuMe gelöschte verschwinden', async () => {
+    await t.api('PUT', '/v2/dokume/pruefungen/502/guertel', { verein_id: verein, prueflinge: [{ djb_id: '907', mit_guertel: true }] }, app);
     const vorher = detailAufrufe();
     exams = [{ ...exams[0], LAST_UPDATE: '2026-12-09 10:00:00' }];
     teilnehmer[501] = [teilnehmer[501][0]];
@@ -65,7 +66,9 @@ describe('Prüfungen aus DokuMe', () => {
     expect(detailAufrufe()).toBe(vorher + 1);
     const p = await lesen();
     expect(p.map((x) => x.dokume_pruefung_nr)).toEqual(['501']);
-    expect(p[0].prueflinge.map((x) => x.djb_id)).toEqual(['901']);
+    expect(p[0].prueflinge.map((x) => [x.djb_id, x.mit_guertel])).toEqual([['901', true]]); // Gürtel übersteht das Neulesen
+    // gelöschte Prüfung nimmt ihre Prüflinge samt Gürtel mit
+    expect((await t.pool.query("select count(*)::int as n from dokume_prueflinge where dokume_pruefung_nr = '502'")).rows[0].n).toBe(0);
     const r2 = await t.api('POST', '/mitglieder/import-dokume', { token: 'tok-pruefung', profil: 55758 }, admin);
     expect(r2.body.pruefungen).toEqual({ pruefungen: 1, gelesen: 0 });
   });
@@ -74,6 +77,9 @@ describe('Prüfungen aus DokuMe', () => {
     await t.api('PUT', '/v2/dokume/pruefungen/501/guertel', { verein_id: verein, prueflinge: [{ djb_id: '901', mit_guertel: false }] }, app);
     expect((await lesen())[0].prueflinge[0].mit_guertel).toBe(false);
     expect((await t.api('PUT', '/v2/dokume/pruefungen/501/guertel', { verein_id: verein, prueflinge: [{ djb_id: '901', mit_guertel: true }] }, admin)).status).toBeGreaterThanOrEqual(400);
+    // Meldung zu einer noch nicht gelesenen Prüfung bleibt bis zum Import unsichtbar
+    await t.api('PUT', '/v2/dokume/pruefungen/777/guertel', { verein_id: verein, prueflinge: [{ djb_id: '901', mit_guertel: true }] }, app);
+    expect((await lesen()).map((x) => x.dokume_pruefung_nr)).toEqual(['501']);
     expect((await t.api('PUT', '/v2/dokume/pruefungen/abc/guertel', { verein_id: verein, prueflinge: [] }, app)).status).toBe(400);
     expect((await t.api('GET', `/v2/dokume/pruefungen?verein_id=${verein}`, undefined, admin)).status).toBeGreaterThanOrEqual(400);
   });

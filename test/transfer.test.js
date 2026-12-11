@@ -56,7 +56,7 @@ it('Vereinswechsel: senden, annehmen, am Wirksamkeitstag vollzogen; alte Mitglie
   expect(await ms(thomasP, jc)).toMatchObject({ status: 'ausgetreten', austritt: expect.anything() });
   expect(await ms(thomasP, b)).toMatchObject({ status: 'aktiv', mitgliedsnr: 2 }); // Lena hat in B schon die 1
   expect(await rechte()).toBe(0); // Vereinsrollen im alten Verein enden
-  expect(await q(`select 1 from audit_log where aktion = 'recht_entzogen' and grund = 'Austritt'`)).toHaveLength(1);
+  expect(await q(`select 1 from protokoll where aktion = 'recht_entzogen' and grund = 'Austritt'`)).toHaveLength(1);
   expect((await ruf('GET', `/v2/vereine/${jc}/transfers?richtung=ausgehend`)).body.transfers[0]).toMatchObject({ status: 'vollzogen', person_id: thomasP });
   expect(await lauf('2030-07-02T12:00:00Z')).toEqual({ vollzogen: 0, abgebrochen: 0 });
 });
@@ -103,7 +103,7 @@ it('ablehnen und zurückziehen, auch nach der Annahme; danach ist ein neuer Tran
   const ein = (await ruf('GET', `/v2/vereine/${b}/transfers?richtung=eingehend`, null, await adminB())).body.transfers[0];
   expect((await entscheide({ ...ein, change_seq: 1 }, { entscheidung: 'annehmen' }, await adminB())).body.code).toBe('version_veraltet');
   expect((await entscheide(ein, { entscheidung: 'ablehnen', grund: 'kein Platz' }, await adminB())).body).toMatchObject({ status: 'abgelehnt' });
-  expect((await entscheide({ ...ein, change_seq: (await q('select change_seq from transfers where id = $1', [ein.id]))[0].change_seq }, { entscheidung: 'ablehnen' }, await adminB())).status).toBe(409);
+  expect((await entscheide({ ...ein, change_seq: (await q('select change_seq from vereinswechsel where id = $1', [ein.id]))[0].change_seq }, { entscheidung: 'ablehnen' }, await adminB())).status).toBe(409);
   expect((await ruf('GET', `/v2/vereine/${jc}/transfers?richtung=ausgehend`)).body.transfers[0]).toMatchObject({ status: 'abgelehnt', grund: 'kein Platz' });
   const s2 = (await senden(thomasP)).body;
   const ein2 = (await ruf('GET', `/v2/vereine/${b}/transfers?richtung=eingehend&status=gesendet`, null, await adminB())).body.transfers[0];
@@ -125,7 +125,7 @@ it('der Vollzug prüft erneut: Pass woanders oder Zielverein aufgelöst → abge
   await entscheide(ein, { entscheidung: 'annehmen' }, await adminB());
   await q('update personen set heimatverein_id = $2 where id = $1', [thomasP, c]);
   expect(await lauf('2030-07-01T12:00:00Z')).toEqual({ vollzogen: 0, abgebrochen: 1 });
-  expect((await q('select status, grund from transfers where id = $1', [s.id]))[0]).toMatchObject({ status: 'abgebrochen', grund: expect.stringContaining('Pass') });
+  expect((await q('select status, grund from vereinswechsel where id = $1', [s.id]))[0]).toMatchObject({ status: 'abgebrochen', grund: expect.stringContaining('Pass') });
   expect(await person(thomasP)).toBe(c);
   // Zielverein aufgelöst
   await q('update personen set heimatverein_id = $2 where id = $1', [thomasP, jc]);
@@ -133,7 +133,7 @@ it('der Vollzug prüft erneut: Pass woanders oder Zielverein aufgelöst → abge
   await entscheide((await ruf('GET', `/v2/vereine/${b}/transfers?richtung=eingehend&status=gesendet`, null, await adminB())).body.transfers[0], { entscheidung: 'annehmen' }, await adminB());
   await q(`update vereine set aufgeloest_am = '2030-06-20' where id = $1`, [b]);
   expect(await lauf('2030-07-01T12:00:00Z')).toEqual({ vollzogen: 0, abgebrochen: 1 });
-  expect((await q('select grund from transfers where id = $1', [s2.id]))[0].grund).toContain('aufgelöst');
+  expect((await q('select grund from vereinswechsel where id = $1', [s2.id]))[0].grund).toContain('aufgelöst');
 });
 
 it('ruhende und ausgetretene Mitglieder mit Pass sind transferierbar; in B wird eine ausgetretene Mitgliedschaft genutzt', async () => {

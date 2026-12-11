@@ -42,7 +42,7 @@ it('der DJB legt bundesweite Arten an, ein LV nur Arten für sein Gebiet; auditi
   expect((await api('POST', '/v2/lizenzarten', { ...neueArt, schluessel: 'lv_djb', ausstellende_ebenen: ['dachverband'] }, lvToken)).body.code).toBe('ebene_unzulaessig');
   expect((await api('POST', '/v2/lizenzarten', neueArt, lvToken)).body.code).toBe('schluessel_vorhanden');
   expect((await api('POST', '/v2/lizenzarten', { ...neueArt, schluessel: 'x_art', berechtigungen: [{ recht: 'gibt:LESEN' }] }, lvToken)).body.code).toBe('recht_unbekannt');
-  const a = await q(`select objekt_id from audit_log where aktion = 'lizenzart_geaendert'`);
+  const a = await q(`select objekt_id from protokoll where aktion = 'lizenzart_geaendert'`);
   expect(a).toHaveLength(2);
 });
 
