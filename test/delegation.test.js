@@ -126,8 +126,8 @@ describe('Ablauf, Entzug und verwaiste Delegationen', () => {
     const eigene = async () => (await ruf('GET', `/v2/delegationen?verein_id=${verein}`)).body.delegationen.filter((d) => d.geber_id === id.trainer1);
     expect((await eigene()).length).toBeGreaterThan(0);
     expect((await ruf('GET', `/v2/delegationen?verein_id=${verein}&verwaist=true`)).body.delegationen).toEqual([]);
-    const z = (await t.pool.query('select id, change_seq from benutzer_vereine where benutzer_id = $1 and verein_id = $2', [id.trainer1, verein])).rows[0];
-    expect((await ruf('PATCH', `/v2/vereine/${verein}/zugehoerigkeiten/${z.id}`, { entscheidung: 'entziehen', grund: 'Austritt' }, admin, { 'if-match': `"${z.change_seq}"` })).status).toBe(200);
+    const z = (await t.pool.query('select id, aenderungs_nr from benutzer_vereine where benutzer_id = $1 and verein_id = $2', [id.trainer1, verein])).rows[0];
+    expect((await ruf('PATCH', `/v2/vereine/${verein}/zugehoerigkeiten/${z.id}`, { entscheidung: 'entziehen', grund: 'Austritt' }, admin, { 'if-match': `"${z.aenderungs_nr}"` })).status).toBe(200);
     const verwaist = (await ruf('GET', `/v2/delegationen?verein_id=${verein}&verwaist=true`)).body.delegationen;
     expect(verwaist.map((d) => d.geber_id)).toEqual(expect.arrayContaining([id.trainer1]));
     expect(verwaist.every((d) => d.verwaist_seit)).toBe(true);

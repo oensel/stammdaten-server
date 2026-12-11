@@ -37,10 +37,10 @@ it('/v2/abgleich entspricht dem Schema', async () => {
   const sa = (await t.login('eltern1')).body.access_token;
   const jc = (await t.pool.query(`select id from vereine where name = 'JC Demo'`)).rows[0].id;
   const scopes = ['mitglieder:lesen', 'mitglieder:person', 'gruppen:lesen', 'graduierungen:lesen', 'lizenzen:lesen'];
-  const geheim = (await t.api('POST', '/v2/anwendungen', { schluessel: 'vertrag-app', name: 'Vertrag', scopes, client_scopes: scopes, port: 9200 }, sa)).body.client_secret;
+  const geheim = (await t.api('POST', '/v2/anwendungen', { schluessel: 'vertrag-app', name: 'Vertrag', scopes, client_scopes: scopes, port: 9200 }, sa)).body.client_geheimnis;
   await t.api('PUT', `/v2/anwendungen/vertrag-app/vereine/${jc}`, null, sa);
   const token = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: 'vertrag-app', client_secret: geheim })).body.access_token;
-  const r = await t.api('GET', '/v2/abgleich?limit=1000', null, token);
+  const r = await t.api('GET', '/v2/abgleich?hoechstens=1000', null, token);
   expect(r.status).toBe(200);
   expect(validiere.abgleich(r.body), JSON.stringify(validiere.abgleich.errors)).toBe(true);
   expect(r.body.personen.length).toBeGreaterThan(0);

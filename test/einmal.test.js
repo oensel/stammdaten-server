@@ -7,7 +7,7 @@ beforeAll(async () => {
   await t.pool.query(`update benutzer set email = 'trainer@example.org' where benutzername = 'trainer1'`);
 });
 afterAll(() => t.schliessen());
-beforeEach(async () => { mails = []; await t.pool.query(`delete from einmal_tokens where zweck = 'passwort_reset'`); });
+beforeEach(async () => { mails = []; await t.pool.query(`delete from einmal_tokens where zweck = 'passwort_zuruecksetzen'`); });
 
 const tokenAus = (mail) => /#token=([\w-]+)/.exec(mail.text)[1];
 

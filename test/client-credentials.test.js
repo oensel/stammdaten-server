@@ -6,7 +6,7 @@ beforeAll(async () => { t = await neueApp(); });
 afterAll(() => t.schliessen());
 
 const holen = (extra = {}, headers = {}) =>
-  t.app.inject({ method: 'POST', url: '/oauth/token', payload: { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret, ...extra }, headers })
+  t.app.inject({ method: 'POST', url: '/oauth/token', payload: { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis, ...extra }, headers })
     .then((r) => ({ status: r.statusCode, body: JSON.parse(r.body) }));
 
 describe('Client-Credentials (Server-zu-Server)', () => {
@@ -26,7 +26,7 @@ describe('Client-Credentials (Server-zu-Server)', () => {
   });
 
   it('auch per HTTP Basic', async () => {
-    const basic = Buffer.from(`${CLIENT}:${cfgDefault.demoClientSecret}`).toString('base64');
+    const basic = Buffer.from(`${CLIENT}:${cfgDefault.demoClientGeheimnis}`).toString('base64');
     const r = await t.app.inject({ method: 'POST', url: '/oauth/token', payload: { grant_type: 'client_credentials' }, headers: { authorization: `Basic ${basic}` } });
     expect(r.statusCode).toBe(200);
   });
@@ -35,7 +35,7 @@ describe('Client-Credentials (Server-zu-Server)', () => {
     expect((await holen({ client_secret: 'falsch' })).status).toBe(401);
     expect((await holen({ client_secret: undefined })).status).toBe(401);
     expect((await holen({ client_id: 'unbekannt' })).status).toBe(401);
-    await t.pool.query(`update anwendungen set client_secret_hash = null where schluessel = 'hajime-pro'`);
+    await t.pool.query(`update anwendungen set client_geheimnis_hash = null where schluessel = 'hajime-pro'`);
     expect((await holen({ client_id: 'hajime-pro' })).status).toBe(401);
     await t.pool.query(`update anwendungen set aktiv = false where schluessel = $1`, [CLIENT]);
     expect((await holen()).status).toBe(401);
@@ -50,7 +50,7 @@ describe('Client-Credentials (Server-zu-Server)', () => {
   });
 
   it('Secret liegt nur als argon2-Hash in der Datenbank', async () => {
-    const h = (await t.pool.query(`select client_secret_hash from anwendungen where schluessel = $1`, [CLIENT])).rows[0].client_secret_hash;
+    const h = (await t.pool.query(`select client_geheimnis_hash from anwendungen where schluessel = $1`, [CLIENT])).rows[0].client_geheimnis_hash;
     expect(h.startsWith('$argon2id$')).toBe(true);
   });
 });

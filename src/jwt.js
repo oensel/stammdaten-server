@@ -3,7 +3,7 @@ import { sign, verify } from 'node:crypto';
 
 const b64 = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64url');
 
-export function signJwt(payload, { kid, privateKey }, typ = 'at+jwt') {
+export function jwtSignieren(payload, { kid, privateKey }, typ = 'at+jwt') {
   const kopf = b64({ alg: 'EdDSA', typ, kid });
   const body = b64(payload);
   const sig = sign(null, Buffer.from(`${kopf}.${body}`), privateKey).toString('base64url');
@@ -11,7 +11,7 @@ export function signJwt(payload, { kid, privateKey }, typ = 'at+jwt') {
 }
 
 /** Payload oder null (falsche Signatur, abgelaufen, falsche aud/iss). */
-export function verifyJwt(token, keys, { aud, iss, typ = 'at+jwt' } = {}) {
+export function jwtPruefen(token, keys, { aud, iss, typ = 'at+jwt' } = {}) {
   if (typeof token !== 'string') return null;
   const t = token.split('.');
   if (t.length !== 3) return null;

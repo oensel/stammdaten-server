@@ -62,11 +62,11 @@ export default function routen(v2) {
   // Stand über GET /registrierung/stand) und Abbruch per Mail-Link. Aktivierung nach Frist: träge in /auth/login.
   v2({
     method: 'POST', url: '/passwort-vergessen/dokume', status: 201, oeffentlich: true, schema: { body: objekt({ passwort_neu: { type: 'string', maxLength: 200 } }, ['passwort_neu']) },
-    handler: (ctx, db, { body }) => dienst.passwortResetStarten(ctx, db, { passwort: body.passwort_neu }),
+    handler: (ctx, db, { body }) => dienst.passwortZuruecksetzenStarten(ctx, db, { passwort: body.passwort_neu }),
   });
   v2({
     method: 'POST', url: '/passwort-vergessen/dokume/abbrechen', oeffentlich: true, schema: { body: objekt({ token }, ['token']) },
-    handler: (ctx, db, { body }) => dienst.dokumeResetAbbrechen(ctx, db, body),
+    handler: (ctx, db, { body }) => dienst.dokumeZuruecksetzenAbbrechen(ctx, db, body),
   });
   v2({
     method: 'POST', url: '/auth/konto-bestaetigen', oeffentlich: true, schema: { body: objekt({ token, passwort_neu: { type: 'string', maxLength: 200 } }, ['token', 'passwort_neu']) },

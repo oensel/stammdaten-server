@@ -59,7 +59,7 @@ describe('Web: Refresh-Token als Cookie', () => {
     const neu = String(r.headers['set-cookie']).split(';')[0];
     expect(neu).not.toBe(cookie);
     // altes Cookie nach der Frist wiederverwendet → Familie widerrufen, Cookie gelöscht
-    await t.pool.query(`update refresh_tokens set widerrufen_am = now() - interval '1 minute' where ersetzt_durch is not null`);
+    await t.pool.query(`update erneuerungs_tokens set widerrufen_am = now() - interval '1 minute' where ersetzt_durch is not null`);
     const dieb = await t.app.inject({ method: 'POST', url: '/oauth/token', payload: { grant_type: 'refresh_token', client_id: CLIENT }, headers: { cookie } });
     expect(dieb.statusCode).toBe(401);
     expect(String(dieb.headers['set-cookie'])).toMatch(/Max-Age=0/);

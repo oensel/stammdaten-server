@@ -8,7 +8,7 @@ beforeAll(async () => {
   verein = (await t.pool.query(`select id from vereine where name = 'JC Demo'`)).rows[0].id;
   mitglied = (await t.pool.query(`select id from mitglieder where verein_id = $1 and mitgliedsnr = 1`, [verein])).rows[0].id;
   anderes = (await t.pool.query(`select id from mitglieder where verein_id = $1 and mitgliedsnr = 2`, [verein])).rows[0].id;
-  token = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+  token = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
 });
 afterAll(() => t.schliessen());
 

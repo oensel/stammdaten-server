@@ -1,7 +1,7 @@
 // Epic 9 (FR-30 bis FR-33, FR-45, AD-14): Judopass mit signierten Codes, Anträgen, Sperrliste, Jahressichtmarken
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { codePruefen } from '../src/passwords.js';
-import { transferUebernehmen } from '../src/module/judopass/dienst.js';
+import { vereinswechselUebernehmen } from '../src/module/judopass/dienst.js';
 import { systemCtx } from '../src/pipeline/ctx.js';
 import { gibRolle, verbandsbaum, verbandsToken, verein as neuerVerein } from './fabrik.js';
 import { CLIENT, neueApp } from './helper.js';
@@ -27,7 +27,7 @@ beforeEach(async () => {
   await q(`update benutzer set ist_super_admin = true where benutzername = 'eltern1'`);
   sa = (await t.login('eltern1')).body.access_token;
   const scopes = ['mitglieder:lesen', 'lizenzen:judopass'];
-  const geheim = (await t.api('POST', '/v2/anwendungen', { schluessel: 'jp-app', name: 'JudoPass', scopes, client_scopes: scopes, port: 9400 }, sa)).body.client_secret;
+  const geheim = (await t.api('POST', '/v2/anwendungen', { schluessel: 'jp-app', name: 'JudoPass', scopes, client_scopes: scopes, port: 9400 }, sa)).body.client_geheimnis;
   appToken = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: 'jp-app', client_secret: geheim })).body.access_token;
 });
 afterEach(() => t.schliessen());
@@ -148,10 +148,10 @@ it('9.1: Rotation: ein alter Pass bleibt gültig, manipulierte Codes und fremde 
   expect((await api('GET', '/v2/judopass/pruefdaten', null, adminJc)).status).toBeGreaterThanOrEqual(403);
 });
 
-it('9.6: Transfer nimmt offene Anträge mit, die Eingangsbox folgt dem Verbandswechsel; Zusammenführen: der ältere Pass bleibt, der andere kommt auf die Sperrliste', async () => {
+it('9.6: Vereinswechsel nimmt offene Anträge mit, die Eingangsbox folgt dem Verbandswechsel; Zusammenführen: der ältere Pass bleibt, der andere kommt auf die Sperrliste', async () => {
   const a = (await stelle('erteilung')).body;
   const neuerVereinId = await neuerVerein(t.pool, baum.kreis);
-  expect(await transferUebernehmen(systemCtx('test'), t.pool, { person_id: lena, nach_verein_id: neuerVereinId })).toBe(1);
+  expect(await vereinswechselUebernehmen(systemCtx('test'), t.pool, { person_id: lena, nach_verein_id: neuerVereinId })).toBe(1);
   expect((await q('select verein_id from judopass_antraege where id = $1', [a.id]))[0].verein_id).toBe(neuerVereinId);
   await t.pool.query('update judopass_antraege set verein_id = $2 where id = $1', [a.id, jc]);
   // Verbandswechsel: der Verein zieht in einen anderen Landesverband, der Antrag erscheint dort

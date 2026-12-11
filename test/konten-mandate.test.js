@@ -37,8 +37,8 @@ it('10.1: Konten gehören einem Inhaber, die IBAN ist verschlüsselt und nie im 
   const r = await konto(trainerT);
   expect(r).toMatchObject({ status: 201, body: { kontoinhaber: 'Thomas Trainer', iban_maske: 'DE89 **** **** **** 3000' } });
   expect(JSON.stringify(r.body)).not.toContain(IBAN);
-  const zeile = (await q('select iban_enc, iban_hash from konten where id = $1', [r.body.id]))[0];
-  expect(zeile.iban_enc).not.toContain(IBAN);
+  const zeile = (await q('select iban_verschluesselt, iban_hash from konten where id = $1', [r.body.id]))[0];
+  expect(zeile.iban_verschluesselt).not.toContain(IBAN);
   expect(zeile.iban_hash).toMatch(/^[0-9a-f]{64}$/);
   expect((await konto(trainerT, { iban: 'DE89 3704 0044 0532 0130 00' })).body.code).toBe('konto_vorhanden');
   expect((await konto(trainerT, { iban: 'DE00 1234 5678 9012 3456' })).body.code).toBe('iban_ungueltig');

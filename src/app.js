@@ -1,8 +1,8 @@
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
-import { loadConfig } from './config.js';
-import { createPool } from './db.js';
-import { errorHandler, notFound } from './errors.js';
+import { konfigurationLaden } from './config.js';
+import { poolErzeugen } from './db.js';
+import { fehlerBehandeln, nichtGefundenFehler } from './errors.js';
 import { ladeSchluessel } from './keys.js';
 import authRoutes from './routes/auth.js';
 import benutzerRoutes from './routes/benutzer.js';
@@ -27,11 +27,11 @@ import rechteV2Routen from './module/rechte/routen.js';
 import zugangV2Routen, { bruecke as zugang } from './module/zugang/routen.js';
 import { registriereV2 } from './pipeline/index.js';
 import { registriereBackchannel } from './backchannel.js';
-import { createMailer } from './mailer.js';
+import { mailVersandErzeugen } from './mailer.js';
 
 /** Baut die App. pool/keys können für Tests übergeben werden. */
-export async function buildApp(overrides = {}) {
-  const cfg = loadConfig(overrides);
+export async function appBauen(overrides = {}) {
+  const cfg = konfigurationLaden(overrides);
   const app = Fastify({ logger: cfg.logger, trustProxy: true, bodyLimit: 64 * 1024 });
   app.decorate('cfg', cfg);
   // Brücke für den DokuMe-Import (routes/mitglieder.js, Altcode): Sitzung des DokuMe-Tors und Guthaben aus dem Modul dokume
@@ -46,11 +46,11 @@ export async function buildApp(overrides = {}) {
   app.decorate('organisation', organisation);
   // Brücke für den Import direkt nach der Registrierung über DokuMe (Modul zugang)
   app.decorate('zugang', { importAuftragEinloesen: (auftrag) => zugang.importAuftragEinloesen(auftrag, new Date(cfg.uhr()).getTime()) });
-  app.decorate('pool', overrides.pool || createPool(cfg.databaseUrl));
+  app.decorate('pool', overrides.pool || poolErzeugen(cfg.databaseUrl));
   app.decorate('keys', await ladeSchluessel(app.pool, cfg.schluesselKek));
-  app.decorate('mailer', overrides.mailer || createMailer(cfg, app.log));
-  app.setErrorHandler(errorHandler);
-  app.setNotFoundHandler((req, reply) => errorHandler(notFound(), req, reply));
+  app.decorate('mailer', overrides.mailer || mailVersandErzeugen(cfg, app.log));
+  app.setErrorHandler(fehlerBehandeln);
+  app.setNotFoundHandler((req, reply) => fehlerBehandeln(nichtGefundenFehler(), req, reply));
 
   // Apps laufen als https://localhost (Android/Capacitor), capacitor://localhost (iOS) – Bearer-Tokens, keine Cookies
   await app.register(cors, { origin: cfg.corsOrigins, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], allowedHeaders: ['Authorization', 'Content-Type', 'X-Verein', 'If-Match'], exposedHeaders: ['ETag'], credentials: true, maxAge: 600 });

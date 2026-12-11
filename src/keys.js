@@ -28,7 +28,7 @@ export async function neuerSchluessel(db, kekHex) {
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid, use: 'sig', alg: 'EdDSA' };
   const pem = privateKey.export({ format: 'pem', type: 'pkcs8' });
   await db.query(
-    `insert into signaturschluessel (kid, algorithmus, public_key_jwk, private_key_verschluesselt) values ($1, 'EdDSA', $2, $3)`,
+    `insert into signaturschluessel (kid, algorithmus, oeffentlicher_schluessel_jwk, privater_schluessel_verschluesselt) values ($1, 'EdDSA', $2, $3)`,
     [kid, jwk, verschluessele(pem, kekHex)],
   );
   return kid;
@@ -40,14 +40,14 @@ export async function neuerSchluessel(db, kekHex) {
  */
 export async function ladeSchluessel(pool, kekHex) {
   const aktiv = `where entfernt_am is null and aktiv_ab <= now() and (signiert_bis is null or signiert_bis > now())`;
-  const hole = () => pool.query(`select kid, private_key_verschluesselt from signaturschluessel ${aktiv} order by aktiv_ab desc limit 1`);
+  const hole = () => pool.query(`select kid, privater_schluessel_verschluesselt from signaturschluessel ${aktiv} order by aktiv_ab desc limit 1`);
   let r = await hole();
   if (!r.rows[0]) {
     await neuerSchluessel(pool, kekHex);
     r = await hole();
   }
-  const { kid, private_key_verschluesselt: enc } = r.rows[0];
+  const { kid, privater_schluessel_verschluesselt: enc } = r.rows[0];
   const privateKey = createPrivateKey(entschluessele(enc, kekHex));
-  const jwks = (await pool.query(`select public_key_jwk from signaturschluessel where entfernt_am is null order by aktiv_ab desc`)).rows.map((x) => x.public_key_jwk);
+  const jwks = (await pool.query(`select oeffentlicher_schluessel_jwk from signaturschluessel where entfernt_am is null order by aktiv_ab desc`)).rows.map((x) => x.oeffentlicher_schluessel_jwk);
   return { kid, privateKey, jwks: { keys: jwks }, publicKeys: new Map(jwks.map((j) => [j.kid, createPublicKey({ key: j, format: 'jwk' })])) };
 }

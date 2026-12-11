@@ -37,7 +37,7 @@ Zentraler Dienst des Judo-Software-Verbunds für Anmeldung (SSO, JWKS), Verbands
 - Rechte prüft `darf()` im Code, nicht die Datenbank. Kein Zugriff auf eine Person unter `/v2` liefert 404, nie 403.
 - Forderungen schreibt nur das Modul `finanzen` (`forderungErzeugen`, `forderungStornieren`, `forderungErstatten`, `forderungStatus`).
 - Audit wird im Code in derselben Transaktion geschrieben; jede auditpflichtige Aktion (NFR-18) bekommt einen Test, der den Audit-Eintrag prüft.
-- `change_seq`/`change_xid` setzt der Trigger `stammdaten_touch`; nie von Hand setzen.
+- `aenderungs_nr`/`aenderungs_xid` setzt der Trigger `stammdaten_touch`; nie von Hand setzen.
 - Hintergrundjobs laufen im Worker mit Advisory-Lock, nie im Web-Prozess.
 
 <!-- /bmad:context -->

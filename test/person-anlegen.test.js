@@ -88,14 +88,14 @@ it('Altweg und Person bleiben gleich; nur der Heimatverein ändert über den Alt
   expect(await namen()).toEqual(['Maja', 'Maja', 'Maja']);
   await q(`update personen set vorname = 'Mara' where id = $1`, [person_id]);
   expect(await namen()).toEqual(['Mara', 'Mara', 'Mara']);
-  const seq = async () => (await q('select change_seq from mitglieder where id = $1', [id]))[0].change_seq;
+  const seq = async () => (await q('select aenderungs_nr from mitglieder where id = $1', [id]))[0].aenderungs_nr;
   const vorher = await seq();
   await q('update personen set judopass_hinweis = null where id = $1', [person_id]);
   expect(await seq()).toBe(vorher); // kein unnötiger Abgleich
 });
 
-it('Bestand: Migration 025 legt je Mitglied eine Person an und lässt change_xid stehen', async () => {
-  const bild = 'select id, change_seq, change_xid::text from mitglieder order by id';
+it('Bestand: Migration 025 legt je Mitglied eine Person an und lässt aenderungs_xid stehen', async () => {
+  const bild = 'select id, aenderungs_nr, aenderungs_xid::text from mitglieder order by id';
   const c = await t.pool.connect();
   try {
     await c.query('begin');
@@ -104,7 +104,7 @@ it('Bestand: Migration 025 legt je Mitglied eine Person an und lässt change_xid
       drop function if exists mitglied_person, mitglied_an_person, person_an_mitglieder`);
     const vorher = (await c.query(bild)).rows;
     expect(vorher.length).toBeGreaterThan(0);
-    await c.query(await readFile('db/migrations/025_personen.sql', 'utf8'));
+    await c.query((await readFile('db/migrations/025_personen.sql', 'utf8')).replace(/\bchange_seq\b/g, 'aenderungs_nr').replace(/\bchange_xid\b/g, 'aenderungs_xid')); // 025 kennt noch die alten Namen
     expect((await c.query(bild)).rows).toEqual(vorher);
     const { rows: [{ n }] } = await c.query(`select count(*)::int n from mitglieder m join personen p on p.id = m.person_id and p.heimatverein_id = m.verein_id and p.vorname = m.vorname`);
     expect(n).toBe(vorher.length);

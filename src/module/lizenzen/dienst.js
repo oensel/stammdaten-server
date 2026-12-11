@@ -1,5 +1,5 @@
 import { inTransaktion, verlangeTransaktion } from '../../db.js';
-import { conflict, fehler, notFound } from '../../errors.js';
+import { konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { fristFuer } from '../organisation/dienst.js';
@@ -30,8 +30,8 @@ export async function lizenzartenLesen(_ctx, db) {
 
 /** Wer pflegt? DJB (Dachverband) und Landesverbände, jeweils mit dem eigenen Verband als Eigentümer; sonst 404. */
 async function pflegender(ctx, db, recht) {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
-  if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
+  if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw nichtGefundenFehler();
   return { verbandId: ctx.kontext.id, istDjb: ctx.kontext.id === await daten.dachverbandId(db) };
 }
 
@@ -62,15 +62,15 @@ export async function lizenzartAnlegen(ctx, db, { schluessel, berechtigungen = [
 /** Eine bestehende Art: Eigentümer oder ein Verband darüber darf; Systemarten (ohne Eigentümer) pflegt nur der DJB. */
 async function eigene(ctx, c, id, recht) {
   const art = await daten.artSperren(c, id);
-  if (!art) throw notFound();
+  if (!art) throw nichtGefundenFehler();
   const djb = await daten.dachverbandId(c);
-  if (ctx.kontext?.art !== 'verband' || !darf(ctx, recht, await ladeZiel(ctx, c, { verbaende: [art.verband_id ?? djb] }))) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || !darf(ctx, recht, await ladeZiel(ctx, c, { verbaende: [art.verband_id ?? djb] }))) throw nichtGefundenFehler();
   return { art, istDjb: ctx.kontext.id === djb };
 }
 
 export const lizenzartAendern = (ctx, db, { id, version, aenderung }) => schreibe(db, async (c) => {
   const { art: alt, istDjb } = await eigene(ctx, c, id, 'lizenz:AENDERN');
-  if (alt.change_seq !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
+  if (alt.aenderungs_nr !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
   const { berechtigungen, ...felder } = aenderung;
   const neu = { ...alt, ...felder };
   pruefeArt(neu, istDjb);
@@ -84,7 +84,7 @@ export const lizenzartAendern = (ctx, db, { id, version, aenderung }) => schreib
 
 export const lizenzartLoeschen = (ctx, db, { id }) => schreibe(db, async (c) => {
   const { art } = await eigene(ctx, c, id, 'lizenz:AENDERN');
-  if (await daten.lizenzenZuArt(c, id)) throw conflict('Zu dieser Lizenzart gibt es Lizenzen', 'lizenzart_in_verwendung');
+  if (await daten.lizenzenZuArt(c, id)) throw konfliktFehler('Zu dieser Lizenzart gibt es Lizenzen', 'lizenzart_in_verwendung');
   await daten.artLoeschen(c, { id, jetzt: ctx.jetzt, von: ctx.benutzer.id });
   await audit.schreiben(ctx, c, { aktion: 'lizenzart_geaendert', objekt_art: 'lizenzart', objekt_id: id, alt: art, grund: 'gelöscht' });
   return { id, geloescht: true };
@@ -137,7 +137,7 @@ export async function wettkampfLizenzen(ctx, db, { person_ids, arten = WETTKAMPF
   const tag = tagVon(ctx.jetzt);
   const je = new Map();
   for (const l of await daten.lizenzenVieler(db, { personIds: person_ids, schluessel: arten })) {
-    const { geloescht_am, widerrufen_am, widerruf_grund, change_seq, lizenzart_id, art_name, ...rest } = l;
+    const { geloescht_am, widerrufen_am, widerruf_grund, aenderungs_nr, lizenzart_id, art_name, ...rest } = l;
     if (!je.has(l.person_id)) je.set(l.person_id, []);
     je.get(l.person_id).push({ ...rest, wirksam_heute: wirksam(l, tag) });
   }
@@ -146,11 +146,11 @@ export async function wettkampfLizenzen(ctx, db, { person_ids, arten = WETTKAMPF
 
 /** Der ausstellende Verband ist der aktive Verbandskontext; seine Ebene muss die Lizenzart erlauben. */
 export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, nummer = null, bezeichnung = null, gilt_in_verband_id = null, gueltig_von = null, gueltig_bis = null, fuer_verein_id = null, saison = null }) {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
-  if (!darf(ctx, 'lizenz:ANLEGEN', await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
+  if (!darf(ctx, 'lizenz:ANLEGEN', await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw nichtGefundenFehler();
   return schreibe(db, async (c) => {
     const art = await daten.artLesen(c, lizenzart_id);
-    if (!art) throw notFound();
+    if (!art) throw nichtGefundenFehler();
     const ebene = EBENEN[await daten.ebeneVon(c, ctx.kontext.id)];
     if (!art.ausstellende_ebenen.includes(ebene)) throw fehler(422, 'Diese Ebene darf die Lizenzart nicht ausstellen', 'aussteller_unzulaessig');
     if (art.geltung === 'verband') {
@@ -161,14 +161,14 @@ export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, numme
     if (!art.braucht_verein && fuer_verein_id) throw fehler(422, 'Diese Lizenzart gilt nicht für einen Verein', 'verein_unzulaessig');
     if (art.braucht_verein) {
       if (!saison) throw fehler(422, 'Ein Startrecht gilt für eine Saison; die Saison fehlt', 'saison_fehlt');
-      if (await daten.startrechtVorhanden(c, { personId: person_id, lizenzartId: lizenzart_id, saison })) throw conflict('Die Person hat in dieser Saison schon ein Startrecht dieser Art', 'startrecht_vorhanden');
+      if (await daten.startrechtVorhanden(c, { personId: person_id, lizenzartId: lizenzart_id, saison })) throw konfliktFehler('Die Person hat in dieser Saison schon ein Startrecht dieser Art', 'startrecht_vorhanden');
     }
     const heute = tagVon(ctx.jetzt);
     const von = gueltig_von ?? heute;
     const bis = gueltig_bis ?? (art.standard_laufzeit_monate ? plusMonate(von, art.standard_laufzeit_monate) : null);
     if (bis && bis < von) throw fehler(422, 'Das Ende liegt vor dem Beginn', 'zeitraum_ungueltig');
     if (art.einmal_je_person && (await daten.aktiveDerArt(c, { personId: person_id, lizenzartId: lizenzart_id, tag: heute })).length) {
-      throw conflict('Die Person hat diese Lizenz schon', 'lizenz_einmalig');
+      throw konfliktFehler('Die Person hat diese Lizenz schon', 'lizenz_einmalig');
     }
     const { id } = await daten.lizenzAnlegen(c, {
       lizenzartId: lizenzart_id, personId: person_id, nummer, bezeichnung, gueltigVon: von, gueltigBis: bis, giltInVerbandId: gilt_in_verband_id,
@@ -182,17 +182,17 @@ export async function lizenzAusstellen(ctx, db, { person_id, lizenzart_id, numme
 
 /** Wer die Lizenz ausgestellt hat (oder ein Verband darüber; Altlizenzen ohne Aussteller: der DJB) ändert sie; sonst 404. */
 async function eigeneLizenz(ctx, c, id, recht) {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
   const l = await daten.lizenzSperren(c, id);
-  if (!l) throw notFound();
+  if (!l) throw nichtGefundenFehler();
   const bereich = l.ausgestellt_von_verband_id ?? await daten.dachverbandId(c);
-  if (!darf(ctx, recht, await ladeZiel(ctx, c, { verbaende: [bereich] }))) throw notFound();
+  if (!darf(ctx, recht, await ladeZiel(ctx, c, { verbaende: [bereich] }))) throw nichtGefundenFehler();
   return l;
 }
 
 export const lizenzWiderrufen = (ctx, db, { id, grund }) => schreibe(db, async (c) => {
   const alt = await eigeneLizenz(ctx, c, id, 'lizenz:AENDERN');
-  if (alt.widerrufen_am) throw conflict('Die Lizenz ist schon widerrufen', 'status_unzulaessig');
+  if (alt.widerrufen_am) throw konfliktFehler('Die Lizenz ist schon widerrufen', 'status_unzulaessig');
   await daten.widerrufen(c, { id, jetzt: ctx.jetzt, grund, von: ctx.benutzer.id });
   const neu = await daten.lizenzLesen(c, id);
   await audit.schreiben(ctx, c, { aktion: 'lizenz_widerrufen', objekt_art: 'lizenz', objekt_id: id, alt, neu, grund });
@@ -201,7 +201,7 @@ export const lizenzWiderrufen = (ctx, db, { id, grund }) => schreibe(db, async (
 
 export const lizenzVerlaengern = (ctx, db, { id, gueltig_bis }) => schreibe(db, async (c) => {
   const alt = await eigeneLizenz(ctx, c, id, 'lizenz:AENDERN');
-  if (alt.widerrufen_am) throw conflict('Die Lizenz ist widerrufen', 'status_unzulaessig');
+  if (alt.widerrufen_am) throw konfliktFehler('Die Lizenz ist widerrufen', 'status_unzulaessig');
   if (alt.gueltig_bis && gueltig_bis <= alt.gueltig_bis) throw fehler(422, 'Die Verlängerung muss über das bisherige Ende hinausgehen', 'zeitraum_ungueltig');
   await daten.verlaengern(c, { id, gueltigBis: gueltig_bis, von: ctx.benutzer.id });
   const neu = await daten.lizenzLesen(c, id);
@@ -214,7 +214,7 @@ export const lizenzAussetzen = (ctx, db, { id, von, bis = null, grund = null }) 
   const alt = await eigeneLizenz(ctx, c, id, 'lizenz_aussetzung:ANLEGEN');
   const art = await daten.artLesen(c, alt.lizenzart_id);
   if (!art.aussetzbar) throw fehler(422, 'Diese Lizenzart lässt sich nicht aussetzen', 'nicht_aussetzbar');
-  if (alt.widerrufen_am) throw conflict('Die Lizenz ist widerrufen', 'status_unzulaessig');
+  if (alt.widerrufen_am) throw konfliktFehler('Die Lizenz ist widerrufen', 'status_unzulaessig');
   if (bis && bis < von) throw fehler(422, 'Das Ende liegt vor dem Beginn', 'zeitraum_ungueltig');
   await daten.aussetzungAnlegen(c, { lizenzId: id, von, bis, grund, vonBenutzer: ctx.benutzer.id });
   const neu = await daten.lizenzLesen(c, id);
@@ -229,7 +229,7 @@ export const lizenzAussetzen = (ctx, db, { id, von, bis = null, grund = null }) 
 export const startrechtVereinAendern = (ctx, db, { id, verein_id }) => schreibe(db, async (c) => {
   const alt = await eigeneLizenz(ctx, c, id, 'lizenz:AENDERN');
   if (alt.schluessel !== 'wettkampflizenz_mannschaft') throw fehler(422, 'Nur das Mannschaftsstartrecht lässt sich in der Saison ändern', 'nicht_aenderbar');
-  if (alt.widerrufen_am) throw conflict('Das Startrecht ist widerrufen', 'status_unzulaessig');
+  if (alt.widerrufen_am) throw konfliktFehler('Das Startrecht ist widerrufen', 'status_unzulaessig');
   if (alt.fuer_verein_id === verein_id) throw fehler(422, 'Der Verein ist schon eingetragen', 'unveraendert');
   await daten.widerrufen(c, { id, jetzt: ctx.jetzt, grund: 'Verein geändert', von: ctx.benutzer.id });
   const { id: neuId } = await daten.lizenzAnlegen(c, {
@@ -400,7 +400,7 @@ export const paesseVonPersonen = (_ctx, db, { person_ids }) => daten.paesseVon(d
 /** Eine Lizenzart darf nur von einer Ebene ausgestellt werden, die sie erlaubt; Startrechte entstehen nicht aus Lehrgängen. */
 export async function ausstellerPruefen(_ctx, db, { lizenzart_id, verband_id }) {
   const art = await daten.artLesen(db, lizenzart_id);
-  if (!art) throw notFound();
+  if (!art) throw nichtGefundenFehler();
   if (art.braucht_verein) throw fehler(422, 'Ein Startrecht kann kein Lehrgangsergebnis sein', 'lizenzart_unzulaessig');
   if (!art.ausstellende_ebenen.includes(EBENEN[await daten.ebeneVon(db, verband_id)])) throw fehler(422, 'Diese Ebene darf die Lizenzart nicht ausstellen', 'aussteller_unzulaessig');
   return art;
@@ -435,7 +435,7 @@ export async function ausLehrgangErteilen(ctx, db, { person_id, lizenzart_id, ve
 /** Judopass-Nr. einer Mitgliedschaft setzen (App-Abgleich, kein Benutzer). Läuft in der Transaktion des Aufrufers. → true, wenn geändert */
 export async function judopassNrSetzen(ctx, db, { verein_id, mitglied_id, nummer }) {
   verlangeTransaktion(db);
-  if (await daten.judopassNrBelegt(db, { verein_id, nummer, mitglied_id })) throw conflict('Diese Judopass-Nr. hat schon ein anderes Mitglied', 'judopass_vergeben');
+  if (await daten.judopassNrBelegt(db, { verein_id, nummer, mitglied_id })) throw konfliktFehler('Diese Judopass-Nr. hat schon ein anderes Mitglied', 'judopass_vergeben');
   const alt = await daten.judopassNrVon(db, mitglied_id);
   if (!alt) { await daten.judopassNrAnlegen(db, { verein_id, mitglied_id, nummer }); return true; }
   if (alt.nummer === nummer) return false;

@@ -1,6 +1,6 @@
 // Graduierungen zurückschreiben (Apps per Client-Credentials): POST /v1/graduierungen, DELETE /v1/graduierungen/:id
 // quelle = Schlüssel der App; geaendert_von bleibt leer (kein Benutzer). Änderungen kommen über /v1/abgleich zurück.
-import { badRequest, conflict, fehler, forbidden } from '../errors.js';
+import { ungueltigFehler, konfliktFehler, fehler, verbotenFehler } from '../errors.js';
 import { pruefeAnwendungsToken } from '../auth.js';
 import { tx } from '../db.js';
 
@@ -25,8 +25,8 @@ export default async function graduierungenRoutes(app) {
   }, async (req, reply) => {
     const b = req.body;
     const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'graduierungen:schreiben' });
-    if (!QUELLEN.includes(anw.schluessel)) throw forbidden('Diese Anwendung darf keine Graduierungen schreiben', 'quelle_nicht_erlaubt');
-    if (b.art === 'kyu' && b.stufe > 9) throw badRequest('Kyu-Stufen gehen von 1 bis 9', 'stufe_ungueltig');
+    if (!QUELLEN.includes(anw.schluessel)) throw verbotenFehler('Diese Anwendung darf keine Graduierungen schreiben', 'quelle_nicht_erlaubt');
+    if (b.art === 'kyu' && b.stufe > 9) throw ungueltigFehler('Kyu-Stufen gehen von 1 bis 9', 'stufe_ungueltig');
 
     const mitglied = (await pool.query(
       'select 1 from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null', [b.mitglied_id, b.verein_id])).rows[0];
@@ -56,7 +56,7 @@ export default async function graduierungenRoutes(app) {
             return { status: 200, body: ausgabe(g) };
           }
           if (alt.datum === b.datum) return { status: 200, body: ausgabe(alt) }; // andere Quelle, gleiches Datum: idempotent
-          throw conflict('Diese Graduierung gibt es schon (andere Quelle, anderes Datum)', 'graduierung_vorhanden', { id: alt.id, datum: alt.datum });
+          throw konfliktFehler('Diese Graduierung gibt es schon (andere Quelle, anderes Datum)', 'graduierung_vorhanden', { id: alt.id, datum: alt.datum });
         });
         return reply.code(status).send(body);
       } catch (e) {
@@ -76,7 +76,7 @@ export default async function graduierungenRoutes(app) {
     const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: req.query.verein_id, scope: 'graduierungen:schreiben' });
     const g = (await pool.query('select id, quelle, geloescht_am from graduierungen where id = $1 and verein_id = $2', [req.params.id, req.query.verein_id])).rows[0];
     if (!g) throw fehler(404, 'Graduierung unbekannt', 'graduierung_unbekannt');
-    if (g.quelle !== anw.schluessel) throw forbidden('Diese Graduierung stammt aus einer anderen Quelle', 'fremde_quelle');
+    if (g.quelle !== anw.schluessel) throw verbotenFehler('Diese Graduierung stammt aus einer anderen Quelle', 'fremde_quelle');
     if (!g.geloescht_am) {
       await pool.query('update graduierungen set geloescht_am = now(), geaendert_am = now(), geaendert_von = null where id = $1', [g.id]);
     }

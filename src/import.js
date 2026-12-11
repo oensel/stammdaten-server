@@ -4,12 +4,12 @@
 // Beitragsart, Bemerkung, führender Verein, Erste-Hilfe-Datum und -Scan, Führungszeugnis-Scan, Passfoto.
 // Gemeinsamer Schlüssel zum Abrechnungs-Tool ist die DJB-ID (mitglieder.djb_id).
 import readXlsx from 'read-excel-file/node';
-import { badRequest, fehler } from './errors.js';
+import { ungueltigFehler, fehler } from './errors.js';
 
 /* ---------- Einlesen ---------- */
 
 /** CSV (Trenner „;“, Anführungszeichen mit "" als Escape, Zeilenumbrüche in Feldern erlaubt) → Array von Zeilen. */
-export function parseCsv(text) {
+export function csvLesen(text) {
   const t = text.replace(/^﻿/, '');
   const zeilen = []; let zeile = []; let feld = ''; let inQ = false;
   for (let i = 0; i < t.length; i++) {
@@ -28,9 +28,9 @@ export function parseCsv(text) {
   return zeilen;
 }
 
-export async function parseXlsx(buffer) {
+export async function xlsxLesen(buffer) {
   let blaetter;
-  try { blaetter = await readXlsx(buffer); } catch { throw badRequest('Die Datei ist keine gültige xlsx-Datei', 'datei_ungueltig'); }
+  try { blaetter = await readXlsx(buffer); } catch { throw ungueltigFehler('Die Datei ist keine gültige xlsx-Datei', 'datei_ungueltig'); }
   // je nach Version: Array von Zeilen oder [{ sheet, data }]
   if (blaetter.length && !Array.isArray(blaetter[0])) {
     const b = blaetter.find((x) => x.sheet === 'Members') || blaetter[0];
@@ -41,10 +41,10 @@ export async function parseXlsx(buffer) {
 
 /** Zeilen (erste = Kopf) → Objekte mit Kopfnamen. Leere Zeilen entfallen; `zeile` = Zeilennummer in der Datei (1 = Kopf). */
 export function alsObjekte(zeilen) {
-  if (!zeilen.length) throw badRequest('Die Datei ist leer', 'datei_leer');
+  if (!zeilen.length) throw ungueltigFehler('Die Datei ist leer', 'datei_leer');
   const kopf = zeilen[0].map((k) => String(k ?? '').trim());
   if (!kopf.includes('Nachname') || !kopf.includes('Vorname')) {
-    throw badRequest('Das ist kein DJB-Mitgliederexport (Spalten „Nachname“ und „Vorname“ fehlen)', 'datei_ungueltig');
+    throw ungueltigFehler('Das ist kein DJB-Mitgliederexport (Spalten „Nachname“ und „Vorname“ fehlen)', 'datei_ungueltig');
   }
   const out = [];
   zeilen.slice(1).forEach((z, i) => {
@@ -192,7 +192,7 @@ export async function importiere(db, vereinId, { kopf, zeilen }, benutzerId) {
         [vereinId, m.vorname, m.nachname, m.geburtsdatum, m.djb_id])).rows[0] : null;
       if (aehnlich) {
         await db.query(
-          `insert into import_konflikte (quelle, verein_id, quelle_ref, zeile, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ('djb-import',$1,$2,$3,$4,$5,$6,$7)`,
+          `insert into import_konflikte (quelle, verein_id, quelle_referenz, zeile, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ('djb-import',$1,$2,$3,$4,$5,$6,$7)`,
           [vereinId, m.djb_id, o._zeile, m.vorname, m.nachname, m.geburtsdatum, aehnlich.id]);
         bericht.konflikte.push({ zeile: o._zeile, djb_id: m.djb_id, mitglied_id: aehnlich.id });
         continue;
@@ -311,8 +311,8 @@ export async function dokumeExport({ token, profil, fetch: f = fetch, url = DOKU
   if (!res.ok || (res.headers?.get?.('content-type') || '').includes('application/json')) return null; // Fehler oder „queued“
   const typ = res.headers?.get?.('content-type') || '';
   try {
-    if (typ.includes('csv')) return alsObjekte(parseCsv(await res.text()));
-    return alsObjekte(await parseXlsx(Buffer.from(await res.arrayBuffer())));
+    if (typ.includes('csv')) return alsObjekte(csvLesen(await res.text()));
+    return alsObjekte(await xlsxLesen(Buffer.from(await res.arrayBuffer())));
   } catch { return null; }
 }
 

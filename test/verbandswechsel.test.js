@@ -20,8 +20,8 @@ afterAll(() => t.schliessen());
 beforeEach(() => t.pool.query('delete from nachrichten; delete from mail_auftraege'));
 
 const wechsle = async (kreis) => {
-  const { change_seq } = (await q('select change_seq from vereine where id = $1', [a.verein]))[0];
-  return t.app.inject({ method: 'PATCH', url: `/v2/vereine/${a.verein}`, payload: { verband_id: kreis }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${change_seq}"` } });
+  const { aenderungs_nr } = (await q('select aenderungs_nr from vereine where id = $1', [a.verein]))[0];
+  return t.app.inject({ method: 'PATCH', url: `/v2/vereine/${a.verein}`, payload: { verband_id: kreis }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${aenderungs_nr}"` } });
 };
 const unter = (lv) => liegtUnter(null, t.pool, { nachfahr_id: a.verein, vorfahr_id: lv });
 const benachrichtigt = async (tabelle) => (await q(`select b.benutzername from ${tabelle} n join benutzer b on b.id = n.benutzer_id order by 1`)).map((r) => r.benutzername);

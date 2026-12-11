@@ -14,7 +14,7 @@ export const KATALOG = Object.freeze({
   rolle: ['LESEN', 'ANLEGEN', 'AENDERN', 'LOESCHEN'],
   verbandsrolle: ['LESEN', 'ANLEGEN', 'LOESCHEN'],
   mitgliedschaftsantrag: ['LESEN', 'ANLEGEN', 'AENDERN', 'DELEGIEREN'],
-  transfer: ['LESEN', 'ANLEGEN', 'AENDERN'],
+  vereinswechsel: ['LESEN', 'ANLEGEN', 'AENDERN'],
   lizenz: ['LESEN', 'ANLEGEN', 'AENDERN'],
   lizenz_aussetzung: ['ANLEGEN', 'AENDERN'],
   pruefungsordnung: ['LESEN', 'ANLEGEN', 'AENDERN'],

@@ -6,10 +6,10 @@
 //                                          DokuMe-Sitzung des Nutzers gelesen (Kyu-Manager-Pro tools/dokume-erweiterung); dann kein DokuMe-Aufruf hier
 //   GET  /mitglieder, GET /mitglieder/:id
 import multipart from '@fastify/multipart';
-import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { ungueltigFehler, konfliktFehler, verbotenFehler, nichtGefundenFehler } from '../errors.js';
 import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, csvLesen, prueferAusLizenz, xlsxLesen, vereinsname } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -17,10 +17,10 @@ const IMPORT_LIMIT = 20 * 1024 * 1024;
 export default async function mitgliederRoutes(app) {
   const pool = app.pool;
   const scopes = (claims) => new Set((claims.scope || '').split(' ').filter(Boolean));
-  const braucht = (claims, scope) => { if (!scopes(claims).has(scope)) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt'); };
+  const braucht = (claims, scope) => { if (!scopes(claims).has(scope)) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt'); };
   const verein = (claims, query) => {
     const id = claims.verein_id || (claims.super_admin ? query?.verein_id : null);
-    if (!id) throw badRequest('Kein Vereinskontext im Token', 'verein_fehlt');
+    if (!id) throw ungueltigFehler('Kein Vereinskontext im Token', 'verein_fehlt');
     return id;
   };
 
@@ -37,9 +37,9 @@ export default async function mitgliederRoutes(app) {
     const vereinId = verein(claims, req.query);
     const body = req.body;
     if (!body || !(typeof body === 'string' || Buffer.isBuffer(body))) {
-      throw badRequest('Datei als Body senden (Content-Type text/csv oder xlsx)', 'datei_fehlt');
+      throw ungueltigFehler('Datei als Body senden (Content-Type text/csv oder xlsx)', 'datei_fehlt');
     }
-    const zeilen = typeof body === 'string' ? parseCsv(body) : await parseXlsx(body);
+    const zeilen = typeof body === 'string' ? csvLesen(body) : await xlsxLesen(body);
     const daten = alsObjekte(zeilen);
     const pruefen = !!req.query.pruefen;
     class Trockenlauf extends Error {}
@@ -84,11 +84,11 @@ export default async function mitgliederRoutes(app) {
     // Benutzer (Admin, Scope mitglieder:import) oder App (Client-Credentials, Scope mitglieder:abgleich, Verein freigegeben)
     // … oder Erweiterung direkt nach der Registrierung über DokuMe (Einmal-Auftrag im Kopf X-Dokume-Import, nur mit gelieferten Daten)
     const regImport = req.headers['x-dokume-import'] ? app.zugang.importAuftragEinloesen(req.headers['x-dokume-import']) : undefined;
-    if (regImport === null) throw forbidden('Import-Auftrag ungültig oder abgelaufen', 'auftrag_ungueltig');
+    if (regImport === null) throw verbotenFehler('Import-Auftrag ungültig oder abgelaufen', 'auftrag_ungueltig');
     const claims = regImport ? null : await pruefeBearer(app, req).catch(() => null);
     let vereinId; let benutzerId = null;
     if (regImport) {
-      if (!b.daten || b.profil !== regImport.profil || b.pruefen) throw badRequest('Import nach der Registrierung nur mit den Daten des registrierten Vereins', 'import_ungueltig');
+      if (!b.daten || b.profil !== regImport.profil || b.pruefen) throw ungueltigFehler('Import nach der Registrierung nur mit den Daten des registrierten Vereins', 'import_ungueltig');
       vereinId = regImport.verein_id;
       benutzerId = regImport.benutzer_id;
     } else if (claims && !claims.client) {
@@ -96,29 +96,29 @@ export default async function mitgliederRoutes(app) {
       vereinId = verein(claims, b);
       benutzerId = claims.sub;
     } else {
-      if (!b.verein_id) throw badRequest('verein_id fehlt', 'verein_fehlt');
+      if (!b.verein_id) throw ungueltigFehler('verein_id fehlt', 'verein_fehlt');
       const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
       vereinId = b.verein_id;
       if (b.sitzung) b.token = app.dokume.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (module/dokume)
     }
     let export_ = null; let daten;
     if (b.daten) { // geliefert (Browser-Erweiterung): nichts bei DokuMe abrufen
-      if (b.daten.export_xlsx) { try { export_ = alsObjekte(await parseXlsx(Buffer.from(b.daten.export_xlsx, 'base64'))); } catch { export_ = null; } }
-      if (!export_ && !b.daten.mitglieder) throw badRequest('Die Export-Datei aus DokuMe ist nicht lesbar', 'dokume_export_ungueltig');
+      if (b.daten.export_xlsx) { try { export_ = alsObjekte(await xlsxLesen(Buffer.from(b.daten.export_xlsx, 'base64'))); } catch { export_ = null; } }
+      if (!export_ && !b.daten.mitglieder) throw ungueltigFehler('Die Export-Datei aus DokuMe ist nicht lesbar', 'dokume_export_ungueltig');
       daten = export_ || dokumeAlsExport(b.daten.mitglieder);
     }
     const cfg = { fetch: app.cfg.dokumeFetch || fetch, url: app.cfg.dokumeUrl };
     const token = b.daten ? null : b.token || await dokumeAnmelden({ benutzer: b.benutzer, passwort: b.passwort, ...cfg });
     /* DokuMe-Vereinsnummer: einmal gesetzt, gilt nur noch diese (vereine.dokume_profil, Migration 059) */
     const fest = await app.organisation.dokumeProfilLesen(pool, vereinId);
-    if (fest && b.profil && b.profil !== fest) throw conflict('In DokuMe ist ein anderer Verein geöffnet als der verknüpfte', 'dokume_fremder_verein', { dokume_profil: fest });
+    if (fest && b.profil && b.profil !== fest) throw konfliktFehler('In DokuMe ist ein anderer Verein geöffnet als der verknüpfte', 'dokume_fremder_verein', { dokume_profil: fest });
     let profil = b.profil || fest;
     if (!profil) {
       const vereine = await dokumeVereine({ token, ...cfg });
       const name = normName(await vereinsname(pool, vereinId));
       const gleich = vereine.filter((v) => normName(v.name) === name);
       const treffer = gleich.length === 1 ? gleich : vereine.length === 1 ? vereine : [];
-      if (!treffer.length) throw conflict('Bitte den DokuMe-Verein wählen (profil)', 'dokume_verein_waehlen', { vereine });
+      if (!treffer.length) throw konfliktFehler('Bitte den DokuMe-Verein wählen (profil)', 'dokume_verein_waehlen', { vereine });
       profil = treffer[0].profil;
     }
     /* Bevorzugt der Export (mit Prüfungsdatum je Graduierung); stellt DokuMe ihn nur in die Warteschlange, die Mitgliederliste ohne Daten */
@@ -182,7 +182,7 @@ export default async function mitgliederRoutes(app) {
     braucht(claims, 'mitglieder:lesen');
     const s = scopes(claims);
     const vereinId = verein(claims, req.query);
-    if (req.query.status === 'ausgetreten' && !s.has('mitglieder:ausgetretene')) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt');
+    if (req.query.status === 'ausgetreten' && !s.has('mitglieder:ausgetretene')) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt');
     const r = await pool.query(
       `select ${spaltenFuer(s).join(', ')} from mitglieder where verein_id = $1 and geloescht_am is null
          and anonymisiert_am is null and ($2::text is null or status = $2) and ($3 or status <> 'ausgetreten')
@@ -196,12 +196,12 @@ export default async function mitgliederRoutes(app) {
     const s = scopes(claims);
     const vereinId = verein(claims, req.query);
     const eigene = (claims.mitglied_ids || []).includes(req.params.id);
-    if (!s.has('mitglieder:lesen') && !(s.has('mitglieder:selbst') && eigene)) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt');
+    if (!s.has('mitglieder:lesen') && !(s.has('mitglieder:selbst') && eigene)) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt');
     const sp = s.has('mitglieder:lesen') ? spaltenFuer(s) : [...SPALTEN.kern, ...SPALTEN.person, ...SPALTEN.kontakt];
     const m = (await pool.query(
       `select ${sp.join(', ')} from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null
          and ($3 or status <> 'ausgetreten')`, [req.params.id, vereinId, s.has('mitglieder:ausgetretene') || eigene])).rows[0];
-    if (!m) throw notFound();
+    if (!m) throw nichtGefundenFehler();
     if (s.has('graduierungen:lesen')) {
       m.graduierungen = (await pool.query(
         `select art, stufe, datum, urkunden_nr from graduierungen where mitglied_id = $1 and geloescht_am is null order by art desc, stufe`,
@@ -224,7 +224,7 @@ export default async function mitgliederRoutes(app) {
       `update mitglieder set eintritt = $3, geaendert_am = now(), geaendert_von = $4
         where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null returning id, eintritt`,
       [req.params.id, verein(claims, req.query), req.body.eintritt, claims.sub]);
-    if (!r.rows[0]) throw notFound();
+    if (!r.rows[0]) throw nichtGefundenFehler();
     return r.rows[0];
   });
 
@@ -246,13 +246,13 @@ export default async function mitgliederRoutes(app) {
     const s = scopes(claims);
     const eigene = (claims.mitglied_ids || []).includes(req.params.id);
     const scope = schreiben ? 'mitglieder:schreiben' : 'mitglieder:person';
-    if (!(s.has(scope) || (s.has('mitglieder:selbst') && eigene))) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt');
+    if (!(s.has(scope) || (s.has('mitglieder:selbst') && eigene))) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt');
     const vereinId = verein(claims, req.query);
     const m = (await pool.query(
       // nur im Heimatverein: das Foto gehört der Person (FR-75)
       `select 1 from mitglieder m join personen p on p.id = m.person_id and p.heimatverein_id = m.verein_id
         where m.id = $1 and m.verein_id = $2 and m.geloescht_am is null and m.anonymisiert_am is null`, [req.params.id, vereinId])).rows[0];
-    if (!m) throw notFound();
+    if (!m) throw nichtGefundenFehler();
     return { claims, vereinId };
   };
 
@@ -261,14 +261,14 @@ export default async function mitgliederRoutes(app) {
     let bild; let name = 'passfoto';
     if (req.isMultipart()) {
       const teil = await req.file();
-      if (!teil) throw badRequest('Datei fehlt (Formularfeld „datei“)', 'datei_fehlt');
+      if (!teil) throw ungueltigFehler('Datei fehlt (Formularfeld „datei“)', 'datei_fehlt');
       bild = await teil.toBuffer();
-      if (teil.file.truncated) throw badRequest('Das Foto ist größer als 5 MB', 'datei_zu_gross');
+      if (teil.file.truncated) throw ungueltigFehler('Das Foto ist größer als 5 MB', 'datei_zu_gross');
       name = teil.filename || name;
     } else if (Buffer.isBuffer(req.body)) bild = req.body;
-    else throw badRequest('Bild als multipart/form-data (Feld „datei“) oder direkt als image/jpeg|png|webp senden', 'datei_fehlt');
+    else throw ungueltigFehler('Bild als multipart/form-data (Feld „datei“) oder direkt als image/jpeg|png|webp senden', 'datei_fehlt');
     const typ = bildTyp(bild);
-    if (!typ) throw badRequest('Nur JPEG, PNG oder WebP erlaubt', 'bildtyp_ungueltig');
+    if (!typ) throw ungueltigFehler('Nur JPEG, PNG oder WebP erlaubt', 'bildtyp_ungueltig');
     const basis = name.replace(/\.[^.]*$/, '').replace(/[^\w-]+/g, '_').slice(0, 60) || 'passfoto';
     const dateiname = `${basis}.${typ[1]}`;
     await tx(pool, async (db) => {
@@ -288,7 +288,7 @@ export default async function mitgliederRoutes(app) {
   app.get('/mitglieder/:id/passfoto', { schema: { params: idParam } }, async (req, reply) => {
     await fotoZugriff(req, false);
     const d = (await pool.query(`select mime_typ, inhalt from dokumente where person_id = (select person_id from mitglieder where id = $1) and art = 'passfoto' and geloescht_am is null`, [req.params.id])).rows[0];
-    if (!d) throw notFound('Kein Passfoto hinterlegt');
+    if (!d) throw nichtGefundenFehler('Kein Passfoto hinterlegt');
     return reply.header('Content-Type', d.mime_typ).header('Cache-Control', 'private, no-store').send(d.inhalt);
   });
 

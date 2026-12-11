@@ -1,7 +1,7 @@
 const eine = async (db, sql, p) => (await db.query(sql, p)).rows[0];
 
 const ART = `a.id, a.schluessel, a.name, a.geltung, a.ausstellende_ebenen, a.standard_laufzeit_monate, a.gradart, a.einmal_je_person, a.aussetzbar, a.im_abgleich,
-  a.braucht_verein, a.hat_aztec_code, a.verband_id, a.change_seq,
+  a.braucht_verein, a.hat_aztec_code, a.verband_id, a.aenderungs_nr,
   coalesce((select jsonb_agg(jsonb_build_object('recht', b.recht || ':' || b.operation, 'datenfilter_id', b.datenfilter_id) order by b.recht, b.operation)
               from lizenzart_berechtigungen b where b.lizenzart_id = a.id), '[]'::jsonb) as berechtigungen`;
 export const artenLesen = async (db) => (await db.query(`select ${ART} from lizenzarten a where a.geloescht_am is null order by a.name, a.id`)).rows;
@@ -45,7 +45,7 @@ export const dachverbandId = async (db) => (await eine(db, 'select vorfahr_id fr
 
 // ---- Ausstellen, Aussetzen, Widerrufen ----
 const LIZENZ = `l.id, l.person_id, l.lizenzart_id, a.schluessel, a.name as art_name, l.nummer, l.bezeichnung, l.gueltig_von::text as gueltig_von, l.gueltig_bis::text as gueltig_bis,
-  l.gilt_in_verband_id, l.ausgestellt_von_verband_id, l.fuer_verein_id, l.saison, l.widerrufen_am, l.widerruf_grund, l.geloescht_am, l.change_seq,
+  l.gilt_in_verband_id, l.ausgestellt_von_verband_id, l.fuer_verein_id, l.saison, l.widerrufen_am, l.widerruf_grund, l.geloescht_am, l.aenderungs_nr,
   coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'von', s.von::text, 'bis', s.bis::text, 'grund', s.grund) order by s.von) from lizenz_aussetzungen s where s.lizenz_id = l.id), '[]'::jsonb) as aussetzungen`;
 export const lizenzLesen = (db, id) => eine(db, `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where l.id = $1 and l.geloescht_am is null`, [id]);
 export const lizenzSperren = async (db, id) => {
@@ -131,10 +131,10 @@ export const erinnert = (db, { id, tag }) => db.query('update lizenzen set erinn
 
 // ---- Abgleich /v2: Lizenzen der Personen in den Vereinen der App; Arten außerhalb des Abgleichs (Führungszeugnis) erscheinen nie ----
 export const abgleichLizenzen = async (db, { vereine, von, bis, limit, arten }) => (await db.query(
-  `select l.id, l.person_id, l.mitglied_id, a.schluessel as art, l.nummer, l.gueltig_von::text as gueltig_von, l.gueltig_bis::text as gueltig_bis, l.widerrufen_am, l.geloescht_am, l.change_xid::text::bigint as _x
+  `select l.id, l.person_id, l.mitglied_id, a.schluessel as art, l.nummer, l.gueltig_von::text as gueltig_von, l.gueltig_bis::text as gueltig_bis, l.widerrufen_am, l.geloescht_am, l.aenderungs_xid::text::bigint as _x
      from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
     where a.im_abgleich and ($4::text[] is null or a.schluessel = any($4::text[])) and (l.verein_id = any($1::uuid[]) or person_in_vereinen(l.person_id, $1::uuid[]))
-      and l.change_xid::text::bigint >= $2::bigint and l.change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis, arten])).rows;
+      and l.aenderungs_xid::text::bigint >= $2::bigint and l.aenderungs_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis, arten])).rows;
 
 /** Lizenzen vieler Personen in einer Abfrage (Meldeliste der Wettkämpfer), nur der genannten Arten. */
 export const lizenzenVieler = async (db, { personIds, schluessel }) => (await db.query(

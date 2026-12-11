@@ -14,14 +14,14 @@ beforeEach(async () => {
   [{ id: lenaM, person_id: lena }] = await q(`select id, person_id from mitglieder where vorname = 'Lena'`);
   const scopes = ['mitglieder:lesen', 'mitglieder:person', 'gruppen:lesen', 'graduierungen:lesen', 'lizenzen:lesen'];
   const r = await t.api('POST', '/v2/anwendungen', { schluessel: 'abgl-app', name: 'App', scopes, client_scopes: scopes, port: 9100 }, sa);
-  secret = r.body.client_secret;
+  secret = r.body.client_geheimnis;
   await t.api('PUT', `/v2/anwendungen/abgl-app/vereine/${jc}`, null, sa);
   token = await tokenFuer();
 });
 afterEach(() => t.schliessen());
 
 const tokenFuer = async (id = 'abgl-app', geheim = secret) => (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: id, client_secret: geheim })).body.access_token;
-const abgleich = (seit, extra = '') => t.api('GET', `/v2/abgleich?${seit ? `seit=${seit}&` : ''}limit=1000${extra}`, null, token);
+const abgleich = (seit, extra = '') => t.api('GET', `/v2/abgleich?${seit ? `seit=${seit}&` : ''}hoechstens=1000${extra}`, null, token);
 
 it('7.2: Erstabruf liefert Personen, Mitgliedschaften und Gruppen des freigegebenen Vereins; der nächste Abruf nur Änderungen', async () => {
   const r = await abgleich();

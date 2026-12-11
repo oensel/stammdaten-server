@@ -27,8 +27,8 @@ it('ein Treffer nur nach Name und Geburtsdatum wird nicht zugeordnet, sondern ge
   const echt = await post('', ['7001;Neumann;Nora;2010-02-03', '7002;Frisch;Frieda;2011-01-01']);
   expect(echt.body.konflikte).toHaveLength(1);
   expect(await anzahl()).toBe(vorher + 1); // nur Frieda ist neu
-  const k = (await t.pool.query('select quelle, quelle_ref, status, kandidat_mitglied_id from import_konflikte')).rows;
-  expect(k).toEqual([{ quelle: 'djb-import', quelle_ref: '7001', status: 'offen', kandidat_mitglied_id: vorhanden }]);
+  const k = (await t.pool.query('select quelle, quelle_referenz, status, kandidat_mitglied_id from import_konflikte')).rows;
+  expect(k).toEqual([{ quelle: 'djb-import', quelle_referenz: '7001', status: 'offen', kandidat_mitglied_id: vorhanden }]);
 });
 
 it('ein Treffer über die DJB-ID wird zugeordnet und aktualisiert, ohne Konflikt', async () => {

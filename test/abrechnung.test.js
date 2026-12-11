@@ -184,9 +184,9 @@ it('10.7: FinTS: Umsätze wiederholbar ohne Dubletten, Zuordnung über die Forde
   const g = await forderung({ person: schuelerPerson, cent: 1000 });
   await q(`update forderungen set status = 'abgerechnet' where id = any($1::uuid[])`, [[f.id, g.id]]);
   const umsaetze = [
-    { bank_ref: 'B1', betrag_cent: 2000, datum: '2026-06-20', zweck: `Zahlung ${f.referenz} danke` },
-    { bank_ref: 'B2', betrag_cent: 1000, datum: '2026-06-21', zweck: `RETOURE ${g.referenz}`, ruecklast: true },
-    { bank_ref: 'B3', betrag_cent: 500, datum: '2026-06-22', zweck: 'Spende ohne Referenz' },
+    { bank_referenz: 'B1', betrag_cent: 2000, datum: '2026-06-20', zweck: `Zahlung ${f.referenz} danke` },
+    { bank_referenz: 'B2', betrag_cent: 1000, datum: '2026-06-21', zweck: `RETOURE ${g.referenz}`, ruecklast: true },
+    { bank_referenz: 'B3', betrag_cent: 500, datum: '2026-06-22', zweck: 'Spende ohne Referenz' },
   ];
   port = { holeUmsaetze: async () => umsaetze, einreichen: async (d, o) => { port.eingereicht = { d, o }; } };
   const r = await api('POST', `/v2/testfints/${baum.lv}/abruf`, null, kassierer);
@@ -196,7 +196,7 @@ it('10.7: FinTS: Umsätze wiederholbar ohne Dubletten, Zuordnung über die Forde
   const nochmal = await api('POST', `/v2/testfints/${baum.lv}/abruf`, null, kassierer);
   expect(nochmal.body).toEqual({ neu: 0, zugeordnet: 0, ruecklastschriften: 0, klaerung: 0, doppelt: 3 });
   expect((await q('select count(*)::int n from bank_umsaetze'))[0].n).toBe(3);
-  expect((await api('GET', `/v2/verbaende/${baum.lv}/klaerliste`, null, kassierer)).body.umsaetze.map((x) => x.bank_ref)).toEqual(['B3']);
+  expect((await api('GET', `/v2/verbaende/${baum.lv}/klaerliste`, null, kassierer)).body.umsaetze.map((x) => x.bank_referenz)).toEqual(['B3']);
   expect((await api('POST', `/v2/testfints/${baum.lv}/abruf`, null, trainerT)).status).toBe(404);
   // TAN-pflichtige Einreichung: ohne TAN abgewiesen, mit TAN gibt der Port sie nur weiter
   const tk = (await api('POST', '/v2/konten', { inhaber: 'person', kontoinhaber: 'Thomas Trainer', iban: 'DE89370400440532013000' }, trainerT)).body;
@@ -213,7 +213,7 @@ it('10.7: FinTS: Umsätze wiederholbar ohne Dubletten, Zuordnung über die Forde
 it('10.7: CAMT-Lesen erkennt Buchung, Betrag, Referenz und Storno; pain.008 hat konsistente Summen', () => {
   const camt = `<Ntry><NtryRef>X1</NtryRef><Amt Ccy="EUR">20.00</Amt><CdtDbtInd>CRDT</CdtDbtInd><BookgDt><Dt>2026-06-20</Dt></BookgDt><NtryDtls><TxDtls><RmtInf><Ustrd>FD1234567890ABCD</Ustrd></RmtInf></TxDtls></NtryDtls></Ntry>`
     + `<Ntry><AcctSvcrRef>X2</AcctSvcrRef><Amt Ccy="EUR">10.00</Amt><CdtDbtInd>DBIT</CdtDbtInd><RvslInd>true</RvslInd><BookgDt><Dt>2026-06-21</Dt></BookgDt></Ntry>`;
-  expect(camtLesen(camt)).toMatchObject([{ bank_ref: 'X1', betrag_cent: 2000, datum: '2026-06-20', zweck: 'FD1234567890ABCD', ruecklast: false }, { bank_ref: 'X2', betrag_cent: -1000, ruecklast: true }]);
+  expect(camtLesen(camt)).toMatchObject([{ bank_referenz: 'X1', betrag_cent: 2000, datum: '2026-06-20', zweck: 'FD1234567890ABCD', ruecklast: false }, { bank_referenz: 'X2', betrag_cent: -1000, ruecklast: true }]);
   const x = pain008({ msgId: 'M1', jetzt: new Date('2026-06-01T00:00:00Z'), glaeubigerName: 'LV & Co', glaeubigerId: 'DE98ZZZ09999999999', glaeubigerIban: 'DE02120300000000202051', einzugAm: '2026-07-01', art: 'b2b',
     posten: [{ endToEnd: 'E1', betragCent: 1050, mandatId: 'M1', unterschriebenAm: '2026-01-01', name: 'A', iban: 'DE89370400440532013000', zweck: 'x' }, { endToEnd: 'E2', betragCent: 250, mandatId: 'M2', unterschriebenAm: '2026-01-01', name: 'B', iban: 'DE89370400440532013000', zweck: 'y' }] });
   expect(x).toContain('<CtrlSum>13.00</CtrlSum>');

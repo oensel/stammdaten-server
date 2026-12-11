@@ -2,10 +2,10 @@ import { randomBytes } from 'node:crypto';
 import { createLocalJWKSet, jwtVerify } from 'jose';
 import pg from 'pg';
 import { inject } from 'vitest';
-import { buildApp } from '../src/app.js';
-import { loadConfig } from '../src/config.js';
+import { appBauen } from '../src/app.js';
+import { konfigurationLaden } from '../src/config.js';
 
-export const cfgDefault = loadConfig();
+export const cfgDefault = konfigurationLaden();
 export const PW = cfgDefault.demoPasswort;
 export const CLIENT = 'kyu-manager-pro';
 
@@ -20,7 +20,7 @@ export async function neueApp(overrides = {}) {
   await admin.query(`create database ${name} template vorlage`);
   await admin.end();
   const pool = new pg.Pool({ connectionString: `${base}/${name}`, max: 5 });
-  const app = await buildApp({ pool, issuer: 'http://stammdaten.test', zweiFaktorPflicht: false, nurDokumeRegistrierung: false /* Altwege weiter getestet */, ...overrides });
+  const app = await appBauen({ pool, issuer: 'http://stammdaten.test', zweiFaktorPflicht: false, nurDokumeRegistrierung: false /* Altwege weiter getestet */, ...overrides });
   const api = (method, url, body, token) =>
     app.inject({ method, url, payload: body ?? undefined, headers: token ? { authorization: `Bearer ${token}` } : {} }).then((r) => ({
       status: r.statusCode, body: r.body ? safeJson(r.body) : null, headers: r.headers,

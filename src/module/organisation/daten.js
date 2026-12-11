@@ -1,5 +1,5 @@
-const VERBAND = 'id, name, kurzname, typ, uebergeordnet_id, change_seq';
-const VEREIN = `id, name, kurzname, vereinsnummer, ort, verband_id, aufgeloest_am, change_seq`;
+const VERBAND = 'id, name, kurzname, typ, uebergeordnet_id, aenderungs_nr';
+const VEREIN = `id, name, kurzname, vereinsnummer, ort, verband_id, aufgeloest_am, aenderungs_nr`;
 const eine = async (db, sql, p) => (await db.query(sql, p)).rows[0];
 
 export const alleVerbaende = async (db) => (await db.query(`select ${VERBAND} from verbaende where geloescht_am is null order by lower(name)`)).rows;
@@ -65,7 +65,7 @@ export const vereineImBereich = async (db, { alle, vereine, verbaende }) => (awa
     where geloescht_am is null and ($1 or id = any($2::uuid[])
        or exists (select 1 from verband_pfade p where p.nachfahr_id = vereine.id and p.vorfahr_id = any($3::uuid[])))
     order by lower(name), id`, [alle, vereine, verbaende])).rows;
-/** Land des Vereins (Transfer geht nur an Vereine in Deutschland). */
+/** Land des Vereins (Vereinswechsel geht nur an Vereine in Deutschland). */
 export const vereinLand = (db, id) => eine(db, 'select land from vereine where id = $1 and geloescht_am is null', [id]);
 export const aufgeloesteVereineImTeilbaum = async (db, verbandId) => (await db.query(
   `select id, name, aufgeloest_am from vereine where geloescht_am is null and aufgeloest_am is not null and exists (select 1 from verband_pfade p where p.nachfahr_id = vereine.id and p.vorfahr_id = $1)`, [verbandId])).rows;

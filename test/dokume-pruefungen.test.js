@@ -30,7 +30,7 @@ let t; let admin; let app; let verein;
 beforeAll(async () => {
   t = await neueApp({ dokumeFetch: fakeFetch, dokumeUrl: 'https://dokume.test' });
   admin = (await t.login('admin1')).body.access_token;
-  app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+  app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
   verein = (await t.pool.query(`select id from vereine where name = 'JC Demo'`)).rows[0].id;
 });
 afterAll(() => t.schliessen());

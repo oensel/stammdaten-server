@@ -63,8 +63,8 @@ it('mit fremdem Startpasswort gibt es Personenrechte erst nach der Bestätigung'
   const docs = async () => (await t.api('GET', url('/dokumente'), null, token)).body.dokumente.length;
   expect(await docs()).toBe(0);
   const telefon = async () => {
-    const [{ change_seq }] = await q('select change_seq from personen where id = $1', [lena]);
-    return (await t.app.inject({ method: 'PATCH', url: url('/kontakt'), payload: { telefon: '1' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${change_seq}"` } })).statusCode;
+    const [{ aenderungs_nr }] = await q('select aenderungs_nr from personen where id = $1', [lena]);
+    return (await t.app.inject({ method: 'PATCH', url: url('/kontakt'), payload: { telefon: '1' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${aenderungs_nr}"` } })).statusCode;
   };
   expect(await telefon()).toBe(422);
   await q('update personen set email = null where id = $1', [lena]);
@@ -77,7 +77,7 @@ it('mit fremdem Startpasswort gibt es Personenrechte erst nach der Bestätigung'
   expect((await bestaetige(l)).status).toBe(404);
   // Passwort und Sitzung des Vergebenden gelten nicht weiter
   expect((await t.login('lena.neu', {}, 'ein-ganz-eigenes-Passwort-77')).status).toBe(401);
-  expect(await q('select 1 from refresh_tokens where benutzer_id = $1 and widerrufen_am is null', [body.benutzer_id])).toEqual([]);
+  expect(await q('select 1 from erneuerungs_tokens where benutzer_id = $1 and widerrufen_am is null', [body.benutzer_id])).toEqual([]);
   token = await tok('lena.neu', NEU);
   expect(await docs()).toBe(1);
   expect(await telefon()).toBe(200);

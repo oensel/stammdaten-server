@@ -1,8 +1,8 @@
 // Anmelde-Kern: Kontext (Verein, Rolle, Rechte, Mitglieder) laden, Access-/Refresh-Token ausstellen, rotieren, widerrufen.
 import { randomUUID } from 'node:crypto';
 import { inTransaktion } from './db.js';
-import { conflict, fehler, forbidden, unauthorized } from './errors.js';
-import { signJwt, verifyJwt } from './jwt.js';
+import { konfliktFehler, fehler, verbotenFehler, nichtAngemeldetFehler } from './errors.js';
+import { jwtSignieren, jwtPruefen } from './jwt.js';
 import * as audit from './module/audit/dienst.js';
 import { baueCtx } from './pipeline/ctx.js';
 import { beendeKonto, hatVereinssonderrechte, ladeVerbandsrollen } from './module/rechte/dienst.js';
@@ -13,7 +13,7 @@ export const HEADER_RE = /^Bearer (.+)$/;
 
 export async function ladeAnwendung(db, schluessel) {
   const r = await db.query('select id, schluessel, scopes from anwendungen where schluessel = $1 and aktiv', [schluessel]);
-  if (!r.rows[0]) throw unauthorized('Unbekannte oder deaktivierte Anwendung', 'unbekannte_anwendung');
+  if (!r.rows[0]) throw nichtAngemeldetFehler('Unbekannte oder deaktivierte Anwendung', 'unbekannte_anwendung');
   return r.rows[0];
 }
 
@@ -31,16 +31,16 @@ export async function ladeKontext(db, benutzer, vereinId, { ohneWahl = false } =
   let wahl;
   if (vereinId) {
     wahl = z.find((x) => x.verein_id === vereinId);
-    if (!wahl) throw forbidden('Keine freigegebene Zugehörigkeit zu diesem Verein', 'kein_zugang_zum_verein');
+    if (!wahl) throw verbotenFehler('Keine freigegebene Zugehörigkeit zu diesem Verein', 'kein_zugang_zum_verein');
   } else if (z.length === 1) wahl = z[0];
   else if (z.length > 1 && benutzer.heimatverein_id && z.some((x) => x.verein_id === benutzer.heimatverein_id)) {
     wahl = z.find((x) => x.verein_id === benutzer.heimatverein_id); // Heimatverein: Standard bei der Anmeldung
   } else if (z.length > 1 && ohneWahl) {
     wahl = z[0]; // SSO (Web): keine Pflicht-Vereinswahl, die App wählt den aktiven Verein selbst aus dem Token
   } else if (z.length > 1) {
-    throw conflict('Bitte einen Verein wählen', 'verein_waehlen', { vereine: z.map((x) => ({ id: x.verein_id, name: x.verein_name })) });
+    throw konfliktFehler('Bitte einen Verein wählen', 'verein_waehlen', { vereine: z.map((x) => ({ id: x.verein_id, name: x.verein_name })) });
   } else if (!benutzer.ist_super_admin) {
-    throw forbidden('Kein freigegebener Verein – bitte beim Verein freischalten lassen', 'kein_verein');
+    throw verbotenFehler('Kein freigegebener Verein – bitte beim Verein freischalten lassen', 'kein_verein');
   }
   if (!wahl) {
     return { verein_id: null, rolle: null, rechte: [], mitglied_id: null, mitglied_ids: [], super_admin: true };
@@ -186,7 +186,7 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
     ...(kontext.verband_id ? { kontext: { art: 'verband', id: kontext.verband_id }, verbandsrollen: kontext.verbandsrollen } : {}),
     ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}),
   };
-  return { token: signJwt(claims, app.keys), claims };
+  return { token: jwtSignieren(claims, app.keys), claims };
 }
 
 /** Refresh-Token speichern + Antwort bauen. prev = bisheriges Token derselben Familie (Rotation). */
@@ -195,12 +195,12 @@ export async function stelleAus(app, db, { benutzer, kontext, anwendung, sitzung
   const rt = neuesToken();
   const tage = art === 'geraet' ? cfg.geraetTokenTage : cfg.refreshTage;
   const ins = await db.query(
-    `insert into refresh_tokens (benutzer_id, anwendung_id, verein_id, geraet_id, familie_id, art, token_hash, laeuft_ab_am, verband_id, mfa)
-     values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(days => $8), $9, $10 or exists (select 1 from refresh_tokens where familie_id = $5 and mfa)) returning id, mfa`,
+    `insert into erneuerungs_tokens (benutzer_id, anwendung_id, verein_id, geraet_id, familie_id, art, token_hash, laeuft_ab_am, verband_id, mfa)
+     values ($1,$2,$3,$4,$5,$6,$7, now() + make_interval(days => $8), $9, $10 or exists (select 1 from erneuerungs_tokens where familie_id = $5 and mfa)) returning id, mfa`,
     [benutzer.id, sitzungAnwendungId, kontext.verein_id, geraetId, familieId, art, sha256(rt), tage, kontext.verband_id ?? null, mfa]);
   // Anmeldungen ohne zweiten Faktor (vor der Pflicht, vor der Ernennung) lassen sich weder erneuern noch in einen Kontext wechseln
-  if (benutzer.ist_super_admin && cfg.zweiFaktorPflicht && !ins.rows[0].mfa) throw unauthorized('Bitte mit zweitem Faktor neu anmelden', 'zweiter_faktor_noetig');
-  if (prevId) await db.query('update refresh_tokens set ersetzt_durch = $2 where id = $1', [prevId, ins.rows[0].id]);
+  if (benutzer.ist_super_admin && cfg.zweiFaktorPflicht && !ins.rows[0].mfa) throw nichtAngemeldetFehler('Bitte mit zweitem Faktor neu anmelden', 'zweiter_faktor_noetig');
+  if (prevId) await db.query('update erneuerungs_tokens set ersetzt_durch = $2 where id = $1', [prevId, ins.rows[0].id]);
   const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer, anwendung.schluessel);
   const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo });
   const benutzerObjekt = await ladeBenutzerObjekt(db, benutzer.id, anwendung, kontext.verein_id);
@@ -216,15 +216,15 @@ export async function stelleAus(app, db, { benutzer, kontext, anwendung, sitzung
 const sperreSitzungen = (db, benutzerId) => db.query('select pg_advisory_xact_lock(hashtextextended($1, 1))', [`sitzungen:${benutzerId}`]);
 
 export const widerrufeFamilie = (db, familieId) => inTransaktion(db, async (c) => {
-  const b = (await c.query('select benutzer_id from refresh_tokens where familie_id = $1 limit 1', [familieId])).rows[0];
+  const b = (await c.query('select benutzer_id from erneuerungs_tokens where familie_id = $1 limit 1', [familieId])).rows[0];
   if (b) await sperreSitzungen(c, b.benutzer_id);
-  return c.query('update refresh_tokens set widerrufen_am = now() where familie_id = $1 and widerrufen_am is null', [familieId]);
+  return c.query('update erneuerungs_tokens set widerrufen_am = now() where familie_id = $1 and widerrufen_am is null', [familieId]);
 });
 /** Alle Anmeldungen des Benutzers beenden; liefert die Sitzungen (familie_id), die dabei neu widerrufen wurden (ohne Geräte-Anmeldungen). */
 export const widerrufeAlle = (db, benutzerId, ausserFamilie = null) => inTransaktion(db, async (c) => {
   await sperreSitzungen(c, benutzerId);
   return [...new Set((await c.query(
-    `update refresh_tokens set widerrufen_am = now() where benutzer_id = $1 and widerrufen_am is null and ($2::uuid is null or familie_id <> $2)
+    `update erneuerungs_tokens set widerrufen_am = now() where benutzer_id = $1 and widerrufen_am is null and ($2::uuid is null or familie_id <> $2)
       returning familie_id, art`,
     [benutzerId, ausserFamilie])).rows.filter((r) => r.art !== 'geraet').map((r) => r.familie_id))];
 });
@@ -237,15 +237,15 @@ export const widerrufeAlle = (db, benutzerId, ausserFamilie = null) => inTransak
 export async function rotiere(app, refreshToken, { clientId = null, vereinId = null } = {}) {
   const cfg = app.cfg;
   const pool = app.pool;
-  const rt = (await pool.query('select * from refresh_tokens where token_hash = $1', [sha256(refreshToken)])).rows[0];
-  if (!rt) throw unauthorized('Ungültiges Refresh-Token', 'ungueltiges_token');
+  const rt = (await pool.query('select * from erneuerungs_tokens where token_hash = $1', [sha256(refreshToken)])).rows[0];
+  if (!rt) throw nichtAngemeldetFehler('Ungültiges Refresh-Token', 'ungueltiges_token');
   const sitzungsApp = (await pool.query('select id, schluessel, scopes, aktiv from anwendungen where id = $1', [rt.anwendung_id])).rows[0];
-  if (!sitzungsApp?.aktiv) throw unauthorized('Ungültiges Refresh-Token', 'ungueltiges_token');
+  if (!sitzungsApp?.aktiv) throw nichtAngemeldetFehler('Ungültiges Refresh-Token', 'ungueltiges_token');
   let anw = sitzungsApp;
   if (clientId && clientId !== sitzungsApp.schluessel) {
-    if (rt.art === 'geraet') throw unauthorized('Ungültiges Refresh-Token', 'ungueltiges_token');
+    if (rt.art === 'geraet') throw nichtAngemeldetFehler('Ungültiges Refresh-Token', 'ungueltiges_token');
     anw = (await pool.query('select id, schluessel, scopes, aktiv from anwendungen where schluessel = $1 and aktiv', [clientId])).rows[0];
-    if (!anw) throw unauthorized('Unbekannte oder deaktivierte Anwendung', 'unbekannte_anwendung');
+    if (!anw) throw nichtAngemeldetFehler('Unbekannte oder deaktivierte Anwendung', 'unbekannte_anwendung');
   }
 
   if (rt.geraet_id && vereinId && vereinId.toLowerCase() !== rt.verein_id) {
@@ -255,26 +255,26 @@ export async function rotiere(app, refreshToken, { clientId = null, vereinId = n
   if (rt.widerrufen_am) {
     if (rt.ersetzt_durch) {
       const sek = (Date.now() - new Date(rt.widerrufen_am).getTime()) / 1000;
-      if (sek <= cfg.wiederverwendungSek) throw unauthorized('Token wurde gerade erneuert', 'token_ersetzt'); // z. B. zwei Tabs oder zwei Apps
+      if (sek <= cfg.wiederverwendungSek) throw nichtAngemeldetFehler('Token wurde gerade erneuert', 'token_ersetzt'); // z. B. zwei Tabs oder zwei Apps
       await widerrufeFamilie(pool, rt.familie_id); // Diebstahl-Verdacht: ganze Anmeldung beenden
       if (rt.art !== 'geraet') app.sitzungBeendet(rt.benutzer_id, [rt.familie_id]);
-      throw unauthorized('Token wiederverwendet – Anmeldung beendet', 'token_wiederverwendet');
+      throw nichtAngemeldetFehler('Token wiederverwendet – Anmeldung beendet', 'token_wiederverwendet');
     }
-    throw unauthorized('Abgemeldet', 'abgemeldet');
+    throw nichtAngemeldetFehler('Abgemeldet', 'abgemeldet');
   }
-  if (new Date(rt.laeuft_ab_am) <= new Date()) throw unauthorized('Refresh-Token abgelaufen', 'token_abgelaufen');
+  if (new Date(rt.laeuft_ab_am) <= new Date()) throw nichtAngemeldetFehler('Refresh-Token abgelaufen', 'token_abgelaufen');
 
   const benutzer = (await pool.query(
     `select id, ist_super_admin, muss_passwort_aendern, heimatverein_id from benutzer where id = $1 and aktiv and geloescht_am is null`, [rt.benutzer_id])).rows[0];
   const beenden = async (msg, code) => {
     await widerrufeFamilie(pool, rt.familie_id);
     if (rt.art !== 'geraet') app.sitzungBeendet(rt.benutzer_id, [rt.familie_id]);
-    return unauthorized(msg, code);
+    return nichtAngemeldetFehler(msg, code);
   };
   if (!benutzer) throw await beenden('Konto nicht mehr aktiv', 'konto_inaktiv');
   if (rt.geraet_id) {
     const g = (await pool.query('select gesperrt, verein_id from geraete where id = $1', [rt.geraet_id])).rows[0];
-    if (!g || g.gesperrt || g.verein_id !== rt.verein_id) { await widerrufeFamilie(pool, rt.familie_id); throw unauthorized('Gerät gesperrt', 'geraet_gesperrt'); }
+    if (!g || g.gesperrt || g.verein_id !== rt.verein_id) { await widerrufeFamilie(pool, rt.familie_id); throw nichtAngemeldetFehler('Gerät gesperrt', 'geraet_gesperrt'); }
   }
   let kontext;
   const ohneWahl = !rt.geraet_id; // Web: kein Pflicht-Verein, die App wählt aus dem Token
@@ -295,8 +295,8 @@ export async function rotiere(app, refreshToken, { clientId = null, vereinId = n
   try {
     await client.query('begin');
     await sperreSitzungen(client, rt.benutzer_id);
-    const claim = await client.query('update refresh_tokens set widerrufen_am = now() where id = $1 and widerrufen_am is null returning id', [rt.id]);
-    if (!claim.rows[0]) { await client.query('rollback'); throw unauthorized('Token wurde gerade erneuert', 'token_ersetzt'); }
+    const claim = await client.query('update erneuerungs_tokens set widerrufen_am = now() where id = $1 and widerrufen_am is null returning id', [rt.id]);
+    if (!claim.rows[0]) { await client.query('rollback'); throw nichtAngemeldetFehler('Token wurde gerade erneuert', 'token_ersetzt'); }
     const out = await stelleAus(app, client, {
       benutzer, kontext, anwendung: anw, sitzungAnwendungId: sitzungsApp.id, geraetId: rt.geraet_id, art: rt.art, familieId: rt.familie_id, prevId: rt.id,
     });
@@ -313,11 +313,11 @@ export async function rotiere(app, refreshToken, { clientId = null, vereinId = n
 /** Bearer-Token prüfen (Signatur, Ablauf, iss); Konto muss noch existieren. Liefert die Claims. */
 export async function pruefeBearer(app, req, { erlaubeMussPasswort = false } = {}) {
   const m = HEADER_RE.exec(req.headers.authorization || '');
-  const claims = m && verifyJwt(m[1], app.keys, { iss: app.cfg.issuer });
-  if (!claims) throw unauthorized();
-  if (claims.client) throw forbidden('Dieser Endpunkt gilt nur für Benutzer-Tokens', 'nur_benutzer');
+  const claims = m && jwtPruefen(m[1], app.keys, { iss: app.cfg.issuer });
+  if (!claims) throw nichtAngemeldetFehler();
+  if (claims.client) throw verbotenFehler('Dieser Endpunkt gilt nur für Benutzer-Tokens', 'nur_benutzer');
   const ok = (await app.pool.query('select 1 from benutzer where id = $1 and aktiv and geloescht_am is null', [claims.sub])).rows[0];
-  if (!ok) throw unauthorized();
+  if (!ok) throw nichtAngemeldetFehler();
   if (claims.muss_passwort_aendern && !erlaubeMussPasswort) {
     throw fehler(403, 'Bitte zuerst ein eigenes Passwort festlegen', 'passwort_aendern');
   }
@@ -330,26 +330,26 @@ export async function pruefeBearer(app, req, { erlaubeMussPasswort = false } = {
  */
 export async function pruefeAnwendungsToken(app, req, { vereinId, scope = null }) {
   const m = HEADER_RE.exec(req.headers.authorization || '');
-  const claims = m && verifyJwt(m[1], app.keys, { iss: app.cfg.issuer });
-  if (!claims) throw unauthorized();
-  if (!claims.client) throw forbidden('Dieser Endpunkt ist nur für Anwendungen (client_credentials) gedacht', 'nur_anwendung');
+  const claims = m && jwtPruefen(m[1], app.keys, { iss: app.cfg.issuer });
+  if (!claims) throw nichtAngemeldetFehler();
+  if (!claims.client) throw verbotenFehler('Dieser Endpunkt ist nur für Anwendungen (client_credentials) gedacht', 'nur_anwendung');
   const anw = (await app.pool.query(
     'select id, schluessel, client_scopes, lizenz_arten from anwendungen where schluessel = $1 and aktiv', [claims.aud])).rows[0];
-  if (!anw) throw unauthorized();
-  if (scope && !anw.client_scopes.includes(scope)) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt');
+  if (!anw) throw nichtAngemeldetFehler();
+  if (scope && !anw.client_scopes.includes(scope)) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt');
   const frei = (await app.pool.query('select 1 from anwendung_vereine where anwendung_id = $1 and verein_id = $2', [anw.id, vereinId])).rows[0];
-  if (!frei) throw forbidden('Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  if (!frei) throw verbotenFehler('Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
   return { anw, claims };
 }
 
 /** Client-Credentials-Token einer App für /v2: Anwendung, Obergrenze und alle freigegebenen Vereine. */
 export async function ladeAnwendungsKontext(app, req) {
   const m = HEADER_RE.exec(req.headers.authorization || '');
-  const claims = m && verifyJwt(m[1], app.keys, { iss: app.cfg.issuer });
-  if (!claims) throw unauthorized();
-  if (!claims.client) throw forbidden('Dieser Endpunkt ist nur für Anwendungen (client_credentials) gedacht', 'nur_anwendung');
+  const claims = m && jwtPruefen(m[1], app.keys, { iss: app.cfg.issuer });
+  if (!claims) throw nichtAngemeldetFehler();
+  if (!claims.client) throw verbotenFehler('Dieser Endpunkt ist nur für Anwendungen (client_credentials) gedacht', 'nur_anwendung');
   const anw = (await app.pool.query('select id, schluessel, client_scopes, lizenz_arten from anwendungen where schluessel = $1 and aktiv', [claims.aud])).rows[0];
-  if (!anw) throw unauthorized();
+  if (!anw) throw nichtAngemeldetFehler();
   const vereine = (await app.pool.query('select verein_id from anwendung_vereine where anwendung_id = $1 order by 1', [anw.id])).rows.map((r) => r.verein_id);
   return { anw, vereine };
 }

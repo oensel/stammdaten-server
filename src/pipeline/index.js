@@ -1,6 +1,6 @@
 // Anfrage-Pipeline für /v2 (AD-2, AD-9): Token → Kontext → ctx → genau ein Dienst; Fehler als Problem-JSON.
 import { aufMitgliedsrolle, kontoAktiv, ladeAnwendung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
-import { badRequest, errorHandler, fehler, notFound } from '../errors.js';
+import { ungueltigFehler, fehlerBehandeln, fehler, nichtGefundenFehler } from '../errors.js';
 import { wirksameScopes } from '../scopes.js';
 import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
 import { baueCtx, systemCtx } from './ctx.js';
@@ -15,20 +15,20 @@ const CODE = {
   413: 'anfrage_zu_gross', 415: 'medientyp_nicht_unterstuetzt', 428: 'if_match_fehlt', 429: 'zu_viele_versuche',
 };
 
-/** Wie errorHandler, garantiert aber einen stabilen snake_case-`code` (nie Fastify-/PostgreSQL-Codes). */
+/** Wie fehlerBehandeln, garantiert aber einen stabilen snake_case-`code` (nie Fastify-/PostgreSQL-Codes). */
 export function v2Fehler(err, req, reply) {
   const status = err.validation ? 400 : err.status || err.statusCode || 500;
   if (status < 500 && !/^[a-z][a-z0-9_]*$/.test(err.code || '')) err.code = CODE[status] || 'fehler';
-  return errorHandler(err, req, reply);
+  return fehlerBehandeln(err, req, reply);
 }
 
 async function ladeCtx(app, req) {
   const jetzt = app.cfg.uhr();
   const claims = await pruefeBearer(app, req);
   const gewaehlt = req.headers['x-verein']?.toLowerCase();
-  if (gewaehlt !== undefined && !UUID.test(gewaehlt)) throw badRequest('X-Verein ist keine gültige ID');
+  if (gewaehlt !== undefined && !UUID.test(gewaehlt)) throw ungueltigFehler('X-Verein ist keine gültige ID');
   // Geräte-Tokens sind an ihren Verein gebunden
-  if (claims.geraet_id && gewaehlt && gewaehlt !== claims.verein_id) throw notFound();
+  if (claims.geraet_id && gewaehlt && gewaehlt !== claims.verein_id) throw nichtGefundenFehler();
   const anwendung = await ladeAnwendung(app.pool, claims.azp);
   const benutzer = await ladeBenutzerFuerKontext(app.pool, claims.sub);
   // Geräte-Tokens (PIN am Tablet) tragen keine Verbands- und Super-Admin-Rechte
@@ -42,7 +42,7 @@ async function ladeCtx(app, req) {
   if (!gewaehlt && claims.kontext?.art === 'verband') {
     const verbandsrollen = alleVerbandsrollen.filter((r) => r.verband_id === claims.kontext.id);
     // frisch geprüft: Rolle und Zugehörigkeit zu einem Verein (FR-14)
-    if (!verbandsrollen.length || !await ladeVerbandskontext(app.pool, benutzer, claims.kontext.id)) throw notFound();
+    if (!verbandsrollen.length || !await ladeVerbandskontext(app.pool, benutzer, claims.kontext.id)) throw nichtGefundenFehler();
     const kontext = Object.freeze({ art: 'verband', id: claims.kontext.id });
     const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen, lizenzquellen: await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) });
     return baueCtx({ ...basis, kontext, rechte: {
@@ -58,7 +58,7 @@ async function ladeCtx(app, req) {
   try {
     k = await ladeKontext(app.pool, benutzer, vereinId);
   } catch (e) {
-    if (e.status === 403) throw notFound();
+    if (e.status === 403) throw nichtGefundenFehler();
     throw e;
   }
   const kontext = Object.freeze({ art: 'verein', id: k.verein_id });
@@ -78,19 +78,19 @@ function leseIfMatch(req) {
   const wert = req.headers['if-match'];
   if (wert === undefined) throw fehler(428, 'If-Match fehlt', 'if_match_fehlt');
   const m = IF_MATCH.exec(wert);
-  if (!m) throw badRequest('If-Match ist ungültig');
+  if (!m) throw ungueltigFehler('If-Match ist ungültig');
   return m[1];
 }
 
 /**
  * Registriert /v2-Routen: `registriereV2(app, (v2) => v2({ method, url, schema, status, ifMatch, handler }))`.
  * `handler(ctx, db, { params, query, body, version })` ruft genau einen Dienst auf; `db` ist der Pool.
- * `oeffentlich`: ohne Anmeldung, ctx ist dann system:oeffentlich ohne Rechte. Mit `ifMatch` ist der Header Pflicht (428), `version` ist dann die change_seq daraus. Ein Ergebnis mit change_seq bekommt ein ETag.
+ * `oeffentlich`: ohne Anmeldung, ctx ist dann system:oeffentlich ohne Rechte. Mit `ifMatch` ist der Header Pflicht (428), `version` ist dann die aenderungs_nr daraus. Ein Ergebnis mit aenderungs_nr bekommt ein ETag.
  */
 export async function registriereV2(app, definiere) {
   await app.register(async (scope) => {
     scope.setErrorHandler(v2Fehler);
-    scope.setNotFoundHandler((req, reply) => v2Fehler(notFound(), req, reply));
+    scope.setNotFoundHandler((req, reply) => v2Fehler(nichtGefundenFehler(), req, reply));
     scope.decorateRequest('ctx', null);
     scope.addContentTypeParser(['application/octet-stream', 'application/pdf', 'image/jpeg', 'image/png', 'image/webp'], { parseAs: 'buffer' }, (req, body, done) => done(null, body));
     // Anmeldung vor Körper und Schema: Unangemeldete erfahren nichts über die Route
@@ -117,7 +117,7 @@ export async function registriereV2(app, definiere) {
           return reply.type(mime).header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
             .header('Content-Disposition', `attachment; filename="${name.replace(/[^\w.-]/g, '_')}"`).send(inhalt);
         }
-        if (ergebnis?.change_seq) reply.header('ETag', `"${ergebnis.change_seq}"`);
+        if (ergebnis?.aenderungs_nr) reply.header('ETag', `"${ergebnis.aenderungs_nr}"`);
         reply.status(status);
         return ergebnis;
       },
@@ -133,14 +133,14 @@ export const zweiterFaktor = (pool, cfg) => {
     benutzer: (id) => zugang.mfaBenutzerLesen(ctx(), pool, { id }),
     pruefen: (id, eingabe, db = pool) => zugang.zweitenFaktorPruefen(ctx(), db, { id, eingabe, ...krypto }),
     einrichten: (u) => zugang.totpEinrichten(ctx(), pool, { id: u.id, benutzername: u.benutzername, ...krypto }),
-    neueBackupCodes: (id) => zugang.backupCodesErneuern(ctx(), pool, { id }),
+    neueErsatzCodes: (id) => zugang.ersatzCodesErneuern(ctx(), pool, { id }),
     bestaetigen: (u, eingabe) => zugang.totpBestaetigen(ctx(), pool, { id: u.id, eingabe, ...krypto }),
   };
 };
 
 /** Passwort vergessen über DokuMe: fällige Anträge (für die Kennung) aktivieren und die Apps per Back-Channel abmelden. Brücke für /auth/login. */
-export const dokumeResetFaellig = (app) => async (kennung) => {
-  const aus = await zugang.dokumeResetAktivieren(systemCtx('auth', { jetzt: app.cfg.uhr() }), app.pool, { kennung, sitzungenBeenden: (c, id) => widerrufeAlle(c, id) });
+export const dokumeZuruecksetzenFaellig = (app) => async (kennung) => {
+  const aus = await zugang.dokumeZuruecksetzenAktivieren(systemCtx('auth', { jetzt: app.cfg.uhr() }), app.pool, { kennung, sitzungenBeenden: (c, id) => widerrufeAlle(c, id) });
   for (const { benutzer_id, sids } of aus) app.sitzungBeendet(benutzer_id, sids);
 };
 

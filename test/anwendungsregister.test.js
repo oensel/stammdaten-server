@@ -18,11 +18,11 @@ const NEU = { schluessel: 'test-app', name: 'Test-App', scopes: ['mitglieder:les
 it('7.1: der Super-Admin registriert eine Anwendung; das Secret wird nur einmal genannt; ein vergebener Port wird abgewiesen', async () => {
   const r = await api('POST', '/v2/anwendungen', NEU);
   expect(r).toMatchObject({ status: 201, body: { schluessel: 'test-app', port: 9000, scopes: ['mitglieder:lesen', 'graduierungen:lesen'], client_scopes: ['mitglieder:lesen'], aktiv: true } });
-  expect(r.body.client_secret).toHaveLength(43);
-  const gespeichert = (await q(`select client_secret_hash from anwendungen where schluessel = 'test-app'`))[0].client_secret_hash;
-  expect(gespeichert).not.toContain(r.body.client_secret);
+  expect(r.body.client_geheimnis).toHaveLength(43);
+  const gespeichert = (await q(`select client_geheimnis_hash from anwendungen where schluessel = 'test-app'`))[0].client_geheimnis_hash;
+  expect(gespeichert).not.toContain(r.body.client_geheimnis);
   const liste = await api('GET', '/v2/anwendungen');
-  expect(JSON.stringify(liste.body)).not.toContain('client_secret');
+  expect(JSON.stringify(liste.body)).not.toContain('client_geheimnis');
   expect((await api('POST', '/v2/anwendungen', { ...NEU, schluessel: 'andere' })).body.code).toBe('port_vergeben');
   expect((await api('POST', '/v2/anwendungen', { ...NEU, port: 9001 })).body.code).toBe('schluessel_vorhanden');
   expect((await api('POST', '/v2/anwendungen', { ...NEU, schluessel: 'x2', port: 9002, client_scopes: ['vereine:lesen'] })).body.code).toBe('client_scopes_ungueltig');
@@ -41,7 +41,7 @@ it('7.1: nur der Super-Admin pflegt das Register', async () => {
 
 it('7.1: Freigabe und Entzug je Verein wirken sofort auf den Abgleich und sind auditiert', async () => {
   await api('POST', '/v2/anwendungen', { ...NEU, port: 9000 });
-  const secret = (await q(`select client_secret_hash is not null as x from anwendungen where schluessel = 'test-app'`))[0].x;
+  const secret = (await q(`select client_geheimnis_hash is not null as x from anwendungen where schluessel = 'test-app'`))[0].x;
   expect(secret).toBe(true);
   expect((await api('PUT', `/v2/anwendungen/test-app/vereine/${jc}`)).body).toEqual({ anwendung: 'test-app', verein_id: jc, freigegeben: true });
   expect(await q(`select count(*)::int n from anwendung_vereine av join anwendungen a on a.id = av.anwendung_id where a.schluessel = 'test-app'`)).toEqual([{ n: 1 }]);

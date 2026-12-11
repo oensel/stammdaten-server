@@ -5,7 +5,7 @@ import path from 'node:path';
 
 const dbDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'db');
 
-export async function migrate(pool) {
+export async function schemaMigrieren(pool) {
   const c = await pool.connect();
   const angewendet = [];
   try {

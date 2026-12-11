@@ -1,5 +1,5 @@
 import { inTransaktion } from '../../db.js';
-import { fehler, notFound } from '../../errors.js';
+import { fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { listenbereich, rollentraeger, verlange, verlangeAuf } from '../rechte/dienst.js';
@@ -26,10 +26,10 @@ async function schreibe(db, fn) {
 }
 
 const pruefeVersion = (zeile, version) => {
-  if (!zeile) throw notFound();
-  if (zeile.change_seq !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
+  if (!zeile) throw nichtGefundenFehler();
+  if (zeile.aenderungs_nr !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
 };
-const ohneVersion = ({ change_seq: _weg, ...rest }) => rest;
+const ohneVersion = ({ aenderungs_nr: _weg, ...rest }) => rest;
 
 export async function baumLesen(ctx, db) {
   verlange(ctx, 'verbandsbaum:LESEN');
@@ -91,7 +91,7 @@ export async function dokumeVereinLesen(ctx, db, { verein_id }) {
   if (!(ctx.rechte.anwendung_vereine || []).includes(verein_id)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
   if (!(ctx.rechte.app_scopes || []).includes('vereine:lesen')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
   const v = await daten.dokumeVerein(db, verein_id);
-  if (!v) throw notFound('Verein nicht gefunden');
+  if (!v) throw nichtGefundenFehler('Verein nicht gefunden');
   return { verein_id: v.id, name: v.name, dokume_profil: v.dokume_profil ?? null };
 }
 
@@ -152,7 +152,7 @@ export async function fristFuer(_ctx, db, { art, verband_id }) {
 
 export async function fristenLesen(ctx, db, { verband_id }) {
   verlange(ctx, 'fristen:LESEN');
-  if (!await daten.verbandLesen(db, verband_id)) throw notFound();
+  if (!await daten.verbandLesen(db, verband_id)) throw nichtGefundenFehler();
   return { fristen: await daten.fristenAufloesen(db, { art: null, verbandId: verband_id }) };
 }
 
@@ -161,9 +161,9 @@ export async function fristSetzen(ctx, db, { verband_id, art, wert }) {
   await verlangeAuf(ctx, db, 'fristen:AENDERN', { verbaende: [verband_id] });
   return schreibe(db, async (c) => {
     const ziel = await daten.verbandLesen(c, verband_id);
-    if (!ziel) throw notFound();
+    if (!ziel) throw nichtGefundenFehler();
     const standard = await daten.fristArtSperren(c, art);
-    if (!standard) throw notFound();
+    if (!standard) throw nichtGefundenFehler();
     const verbandId = ziel.typ === 'dachverband' ? null : verband_id;
     const alt = await daten.fristLesen(c, art, verbandId);
     const { id, ...neu } = await daten.fristSetzen(c, { art, verbandId, wert, einheit: standard.einheit });
@@ -178,7 +178,7 @@ export const vereineLesen = async (ctx, db) => ({ vereine: await daten.vereineIm
 export async function vereinLesen(ctx, db, { id }) {
   await verlangeAuf(ctx, db, 'vereine:LESEN', { vereine: [id] });
   const verein = await daten.vereinLesen(db, id);
-  if (!verein) throw notFound();
+  if (!verein) throw nichtGefundenFehler();
   return verein;
 }
 

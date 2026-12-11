@@ -23,9 +23,9 @@ beforeEach(async () => {
 });
 afterEach(() => t.schliessen());
 
-const zeile = async () => (await q('select status, austritt, kuendigung_am, change_seq, person_id from mitglieder where id = $1', [thomas]))[0];
+const zeile = async () => (await q('select status, austritt, kuendigung_am, aenderungs_nr, person_id from mitglieder where id = $1', [thomas]))[0];
 async function setze(body, token, extra = {}) {
-  const r = await t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${thomas}/austritt`, payload: body, headers: { authorization: `Bearer ${token ?? await tok('admin1')}`, 'if-match': `"${(await zeile()).change_seq}"`, ...extra } });
+  const r = await t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${thomas}/austritt`, payload: body, headers: { authorization: `Bearer ${token ?? await tok('admin1')}`, 'if-match': `"${(await zeile()).aenderungs_nr}"`, ...extra } });
   return { status: r.statusCode, body: r.json() };
 }
 const rechte = async () => (await q('select count(*)::int n from benutzer_rechte where benutzer_id = $1 and geloescht_am is null', [id.trainer1]))[0].n;
@@ -114,8 +114,8 @@ it('zwei Admins können nicht gleichzeitig austreten', async () => {
   await q(`update benutzer_vereine set rolle = 'admin', mitglied_id = $2 where benutzer_id = $1`, [id.trainer1, thomas]);
   await q('update mitglieder set eintritt = null where id = $1', [lena]);
   const token = await tok('admin1');
-  const [l] = await q('select change_seq from mitglieder where id = $1', [lena]);
-  const raus = t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${lena}/austritt`, payload: { austritt: '2030-06-15' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${l.change_seq}"` } });
+  const [l] = await q('select aenderungs_nr from mitglieder where id = $1', [lena]);
+  const raus = t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${lena}/austritt`, payload: { austritt: '2030-06-15' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${l.aenderungs_nr}"` } });
   const r = await Promise.all([raus, setze({ austritt: '2030-06-15' }, await tok('trainer1'))]);
   expect(r.map((x) => x.statusCode ?? x.status).filter((s) => s === 200)).toHaveLength(1);
   expect((await q(`select 1 from benutzer_vereine where verein_id = $1 and rolle = 'admin'`, [jc]))).toHaveLength(1);

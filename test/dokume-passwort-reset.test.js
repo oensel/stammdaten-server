@@ -41,9 +41,9 @@ it('Antrag: altes Passwort gilt weiter, Mail ohne Passwort mit Datum und Abbruch
   const k = await konto('81001');
   const { r, stand } = await beantragen('81001');
   expect(r.status).toBe(201);
-  expect(r.body).toMatchObject({ passwort_reset: true, vereine: [] });
+  expect(r.body).toMatchObject({ passwort_zuruecksetzen: true, vereine: [] });
   expect(new Date(r.body.wirksam_ab).getTime()).toBe(jetzt.getTime() + 24 * 3600_000);
-  expect(stand.body).toEqual({ status: 'fertig', passwort_reset: true, wirksam_ab: r.body.wirksam_ab });
+  expect(stand.body).toEqual({ status: 'fertig', passwort_zuruecksetzen: true, wirksam_ab: r.body.wirksam_ab });
   expect((await q('select status from dokume_passwort_antraege where benutzer_id = $1', [k.id]))).toEqual([{ status: 'offen' }]);
   expect((await t.login(k.name)).status).toBe(200);
   expect((await t.login(k.name, {}, NEU)).status).toBe(401);
@@ -51,7 +51,7 @@ it('Antrag: altes Passwort gilt weiter, Mail ohne Passwort mit Datum und Abbruch
   expect(mails[0].to).toBe(k.name);
   expect(mails[0].text).not.toContain(NEU);
   expect(mails[0].text).toMatch(/gilt ab \d\d\.\d\d\.\d{4}, \d\d:\d\d Uhr/);
-  expect(mails[0].text).toContain('/dokume-reset-abbrechen#token=');
+  expect(mails[0].text).toContain('/dokume-zuruecksetzen-abbrechen#token=');
 });
 
 it('Aktivierung nach Frist beim Login: neues Passwort gilt sofort, altes nicht mehr, Sitzungen enden, Fehlversuche zurück', async () => {
@@ -91,7 +91,7 @@ it('fremde oder fehlende DokuMe-ID: gleiche Antwort, kein Antrag, keine Mail', a
   const k = await konto('81004');
   const { r, stand } = await beantragen('99999999');
   expect(r.status).toBe(201);
-  expect(r.body).toMatchObject({ passwort_reset: true, vereine: [] });
+  expect(r.body).toMatchObject({ passwort_zuruecksetzen: true, vereine: [] });
   expect(stand.body.status).toBe('fertig');
   expect(mails).toHaveLength(0);
   expect((await q('select count(*)::int n from dokume_passwort_antraege where benutzer_id = $1', [k.id]))[0].n).toBe(0);

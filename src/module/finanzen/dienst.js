@@ -1,5 +1,5 @@
 import { inTransaktion, verlangeTransaktion } from '../../db.js';
-import { badRequest, conflict, fehler, notFound } from '../../errors.js';
+import { ungueltigFehler, konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { darf, ladeZiel, rollentraeger } from '../rechte/dienst.js';
@@ -29,10 +29,10 @@ export async function gebuehrenartenLesen(_ctx, db) {
 
 /** Nur der DJB-Admin ändert Entscheidungsebene, setzende Ebene, Zahler und Empfänger einer Art; altes und neues ist auditiert. */
 export const gebuehrenartAendern = (ctx, db, { schluessel, aenderung }) => schreibe(db, async (c) => {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
-  if (!darf(ctx, 'gebuehren:AENDERN', { global: true })) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
+  if (!darf(ctx, 'gebuehren:AENDERN', { global: true })) throw nichtGefundenFehler();
   const alt = await daten.artSperren(c, schluessel);
-  if (!alt) throw notFound();
+  if (!alt) throw nichtGefundenFehler();
   const neu = { ...alt };
   for (const [k, v] of Object.entries(aenderung)) neu[k] = k.endsWith('_ebene') || k === 'entscheidungsebene' ? EBENEN_NAME_ZU_NUMMER[v] : v;
   if (neu.setzende_ebene > neu.entscheidungsebene) throw fehler(422, 'Die setzende Ebene liegt unter der Entscheidungsebene', 'ebene_ungueltig');
@@ -59,11 +59,11 @@ async function ebeneDesKontexts(ctx, db) {
 
 /** Die Ebene des aktiven Kontexts setzt eine Regel ab einem Stichtag (heute oder später) im Rahmen der Entscheidungsebene der Art. */
 export const regelAnlegen = (ctx, db, { art, preis_cent, modul = null, ziel_stufe = null, zahler = null, empfaenger = null, gueltig_ab }) => schreibe(db, async (c) => {
-  if (!ctx.kontext || ctx.rechte.geraet) throw notFound();
+  if (!ctx.kontext || ctx.rechte.geraet) throw nichtGefundenFehler();
   const ziel = await ladeZiel(ctx, c, ctx.kontext.art === 'verein' ? { vereine: [ctx.kontext.id] } : { verbaende: [ctx.kontext.id] });
-  if (!darf(ctx, 'gebuehren:AENDERN', ziel)) throw notFound();
+  if (!darf(ctx, 'gebuehren:AENDERN', ziel)) throw nichtGefundenFehler();
   const a = await daten.artLesen(c, art);
-  if (!a) throw notFound();
+  if (!a) throw nichtGefundenFehler();
   const ebene = await ebeneDesKontexts(ctx, c);
   if (ebene < a.setzende_ebene || ebene > a.entscheidungsebene) throw fehler(422, 'Diese Ebene darf für diese Gebührenart keine Regel setzen', 'ebene_unzulaessig');
   if (gueltig_ab < tagVon(ctx.jetzt)) throw fehler(422, 'Der Stichtag liegt in der Vergangenheit', 'stichtag_vergangenheit');
@@ -128,10 +128,10 @@ async function empfaengerAufloesen(db, art, bezugId, veranstalter) {
 
 /** Der Wert, der für den aktiven Kontext gilt, und von welcher Ebene er stammt (FR-41). */
 export async function geltendeRegel(ctx, db, { art, datum = null, modul = null, ziel_stufe = null }) {
-  if (!ctx.kontext || ctx.rechte.geraet) throw notFound();
+  if (!ctx.kontext || ctx.rechte.geraet) throw nichtGefundenFehler();
   const ziel = await ladeZiel(ctx, db, ctx.kontext.art === 'verein' ? { vereine: [ctx.kontext.id] } : { verbaende: [ctx.kontext.id] });
-  if (!darf(ctx, 'gebuehren:LESEN', ziel)) throw notFound();
-  if (!await daten.artLesen(db, art)) throw notFound();
+  if (!darf(ctx, 'gebuehren:LESEN', ziel)) throw nichtGefundenFehler();
+  if (!await daten.artLesen(db, art)) throw nichtGefundenFehler();
   const r = await preisAufloesen(ctx, db, { art, bezug_id: ctx.kontext.id, datum: datum ?? tagVon(ctx.jetzt), modul, ziel_stufe });
   if (!r) return { art, regel: null };
   const { empfaenger, ...rest } = r;
@@ -193,10 +193,10 @@ export async function forderungStatus(_ctx, db, { id }) {
 const STORNIERBAR = ['zurueckgestellt', 'offen', 'abgerechnet'];
 export async function forderungStornieren(ctx, db, { id, grund }) {
   verlangeTransaktion(db, 'finanzen.forderungStornieren');
-  if (!grund) throw badRequest('Der Grund fehlt');
+  if (!grund) throw ungueltigFehler('Der Grund fehlt');
   const f = await daten.forderungSperren(db, id);
-  if (!f) throw notFound();
-  if (!STORNIERBAR.includes(f.status)) throw conflict(`Eine Forderung im Status ${f.status} lässt sich nicht stornieren`, 'status_unzulaessig');
+  if (!f) throw nichtGefundenFehler();
+  if (!STORNIERBAR.includes(f.status)) throw konfliktFehler(`Eine Forderung im Status ${f.status} lässt sich nicht stornieren`, 'status_unzulaessig');
   await daten.statusSetzen(db, { id, status: 'storniert', jetzt: ctx.jetzt });
   await verlauf(ctx, db, { id, von: f.status, nach: 'storniert', grund });
   return daten.forderungLesen(db, id);
@@ -205,10 +205,10 @@ export async function forderungStornieren(ctx, db, { id, grund }) {
 /** Bezahlte oder eingezogene Forderungen werden durch eine Gutschrift (negativer Betrag) ausgeglichen; die Forderung selbst bleibt. */
 export async function forderungErstatten(ctx, db, { id, grund }) {
   verlangeTransaktion(db, 'finanzen.forderungErstatten');
-  if (!grund) throw badRequest('Der Grund fehlt');
+  if (!grund) throw ungueltigFehler('Der Grund fehlt');
   const f = await daten.forderungSperren(db, id);
-  if (!f) throw notFound();
-  if (!['bezahlt', 'eingezogen', 'abgerechnet'].includes(f.status) || f.gutschrift_fuer_id) throw conflict(`Eine Forderung im Status ${f.status} lässt sich nicht erstatten`, 'status_unzulaessig');
+  if (!f) throw nichtGefundenFehler();
+  if (!['bezahlt', 'eingezogen', 'abgerechnet'].includes(f.status) || f.gutschrift_fuer_id) throw konfliktFehler(`Eine Forderung im Status ${f.status} lässt sich nicht erstatten`, 'status_unzulaessig');
   const { id: gid } = await daten.forderungAnlegen(db, {
     art: f.art, bezugArt: f.bezug_art, bezugId: f.bezug_id, personId: f.person_id, zahlerVereinId: f.zahler_verein_id, zahlerPersonId: f.zahler_person_id,
     empfaengerVereinId: f.empfaenger_verein_id, empfaengerVerbandId: f.empfaenger_verband_id, bezugsvereinId: f.bezugsverein_id, leistungsdatum: tagVon(ctx.jetzt),
@@ -255,23 +255,23 @@ export async function zurueckgestellteNachtragen(ctx, db) {
 }
 
 // ---- Vereinsforderungen für Dojo Master Pro (FR-49) ----
-const forderungSicht = ({ change_seq, ...f }) => ({ ...f, change_seq });
+const forderungSicht = ({ aenderungs_nr, ...f }) => ({ ...f, aenderungs_nr });
 
 export async function vereinsforderungenLesen(ctx, db, { verein_id, status = null }) {
-  if (ctx.rechte.geraet) throw notFound();
-  if (!darf(ctx, 'forderungen:LESEN', await ladeZiel(ctx, db, { vereine: [verein_id] }))) throw notFound();
+  if (ctx.rechte.geraet) throw nichtGefundenFehler();
+  if (!darf(ctx, 'forderungen:LESEN', await ladeZiel(ctx, db, { vereine: [verein_id] }))) throw nichtGefundenFehler();
   return { forderungen: (await daten.forderungenDesVereins(db, { vereinId: verein_id, status })).map(forderungSicht) };
 }
 
 // Dojo Master Pro meldet nur „bezahlt“ und „zurückgebucht“; das System rechnet nicht selbst ab
 const ZAHLSTATUS = { bezahlt: ['offen', 'abgerechnet', 'eingezogen', 'zurueckgebucht'], zurueckgebucht: ['offen', 'abgerechnet', 'eingezogen', 'bezahlt'] };
 export const zahlstatusMelden = (ctx, db, { id, status }) => inTransaktion(db, async (c) => {
-  if (ctx.rechte.geraet) throw notFound();
+  if (ctx.rechte.geraet) throw nichtGefundenFehler();
   const f = await daten.forderungSperren(c, id);
-  if (!f?.empfaenger_verein_id) throw notFound();
-  if (!darf(ctx, 'forderungen:AENDERN', await ladeZiel(ctx, c, { vereine: [f.empfaenger_verein_id] }))) throw notFound();
+  if (!f?.empfaenger_verein_id) throw nichtGefundenFehler();
+  if (!darf(ctx, 'forderungen:AENDERN', await ladeZiel(ctx, c, { vereine: [f.empfaenger_verein_id] }))) throw nichtGefundenFehler();
   if (!Object.hasOwn(ZAHLSTATUS, status)) throw fehler(422, 'Nur „bezahlt“ und „zurückgebucht“ lassen sich melden', 'status_unbekannt');
-  if (!ZAHLSTATUS[status].includes(f.status)) throw conflict(`Aus dem Status ${f.status} lässt sich nicht „${status}“ melden`, 'status_unzulaessig');
+  if (!ZAHLSTATUS[status].includes(f.status)) throw konfliktFehler(`Aus dem Status ${f.status} lässt sich nicht „${status}“ melden`, 'status_unzulaessig');
   await daten.statusSetzen(c, { id, status, jetzt: ctx.jetzt });
   await verlauf(ctx, c, { id, von: f.status, nach: status, grund: 'Rückmeldung der Anwendung' });
   return forderungSicht(await daten.forderungLesen(c, id));

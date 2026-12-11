@@ -1,16 +1,16 @@
 // Worker-Prozess (AD-10): läuft aus demselben Image wie die API, Start mit `node src/worker.js`.
 import { fileURLToPath } from 'node:url';
 import { aufMitgliedsrolle, ladeMailAdresse, ladePersonEmpfaenger, ladeVereinsAdmins, verbraucheEinladungen, zugehoerigkeitZuMitglied } from './auth.js';
-import { loadConfig } from './config.js';
-import { createPool, mitSperre } from './db.js';
-import { createMailer } from './mailer.js';
+import { konfigurationLaden } from './config.js';
+import { poolErzeugen, mitSperre } from './db.js';
+import { mailVersandErzeugen } from './mailer.js';
 import { verlangeAktuellesSchema } from './migrate.js';
 import { versendeMails } from './module/benachrichtigung/dienst.js';
 import { graduierungenNachfrist } from './module/graduierung/dienst.js';
 import { elternZahlungenPruefen, mandateTageslauf, monatsabrechnung, zahlungserinnerungen, zurueckgestellteNachtragen } from './module/finanzen/dienst.js';
 import { freigabeFristen } from './module/lehrgaenge/dienst.js';
 import { ablaufWarnen, einsichtenPflegen } from './module/lizenzen/dienst.js';
-import { antragsfristen, austritteVollziehen, transfersVollziehen, volljaehrigkeitPruefen } from './module/personen/dienst.js';
+import { antragsfristen, austritteVollziehen, faelligeVereinswechselVollziehen, volljaehrigkeitPruefen } from './module/personen/dienst.js';
 import { systemCtx } from './pipeline/ctx.js';
 
 const log = (text) => console.log(`[worker] ${new Date().toISOString()} ${text}`);
@@ -20,10 +20,10 @@ const JOBS = {
   mailversand: (ctx, pool, { mailer, abbruch }) => versendeMails(ctx, pool, { mailer, adresseVon: ladeMailAdresse, abbruch }),
   volljaehrigkeit: (ctx, pool) => volljaehrigkeitPruefen(ctx, pool),
   austritte: (ctx, pool) => austritteVollziehen(ctx, pool, { konten: { zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen } }),
-  transfers: (ctx, pool) => transfersVollziehen(ctx, pool, { konten: { zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen } }),
+  vereinswechsel: (ctx, pool) => faelligeVereinswechselVollziehen(ctx, pool, { konten: { zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen } }),
   fuehrungszeugnisse: (ctx, pool) => einsichtenPflegen(ctx, pool, { adminsVon: ladeVereinsAdmins }),
   graduierungen: (ctx, pool) => graduierungenNachfrist(ctx, pool, { empfaengerVon: ladePersonEmpfaenger }),
-  monatsabrechnung: (ctx, pool) => monatsabrechnung(ctx, pool, { kek: loadConfig().schluesselKek }),
+  monatsabrechnung: (ctx, pool) => monatsabrechnung(ctx, pool, { kek: konfigurationLaden().schluesselKek }),
   zahlungserinnerung: (ctx, pool) => zahlungserinnerungen(ctx, pool),
   mandate: (ctx, pool) => mandateTageslauf(ctx, pool),
   elternzahlung: (ctx, pool) => elternZahlungenPruefen(ctx, pool),
@@ -42,9 +42,9 @@ export const fuehreAus = (pool, name, umgebung, { jetzt } = {}) =>
  * `beenden(code)` wird nach dem Herunterfahren aufgerufen (Standard: process.exit); ein laufender Job wird abgewartet.
  */
 export async function starteWorker({ databaseUrl, mailer, intervallMs, beenden = (code) => process.exit(code) } = {}) {
-  const cfg = loadConfig();
-  const pool = createPool(databaseUrl ?? cfg.databaseUrl);
-  const umgebung = { mailer: mailer ?? createMailer(cfg), abbruch: () => gestoppt };
+  const cfg = konfigurationLaden();
+  const pool = poolErzeugen(databaseUrl ?? cfg.databaseUrl);
+  const umgebung = { mailer: mailer ?? mailVersandErzeugen(cfg), abbruch: () => gestoppt };
   let takt;
   let lauf = Promise.resolve();
   let laeuft = false;

@@ -11,7 +11,7 @@ beforeAll(async () => {
 afterAll(() => t.schliessen());
 
 async function clientToken(clientId = CLIENT) {
-  return (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: clientId, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+  return (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: clientId, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
 }
 const post = (body, tok = token) => t.api('POST', '/v1/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 5, datum: '2025-03-01', ...body }, tok);
 const loesche = (id, tok = token, v = verein) => t.api('DELETE', `/v1/graduierungen/${id}?verein_id=${v}`, null, tok);
@@ -32,10 +32,10 @@ describe('Graduierungen zurückschreiben', () => {
 
   it('gleiche Quelle: aktualisiert (200); unverändert bleibt unverändert', async () => {
     const r = await post({ stufe: 4, datum: '2025-04-01' });
-    const seq = (await zeile(r.body.id)).change_seq;
+    const seq = (await zeile(r.body.id)).aenderungs_nr;
     const gleich = await post({ stufe: 4, datum: '2025-04-01' });
     expect(gleich.status).toBe(200);
-    expect((await zeile(r.body.id)).change_seq).toBe(seq); // nichts angefasst
+    expect((await zeile(r.body.id)).aenderungs_nr).toBe(seq); // nichts angefasst
     const neu = await post({ stufe: 4, datum: '2025-04-15' });
     expect(neu.status).toBe(200);
     expect(neu.body.id).toBe(r.body.id);

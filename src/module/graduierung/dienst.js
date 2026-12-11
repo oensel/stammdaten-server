@@ -1,5 +1,5 @@
 import { inTransaktion, verlangeTransaktion } from '../../db.js';
-import { conflict, fehler, notFound } from '../../errors.js';
+import { konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { forderungenKorrigieren, forderungErzeugen } from '../finanzen/dienst.js';
@@ -55,8 +55,8 @@ export const graduierungenVon = (_ctx, db, { person_id }) => daten.gradeVon(db, 
 
 // ---- Konfliktliste des Landesverbands ----
 async function konfliktRecht(ctx, db, recht) {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
-  if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
+  if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw nichtGefundenFehler();
 }
 /** Höchster Grad je Person als Map person_id → { art, stufe, datum } (Aufrufer hat die Personen geprüft). */
 export const hoechsteGrade = async (_ctx, db, { person_ids }) => new Map((await daten.hoechsteGrade(db, person_ids)).map(({ person_id, ...g }) => [person_id, g]));
@@ -69,8 +69,8 @@ export async function konflikteLesen(ctx, db, { status = 'offen' }) {
 export const konfliktEntscheiden = (ctx, db, { id, entscheidung }) => inTransaktion(db, async (c) => {
   await konfliktRecht(ctx, c, 'graduierung:ANLEGEN');
   const k = await daten.konfliktSperren(c, id);
-  if (!k || !await daten.verbandImPfad(c, { verbandId: ctx.kontext.id, vereinId: k.verein_id })) throw notFound();
-  if (k.status !== 'offen') throw conflict('Der Fall ist schon entschieden', 'status_unzulaessig');
+  if (!k || !await daten.verbandImPfad(c, { verbandId: ctx.kontext.id, vereinId: k.verein_id })) throw nichtGefundenFehler();
+  if (k.status !== 'offen') throw konfliktFehler('Der Fall ist schon entschieden', 'status_unzulaessig');
   const alt = await daten.gradLesen(c, k.graduierung_id);
   if (entscheidung === 'uebernehmen') {
     await daten.datumSetzen(c, { id: k.graduierung_id, datum: k.datum_neu, von: ctx.benutzer.id });
@@ -128,7 +128,7 @@ async function schreibeO(db, fn) {
 }
 const vortag = (tag) => { const d = new Date(`${tag}T00:00:00Z`); d.setUTCDate(d.getUTCDate() - 1); return tagVon(d); };
 async function nurDjb(ctx, db, recht) {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet || !darf(ctx, recht, { global: true })) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet || !darf(ctx, recht, { global: true })) throw nichtGefundenFehler();
 }
 
 /** Lesbar für jeden angemeldeten Benutzer: Ordnungen sind keine personenbezogenen Daten. */
@@ -137,7 +137,7 @@ export async function ordnungenLesen(_ctx, db) {
 }
 export async function ordnungLesen(_ctx, db, { id }) {
   const o = await daten.ordnungLesen(db, id);
-  if (!o) throw notFound();
+  if (!o) throw nichtGefundenFehler();
   return { ...o, module: await daten.moduleDerOrdnung(db, id), voraussetzungen: await daten.voraussetzungenDerOrdnung(db, id) };
 }
 
@@ -201,7 +201,7 @@ export const paketUebernehmen = (ctx, db, { paket }) => schreibeO(db, async (c) 
 export const voraussetzungAendern = (ctx, db, { ordnung_id, ziel_art, ziel_stufe, wartezeit_monate, mindestalter_jahre }) => schreibeO(db, async (c) => {
   await nurDjb(ctx, c, 'pruefungsordnung:AENDERN');
   const v = await daten.voraussetzungLesen(c, { ordnungId: ordnung_id, zielArt: ziel_art, zielStufe: ziel_stufe });
-  if (!v) throw notFound();
+  if (!v) throw nichtGefundenFehler();
   if (v.quelle === 'kyu-manager-pro') throw fehler(422, 'Die Voraussetzung stammt aus Kyu-Manager Pro und wird dort geändert', 'quelle_kyu_manager');
   await daten.voraussetzungSetzen(c, { ordnungId: ordnung_id, zielArt: ziel_art, zielStufe: ziel_stufe, wartezeitMonate: wartezeit_monate ?? v.wartezeit_monate, mindestalterJahre: mindestalter_jahre ?? v.mindestalter_jahre, quelle: v.quelle });
   return { voraussetzungen: await daten.voraussetzungenDerOrdnung(c, ordnung_id) };
@@ -244,7 +244,7 @@ async function zielFuer(ctx, db, p, werte) {
 }
 const erlaubt = async (ctx, db, recht, p, werte = wertePruefung(p)) => !ctx.rechte.geraet && darf(ctx, recht, await zielFuer(ctx, db, p, werte));
 async function verlange(ctx, db, recht, p, werte) {
-  if (!await erlaubt(ctx, db, recht, p, werte)) throw notFound();
+  if (!await erlaubt(ctx, db, recht, p, werte)) throw nichtGefundenFehler();
 }
 
 const pruefungSicht = (p) => ({ ...p });
@@ -254,7 +254,7 @@ const pruefungSicht = (p) => ({ ...p });
  * (Kreis-Dan-Vorsitzender), Dan-Prüfungen zu Bezirk oder Landesverband (Bezirks-Dan-Beauftragter, Dan-Prüfungsorganisation).
  */
 export const pruefungAnlegen = (ctx, db, { verein_id = null, verband_id = null, art, ist_1_kyu_pruefung = false, datum = null, ort = null, titel = null }) => schreibeP(db, async (c) => {
-  if (!ctx.kontext) throw notFound();
+  if (!ctx.kontext) throw nichtGefundenFehler();
   if (!verein_id === !verband_id) throw fehler(422, 'Genau einen Träger angeben: Verein oder Verband', 'traeger_ungueltig');
   if (art === 'dan' && (verein_id || ist_1_kyu_pruefung)) throw fehler(422, 'Dan-Prüfungen gehören zu einem Verband', 'traeger_ungueltig');
   if (art === 'kyu' && ist_1_kyu_pruefung === !!verein_id) throw fehler(422, 'Die 1.-Kyu-Prüfung gehört zum Kreis, die übrigen Kyu-Prüfungen zum Verein', 'traeger_ungueltig');
@@ -267,7 +267,7 @@ export const pruefungAnlegen = (ctx, db, { verein_id = null, verband_id = null, 
 
 async function lade(ctx, c, id, { sperren = true } = {}) {
   const p = await (sperren ? daten.pruefungSperren(c, id) : daten.pruefungLesen(c, id));
-  if (!p) throw notFound();
+  if (!p) throw nichtGefundenFehler();
   return p;
 }
 
@@ -280,7 +280,7 @@ export async function pruefungLesen(ctx, db, { id }) {
 export const pruefungPlanen = (ctx, db, { id, datum = null, ort = null, titel = null }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, id);
   await verlange(ctx, c, 'pruefung:AENDERN', p);
-  if (p.status !== 'geplant') throw conflict('Nur geplante Prüfungen lassen sich ändern', 'status_unzulaessig');
+  if (p.status !== 'geplant') throw konfliktFehler('Nur geplante Prüfungen lassen sich ändern', 'status_unzulaessig');
   await daten.pruefungPlanen(c, { id, datum, ort, titel, von: ctx.benutzer.id });
   return pruefungSicht(await daten.pruefungLesen(c, id));
 });
@@ -289,7 +289,7 @@ export const pruefungPlanen = (ctx, db, { id, datum = null, ort = null, titel = 
 export const pruefungDurchfuehren = (ctx, db, { id }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, id);
   await verlange(ctx, c, 'pruefung:AENDERN', p);
-  if (!['geplant', 'korrigiert'].includes(p.status)) throw conflict('Die Prüfung ist nicht geplant', 'status_unzulaessig');
+  if (!['geplant', 'korrigiert'].includes(p.status)) throw konfliktFehler('Die Prüfung ist nicht geplant', 'status_unzulaessig');
   if (!p.datum) throw fehler(422, 'Die Prüfung braucht ein Datum', 'datum_fehlt');
   const ordnung = await daten.ordnungGueltigAm(c, { art: p.art, datum: p.datum });
   if (!ordnung) throw fehler(422, 'Zum Prüfungsdatum gilt keine Prüfungsordnung', 'keine_ordnung');
@@ -301,8 +301,8 @@ export const pruefungDurchfuehren = (ctx, db, { id }) => schreibeP(db, async (c)
 export const pruefungAbsagen = (ctx, db, { id }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, id);
   await verlange(ctx, c, 'pruefung:LOESCHEN', p);
-  if (!['geplant', 'durchgefuehrt'].includes(p.status)) throw conflict('Die Prüfung lässt sich nicht mehr absagen', 'status_unzulaessig');
-  if ((await daten.ergebnisseAnzahl(c, id)).erfasst > 0) throw conflict('Es sind schon Ergebnisse erfasst', 'ergebnisse_vorhanden');
+  if (!['geplant', 'durchgefuehrt'].includes(p.status)) throw konfliktFehler('Die Prüfung lässt sich nicht mehr absagen', 'status_unzulaessig');
+  if ((await daten.ergebnisseAnzahl(c, id)).erfasst > 0) throw konfliktFehler('Es sind schon Ergebnisse erfasst', 'ergebnisse_vorhanden');
   await daten.pruefungStatus(c, { id, status: 'abgesagt', von: ctx.benutzer.id, jetzt: ctx.jetzt });
   return pruefungSicht(await daten.pruefungLesen(c, id));
 });
@@ -313,7 +313,7 @@ export const pruefungAbsagen = (ctx, db, { id }) => schreibeP(db, async (c) => {
  */
 export const teilnehmerAnmelden = (ctx, db, { pruefung_id, person_id, verein_id, module = null }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, pruefung_id);
-  if (p.status !== 'geplant') throw conflict('Anmelden geht nur bei geplanten Prüfungen', 'status_unzulaessig');
+  if (p.status !== 'geplant') throw konfliktFehler('Anmelden geht nur bei geplanten Prüfungen', 'status_unzulaessig');
   const grade = await daten.gradeVon(c, person_id);
   if (ctx.benutzer.person_id && ctx.benutzer.person_id === person_id) throw fehler(422, 'Niemand prüft sich selbst', 'selbstpruefung');
   const ziel = naechsterGrad(grade);
@@ -342,21 +342,21 @@ export const teilnehmerAnmelden = (ctx, db, { pruefung_id, person_id, verein_id,
 export const teilnehmerAbmelden = (ctx, db, { pruefung_id, person_id }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, pruefung_id);
   await verlange(ctx, c, 'pruefung:AENDERN', p);
-  if (p.status !== 'geplant') throw conflict('Abmelden geht nur bei geplanten Prüfungen', 'status_unzulaessig');
-  if (!await daten.teilnehmerEntfernen(c, { pruefungId: pruefung_id, personId: person_id })) throw notFound();
+  if (p.status !== 'geplant') throw konfliktFehler('Abmelden geht nur bei geplanten Prüfungen', 'status_unzulaessig');
+  if (!await daten.teilnehmerEntfernen(c, { pruefungId: pruefung_id, personId: person_id })) throw nichtGefundenFehler();
   return { abgemeldet: true };
 });
 
 /** Ergebnis je Modul (Abnahme): nur in durchgeführten Prüfungen, nur für Grade, die der Prüfer abnehmen darf; nie für sich selbst. */
 export const ergebnisErfassen = (ctx, db, { pruefung_id, person_id, modul_id, ergebnis }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, pruefung_id);
-  if (p.status !== 'durchgefuehrt') throw conflict('Ergebnisse gibt es nur bei durchgeführten Prüfungen', 'status_unzulaessig');
+  if (p.status !== 'durchgefuehrt') throw konfliktFehler('Ergebnisse gibt es nur bei durchgeführten Prüfungen', 'status_unzulaessig');
   const t = await daten.teilnehmerLesen(c, { pruefungId: pruefung_id, personId: person_id });
-  if (!t) throw notFound();
+  if (!t) throw nichtGefundenFehler();
   if (ctx.benutzer.person_id === person_id) throw fehler(422, 'Niemand prüft sich selbst', 'selbstpruefung');
   await verlange(ctx, c, 'pruefung_abnahme:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }]);
   const r = await daten.ergebnisSetzen(c, { teilnehmerId: t.id, modulId: modul_id, ergebnis, von: ctx.benutzer.id });
-  if (!r) throw notFound();
+  if (!r) throw nichtGefundenFehler();
   await daten.teilnehmerAbgenommen(c, { id: t.id, von: ctx.benutzer.id });
   return { modul_id, ergebnis };
 });
@@ -409,12 +409,12 @@ export async function graduierungErzeugen(ctx, c, { teilnehmer, pruefung, datum,
 export const pruefungAbschliessen = (ctx, db, { id }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, id);
   if (p.status === 'abgeschlossen') return { ...pruefungSicht(p), teilnehmer: await daten.teilnehmerVon(c, id), bereits_abgeschlossen: true };
-  if (p.status !== 'durchgefuehrt') throw conflict('Nur durchgeführte Prüfungen lassen sich abschließen', 'status_unzulaessig');
+  if (p.status !== 'durchgefuehrt') throw konfliktFehler('Nur durchgeführte Prüfungen lassen sich abschließen', 'status_unzulaessig');
   const teilnehmer = await daten.teilnehmerVon(c, id);
   if (!teilnehmer.length) throw fehler(422, 'Die Prüfung hat keine Teilnehmer', 'keine_teilnehmer');
   for (const t of teilnehmer) {
     if (ctx.benutzer.person_id === t.person_id) throw fehler(422, 'Niemand schließt die eigene Prüfung ab', 'selbstpruefung');
-    if (!await erlaubt(ctx, c, 'pruefung_abschluss:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }])) throw notFound();
+    if (!await erlaubt(ctx, c, 'pruefung_abschluss:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }])) throw nichtGefundenFehler();
     if (t.module.some((m) => m.ergebnis === null)) throw fehler(422, 'Es fehlen Ergebnisse', 'ergebnisse_fehlen');
   }
   const ergebnisse = [];
@@ -507,7 +507,7 @@ export const graduierungenVonArt = (_ctx, db, { person_id, art = null }) => date
 
 export async function pruefungenLesen(ctx, db, { verein_id = null, verband_id = null, art = null, status = null }) {
   if (!verein_id === !verband_id) throw fehler(422, 'Genau einen Träger angeben', 'traeger_ungueltig');
-  if (!await erlaubt(ctx, db, 'pruefung:LESEN', { verein_id, verband_id, art: art ?? 'kyu', ist_1_kyu_pruefung: false }, [])) throw notFound();
+  if (!await erlaubt(ctx, db, 'pruefung:LESEN', { verein_id, verband_id, art: art ?? 'kyu', ist_1_kyu_pruefung: false }, [])) throw nichtGefundenFehler();
   return { pruefungen: await daten.pruefungenLesen(db, { vereinId: verein_id, verbandId: verband_id, art, status }) };
 }
 
@@ -519,8 +519,8 @@ export async function pruefungenLesen(ctx, db, { verein_id = null, verband_id = 
 export const pruefungKorrigieren = (ctx, db, { id, grund }) => schreibeP(db, async (c) => {
   const p = await lade(ctx, c, id);
   const teilnehmer = await daten.teilnehmerVon(c, id);
-  for (const t of teilnehmer) if (!await erlaubt(ctx, c, 'pruefung_abschluss:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }])) throw notFound();
-  if (p.status !== 'abgeschlossen') throw conflict('Nur abgeschlossene Prüfungen lassen sich korrigieren', 'status_unzulaessig');
+  for (const t of teilnehmer) if (!await erlaubt(ctx, c, 'pruefung_abschluss:AENDERN', p, [{ art: t.angestrebt_art, stufe: t.angestrebt_stufe }])) throw nichtGefundenFehler();
+  if (p.status !== 'abgeschlossen') throw konfliktFehler('Nur abgeschlossene Prüfungen lassen sich korrigieren', 'status_unzulaessig');
   const grade = await daten.graduierungenZuruecknehmen(c, { pruefungId: id, jetzt: ctx.jetzt, grund, von: ctx.benutzer.id });
   const module = await daten.modulErgebnisseZuruecknehmen(c, { pruefungId: id, jetzt: ctx.jetzt });
   await daten.teilnehmerGraduierungenLoesen(c, id);

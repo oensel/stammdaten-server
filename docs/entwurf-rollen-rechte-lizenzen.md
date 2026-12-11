@@ -17,7 +17,7 @@ und beantwortet dort die offene Entscheidung 2 („Person vereinsübergreifend�
 Migrationsskripte.
 
 Die SQL-Ausschnitte sind Skizzen. Sync-Spalten (`erstellt_am`, `geaendert_am`, `geaendert_von`, `geloescht_am`,
-`change_seq`) und die Konventionen aus `schema.sql` gelten für alle Tabellen und sind hier weggelassen.
+`aenderungs_nr`) und die Konventionen aus `schema.sql` gelten für alle Tabellen und sind hier weggelassen.
 
 ---
 
@@ -57,7 +57,7 @@ Die SQL-Ausschnitte sind Skizzen. Sync-Spalten (`erstellt_am`, `geaendert_am`, `
 | **Graduierung** | Erreichter Grad (Kyu/Dan) einer Person mit Datum und Urkunden-Nr. |
 | **Heimatverein** | Verein, bei dem der Judopass der Person liegt (`personen.heimatverein_id`); früher auch „führender Verein“ |
 | **Kontext** | Der eine aktive Verein oder Verband einer Sitzung; nur dessen Rechte wirken (11.1) |
-| **Transfer** | Übergabe von Pass und Heimatverein an einen anderen Verein: Vereinswechsel oder Heimatwechsel (4.2) |
+| **Vereinswechsel** | Übergabe von Pass und Heimatverein an einen anderen Verein: Vereinswechsel oder Heimatwechsel (4.2) |
 | **Mitgliedschaftsantrag** | Antrag einer Person auf Mitgliedschaft in einem weiteren Verein, mit Pass-Nr. und Wahl der Pass-Übertragung (4.1a) |
 | **Judopass-Antrag** | Antrag des Heimatvereins an den Landesverband: Erteilung, Änderung oder Verlängerung (6.1) |
 | **Jahressichtmarke** (früher auch Pass-Marke) | Digitale Marke je Pass und Jahr, kostenpflichtig (6.2) |
@@ -153,10 +153,10 @@ Regeln:
   ausgetreten; auch mit gesetztem `kuendigung_am`). `heimatverein_id` ist nie leer (`not null` und Constraint-Trigger).
 - Eine Person entsteht immer zusammen mit ihrer ersten Mitgliedschaft (Anlage durch den Verein oder Annahme eines
   Mitgliedschaftsantrags), nie vorher.
-- **Austritt aus dem Heimatverein:** Der Austritt ist ohne Weiteres möglich. Ohne Transfer liegen Pass und Person
-  weiterhin bei diesem Verein, auch Jahre später. Erst ein Transfer (4.2) ändert den Heimatverein.
+- **Austritt aus dem Heimatverein:** Der Austritt ist ohne Weiteres möglich. Ohne Vereinswechsel liegen Pass und Person
+  weiterhin bei diesem Verein, auch Jahre später. Erst ein Vereinswechsel (4.2) ändert den Heimatverein.
 - **Verein aufgelöst:** Gibt es den Heimatverein nicht mehr (`vereine.aufgeloest_am`), überträgt der **Landesverband**
-  die Person an einen neuen Verein (Transfer im Verbandskontext, Recht `transfer:ANLEGEN`, auch ohne Mitgliedschaft im
+  die Person an einen neuen Verein (Vereinswechsel im Verbandskontext, Recht `vereinswechsel:ANLEGEN`, auch ohne Mitgliedschaft im
   Zielverein). Bis dahin stehen die Personen auf der Liste „Pässe aufgelöster Vereine“ des Landesverbands; die
   Mitgliedschaft im aufgelösten Verein bleibt als `ausgetreten` bestehen.
 
@@ -166,7 +166,7 @@ Mitgliedschaft** dort:
 
 - Die Person (bzw. bei Kindern die Eltern) gibt ihre **Judopass-Nr. an, wenn sie eine hat**.
 - Der Antrag **überträgt nie den Pass**. Soll B Heimatverein werden, stößt die Person danach beim bisherigen Heimatverein
-  einen Transfer an (Heimatwechsel, 4.2).
+  einen Vereinswechsel an (Heimatwechsel, 4.2).
 - Der Antrag kommt online über das Konto der Person bzw. der Eltern, oder Verein B erfasst einen schriftlichen Antrag.
 - Der Server ordnet die Pass-Nr. zusammen mit Nachname und Geburtsdatum der bestehenden Person zu (alle drei müssen
   passen, sonst Ablehnung ohne Hinweis auf den Grund).
@@ -197,17 +197,17 @@ create unique index ein_offener_mitgliedschaftsantrag on mitgliedschaftsantraege
 
 Fehlgeschlagene Zuordnungen werden protokolliert und je Verein mengenbegrenzt (Schutz vor Ausprobieren von Pass-Nummern).
 
-### 4.2 Transfer
+### 4.2 Vereinswechsel
 
-Ein Transfer ist ein Workflow, kein Umkopieren. Es gibt zwei Arten:
+Ein Vereinswechsel ist ein Workflow, kein Umkopieren. Es gibt zwei Arten:
 
 | Art | Typischer Fall | Mitgliedschaft im abgebenden Verein | Pass / Heimatverein |
 |---|---|---|---|
 | **Vereinswechsel** | Umzug, Wechsel in einen anderen Verein | endet | geht an den aufnehmenden Verein |
 | **Heimatwechsel** | Person ist in A und B Mitglied, der Pass liegt bei A, Heimatverein soll B werden | bleibt bestehen | geht an B |
 
-**Die Person stößt den Transfer an, der Verein mit dem Pass leitet ihn ein.** Die Person bittet den Verein, bei dem ihr
-Pass liegt (Heimatverein A), den Transfer einzuleiten. Ist sie im Zielverein B schon Mitglied, kennen beide Vereine
+**Die Person stößt den Vereinswechsel an, der Verein mit dem Pass leitet ihn ein.** Die Person bittet den Verein, bei dem ihr
+Pass liegt (Heimatverein A), den Vereinswechsel einzuleiten. Ist sie im Zielverein B schon Mitglied, kennen beide Vereine
 dieselbe Person (gleiche `person_id`); die Zuordnung ist eindeutig, es wird nichts gesucht und nichts neu angelegt.
 
 **Auch inaktive Mitglieder können transferiert werden** (z. B. fünf Jahre ruhend oder bereits ausgetreten, der Pass liegt
@@ -216,13 +216,13 @@ aktiv ist. Im aufnehmenden Verein B gilt:
 - Ist die Person in B schon Mitglied (auch ruhend), wird diese Mitgliedschaft genutzt und B wird Heimatverein.
 - Sonst legt B bei der Annahme eine neue Mitgliedschaft an; die **Mitgliedsnummer** erzeugt der Server.
 
-**Je Person höchstens ein offener Transfer** (Status `gesendet` oder `angenommen`). Beim Vollzug prüft der Server erneut,
+**Je Person höchstens ein offener Vereinswechsel** (Status `gesendet` oder `angenommen`). Beim Vollzug prüft der Server erneut,
 dass der Pass noch beim abgebenden Verein liegt, die Person nicht zusammengeführt wurde und Verein B nicht aufgelöst
-ist; sonst erhält der Transfer den Status `abgebrochen` (mit Grund). Solange ein Transfer offen ist, ist das
+ist; sonst erhält der Vereinswechsel den Status `abgebrochen` (mit Grund). Solange ein Vereinswechsel offen ist, ist das
 Zusammenführen der Person gesperrt.
 
 ```sql
-create table transfers (
+create table vereinswechsel (
   id                  uuid primary key,
   person_id           uuid not null references personen,
   von_mitgliedschaft  uuid not null references mitgliedschaften,   -- darf ruhend oder ausgetreten sein (Pass liegt dort)
@@ -242,21 +242,21 @@ create table transfers (
   gesendet_im_kontext text not null check (gesendet_im_kontext in ('abgebender_verein','landesverband')),
   entschieden_von     uuid references benutzer
 );
-create unique index transfer_je_person_offen on transfers (person_id)
+create unique index transfer_je_person_offen on vereinswechsel (person_id)
   where status in ('gesendet','angenommen');
 ```
 
 **Ablauf: Der abgebende Verein (bei dem der Pass liegt) sendet das Mitglied.**
 
-1. Der **abgebende Verein** (Recht `transfer:ANLEGEN` im Vereinskontext) oder der **Landesverband**
-   (`transfer:ANLEGEN` im Verbandskontext, für Vereine in seinem Teilbaum) wählt das Mitglied und die Art des
-   Transfers. Wählbar sind auch ruhende und ausgetretene Mitglieder, solange der Pass bei ihm liegt. Ist die Person im
+1. Der **abgebende Verein** (Recht `vereinswechsel:ANLEGEN` im Vereinskontext) oder der **Landesverband**
+   (`vereinswechsel:ANLEGEN` im Verbandskontext, für Vereine in seinem Teilbaum) wählt das Mitglied und die Art des
+   Vereinswechsel. Wählbar sind auch ruhende und ausgetretene Mitglieder, solange der Pass bei ihm liegt. Ist die Person im
    Zielverein schon Mitglied, schlägt der Server `heimatwechsel` vor.
 2. Er **sucht den aufnehmenden Verein** (Vereinssuche nach Name, Vereinsnummer, Ort – öffentliche Vereinsdaten) und
    sendet das Mitglied dorthin. Status `gesendet`.
-3. Der **aufnehmende Verein** sieht eingehende Transfers in seinem Kontext und nimmt an (`transfer:ÄNDERN`) oder lehnt ab.
+3. Der **aufnehmende Verein** sieht eingehende Vereinswechsel in seinem Kontext und nimmt an (`vereinswechsel:ÄNDERN`) oder lehnt ab.
    Vor der Annahme sieht er nur Name, Geburtsdatum und aktuellen Grad der Person, nicht deren Daten aus dem abgebenden Verein.
-4. Bis zum Vollzug kann der abgebende Verein bzw. Landesverband den Transfer zurückziehen, auch nach der Annahme.
+4. Bis zum Vollzug kann der abgebende Verein bzw. Landesverband den Vereinswechsel zurückziehen, auch nach der Annahme.
 5. Am Tag `wirksam_ab` wird vollzogen (Status `vollzogen`); ist das Datum bei Annahme schon erreicht, sofort.
 6. Ist die Person im Zielverein bereits Mitglied, wird keine neue Mitgliedschaft angelegt (`nach_mitgliedschaft`); eine
    ruhende Mitgliedschaft dort wird auf Wunsch von B wieder aktiv.
@@ -264,7 +264,7 @@ create unique index transfer_je_person_offen on transfers (person_id)
 **Über Landesgrenzen** (z. B. Umzug von Hamburg nach München): Der abgebende Verein darf an jeden Verein im DJB senden.
 Der Landesverband darf nur Mitglieder von Vereinen aus seinem Teilbaum senden, das Ziel darf aber außerhalb liegen.
 
-Beim Transfer findet der aufnehmende Verein keine fremden Mitglieder, er bekommt sie zugesendet. Eine Personensuche
+Beim Vereinswechsel findet der aufnehmende Verein keine fremden Mitglieder, er bekommt sie zugesendet. Eine Personensuche
 über Vereinsgrenzen gibt es nicht (4.1a).
 
 Beim Vollzug, in einer Transaktion: Der Judopass und damit der Heimatverein (`personen.heimatverein_id`) gehen an B.
@@ -298,7 +298,7 @@ Landesverband, sobald ein Verein oder der andere Landesverband sie als mögliche
 - **Löschen** (Recht `mitglieder:LÖSCHEN` im Verbandskontext): für Dubletten ohne eigene Daten oder fehlerhaft angelegte
   Mitglieder. Soft Delete (`geloescht_am`), danach Datenschutz-Bereinigung wie üblich. Hat die Zeile Graduierungen
   (außer dem automatischen 9. Kyu), Lizenzen, Modulergebnisse, Lehrgangsnachweise, offene Forderungen, aktive Mandate,
-  einen offenen Transfer, einen Benutzer oder Zugriffe (4.4), verlangt der Server stattdessen das Zusammenführen.
+  einen offenen Vereinswechsel, einen Benutzer oder Zugriffe (4.4), verlangt der Server stattdessen das Zusammenführen.
 
 Beides wird mit Grund im `audit_log` protokolliert und den betroffenen Vereinen angezeigt.
 
@@ -317,7 +317,7 @@ Konfliktregeln je Tabelle mit `person_id` (Vorschlag, der Landesverband kann je 
 |---|---|---|
 | `lizenzen` (Judopass) | zwei wirksame Pässe | der ältere bleibt, der andere wird widerrufen (Sperrliste) |
 | `passmarken_einsaetze` | Marken für beide Pässe im selben Jahr | Marke des widerrufenen Passes wird storniert (Gutschrift) |
-| `judopass_antraege`, `transfers` | offene Vorgänge bei beiden | Zusammenführen erst nach Abschluss oder Rückzug |
+| `judopass_antraege`, `vereinswechsel` | offene Vorgänge bei beiden | Zusammenführen erst nach Abschluss oder Rückzug |
 | `pruefung_teilnehmer`, `lehrgang_anmeldungen`, `turnier_meldungen`, `mannschaft_mitglieder` | gleiche Prüfung, gleicher Lehrgang, gleiches Turnier, gleiche Mannschaft | ältere Zeile bleibt, die andere wird abgemeldet |
 | `lehrgang_nachweise` | Nachweis an der Dublette | widerrufen und für die führende Person neu ausgestellt (Signatur) |
 | `abrechnungspositionen` | Forderungen der Dublette | werden umgehängt, Beträge bleiben |
@@ -475,7 +475,7 @@ create unique index verbandsrolle_aktiv on benutzer_verbandsrollen (benutzer_id,
 **Vereinseigene Rollen** (E98): Der Vereins-Admin legt sie an und ändert sie (Recht `rolle:ANLEGEN/ÄNDERN/LÖSCHEN`
 im Vereinskontext); sie sind nur im eigenen Verein sichtbar und vergebbar. Erlaubt sind nur Rechte aus der
 **Positivliste der Vereinsebene** (`rechte.vereinsrolle_erlaubt`) und höchstens Operationen, die der Anlegende selbst
-delegieren darf. Nicht auf der Liste stehen u. a. `transfer`, `lizenz`, `judopass_antrag`, `rolle`. Eine vereinseigene
+delegieren darf. Nicht auf der Liste stehen u. a. `vereinswechsel`, `lizenz`, `judopass_antrag`, `rolle`. Eine vereinseigene
 Rolle darf keinen Schlüssel einer globalen Rolle verwenden. Gelöscht werden kann sie nur, wenn sie nicht vergeben ist.
 
 ```sql
@@ -662,7 +662,7 @@ protokolliert. Der Regelweg ist der Antrag.
 
 ```sql
 create table judopass_antraege (            -- Erteilung, Datenänderung, Verlängerung
-  -- an_verband_id wird vom Server aus dem Heimatverein abgeleitet, nicht frei gesetzt; beim Transfer umgehängt
+  -- an_verband_id wird vom Server aus dem Heimatverein abgeleitet, nicht frei gesetzt; beim Vereinswechsel umgehängt
   id               uuid primary key,
   art              text not null check (art in ('erteilung','aenderung','verlaengerung')),
   person_id        uuid not null references personen,
@@ -860,7 +860,7 @@ create table datenfilter (
   subjekt_max_rang      smallint,
   subjekt_lizenzart_id  uuid references lizenzarten,   -- Person muss diese Lizenz haben (z. B. Judopass)
   nur_aktive            boolean not null default true,   -- aktiv = Mitgliedschaft im Bereich mit status 'aktiv';
-                                                         -- Seed-Filter für transfer, zusammenführen, löschen,
+                                                         -- Seed-Filter für vereinswechsel, zusammenführen, löschen,
                                                          -- judopass_antrag, kontakt und Prüfungsteilnehmer: false
   -- Wertfilter: welcher Grad darf eingetragen/geprüft werden
   wert_art              text check (wert_art in ('kyu','dan')),
@@ -995,7 +995,7 @@ create table grad_voraussetzungen (
   existiert und ist nicht zusammengeführt, alle Pflichtmodule sind (auch über Anrechnung) noch erfüllt. Fehlt das
   Geburtsdatum, entsteht keine Graduierung, sondern eine Meldung an den Heimatverein.
 - Gebührenempfänger und Zahler bestimmt der Stand am **Tag des letzten Moduls** (Leistungsdatum), nicht der Tag des
-  Laufs; ein Transfer dazwischen ändert den Empfänger nicht.
+  Laufs; ein Vereinswechsel dazwischen ändert den Empfänger nicht.
 - Der Fortschritt zeigt zusätzlich „Wartezeit endet am …“.
 
 **Pflichtlehrgänge:** Ein Grad kann die erfolgreiche Teilnahme an bestimmten Lehrgangstypen voraussetzen
@@ -1157,7 +1157,7 @@ Seed-Matrix; die Rechte aus Lehrgängen (9a.2) und Kalender (9b.7) sind hier ein
 | Mitglied | V | keine Rechte über die feste Regel 4.4 hinaus (eigene Daten und Personen mit Zugriff) | – |
 | **Bezirks-Dan-Beauftragter** | B | `mitglieder:LESEN`, `graduierung:LESEN`; `pruefung:LESEN/ANLEGEN/ÄNDERN/LÖSCHEN`; `lehrgang_freigabe:ÄNDERN` (Lehrgänge des Bezirks), `lehrgang_teilnahme:LESEN/ÄNDERN` | Ab 1. Kyu (Rang ≥ 9, Kandidaten für den 1. Dan); nur aktive Mitglieder (Nutzerentscheid 2026-11-24); Feldgruppen ohne `kontakt` |
 | **Landesvertreter** | L | `vereine:LESEN/ÄNDERN/LÖSCHEN/ANLEGEN`; `mitglieder:LESEN`; `mitglieder:ÄNDERN` | Lesen: ohne `kontakt`. Ändern: nur Felder Vorname, Nachname, Geburtsdatum, Nationalität (und Passfoto), nur Personen mit Lizenz Judopass (auch abgelaufen) – in der Regel durch Genehmigung eines Änderungsantrags (6.1, `judopass_antrag:LESEN/ÄNDERN`), im Ausnahmefall direkt. Verlängerungen freigeben (`judopass_antrag:ÄNDERN`). Dazu `mitglieder:LÖSCHEN` und `personen_zusammenfuehrung:ÄNDERN` für Dubletten (4.2a) |
-| *(Ergänzung Admin, Landesvertreter)* | V / L | `transfer:LESEN/ANLEGEN/ÄNDERN` (senden, zurückziehen, eingehende annehmen/ablehnen); `lehrgang:LESEN`, `lehrgang_teilnahme:LESEN/ÄNDERN` | Landesvertreter: nur Vereine im eigenen Teilbaum |
+| *(Ergänzung Admin, Landesvertreter)* | V / L | `vereinswechsel:LESEN/ANLEGEN/ÄNDERN` (senden, zurückziehen, eingehende annehmen/ablehnen); `lehrgang:LESEN`, `lehrgang_teilnahme:LESEN/ÄNDERN` | Landesvertreter: nur Vereine im eigenen Teilbaum |
 | **Lehrgangsfreigabe** | L / DJB | `lehrgang:LESEN`, `lehrgang_freigabe:ÄNDERN` (Lehrgänge des eigenen Verbands) | – |
 | **Dan-Prüfungsorganisation** | L | `pruefung:LESEN/ANLEGEN/ÄNDERN/LÖSCHEN` (Dan-Prüfungen im Landesverband) | Wert: Dan |
 | **Verbandskassierer** | K / B / L / DJB | `rechnungslauf:LESEN/ANLEGEN/ÄNDERN`, `forderungen:LESEN/ÄNDERN` (Rücklastschrift, Erlass), `mandate:LESEN` (nur Mandate mit eigenem Verband als Gläubiger) | keine Kontaktdaten außer Kontoinhaber |
@@ -1317,7 +1317,7 @@ Tests zu Finanzen, Lehrgängen und Kalender stehen in den jeweiligen Dokumenten.
 - **P0** Wartezeit: Module vor Ablauf erlaubt; Graduierung erst nach Ablauf und mit Mindestalter; Tageslauf vergibt sie genau einmal; alte Module zählen nach Prüfungsordnungswechsel; korrigierte Bezugsprüfung → keine Graduierung; ohne Geburtsdatum → Meldung statt Graduierung.
 - **P0** Wer prüft: Trainer legt Kyu-Prüfung im Verein an, kann aber nicht abnehmen; Kyu-Prüfer legt an, nimmt ab und schließt ab, auch im Vereinskontext; Prüfung zum 1. Kyu nur durch den Kreis-Dan-Vorsitzenden des Kreises; Dan-Prüfer eines anderen Landesverbands abgelehnt; Bezirks-Dan-Beauftragter sieht Inhaber des 1. Kyu; Prüfer sieht die Kerndaten seiner Prüflinge, auch ruhender Mitglieder.
 - **P0** Prüfungskorrektur: `korrigiert` → Neuerfassung → erneuter Abschluss; Tageslauf-Graduierung wird mit zurückgenommen; Neuerfassung erzeugt die Gebühr erneut.
-- **P0** Rollen: zwei Vereinsrollen addieren sich; vereinseigene Rolle mit `transfer` oder nicht delegierbarem Recht abgelehnt; vergebene Rolle nicht löschbar; nach Austritt wirken Vereinsrollen und Direktrechte nicht mehr.
+- **P0** Rollen: zwei Vereinsrollen addieren sich; vereinseigene Rolle mit `vereinswechsel` oder nicht delegierbarem Recht abgelehnt; vergebene Rolle nicht löschbar; nach Austritt wirken Vereinsrollen und Direktrechte nicht mehr.
 - **P0** Delegation: ohne Enddatum oder länger als zwei Jahre abgelehnt; `vergeben_durch_super_admin` per API nicht setzbar.
 - **P0** Zugriff 4.4: ohne Geburtsdatum kein Zugriff und kein Konto; Konto unter 14 abgelehnt; Vormund mit Nachweis ruht ab 18 nicht, Bevollmächtigter schon.
 - **P0** Startrechte: ausgesetztes Mannschaftsstartrecht gilt im Aussetzungszeitraum nicht, davor und danach schon.
@@ -1325,14 +1325,14 @@ Tests zu Finanzen, Lehrgängen und Kalender stehen in den jeweiligen Dokumenten.
 - **P0** Lizenzablauf (gestern/heute), Lizenz eines fremden Verbands, Ausstellen nur durch Landesverband.
 - **P0** Delegation: nur eine Ebene, nicht außerhalb des eigenen Bereichs, nicht mit lockererem Filter.
 - **P0** Prüfungen: Abnahme/Abschluss je Lizenz, Selbstprüfung, „bis eigener Dan-Grad“, keine Quellen-Mischung.
-- **P0** Heimatverein: liegt immer beim Verein des Judopasses; nie leer; Austritt ändert den Heimatverein nicht; Mitgliedschaftsantrag ändert den Heimatverein nie; Heimatverein darf gekündigte Mitgliedschaft haben; aufgelöster Verein → Landesverband überträgt; zweiter offener Transfer abgelehnt; Mitgliedsnummer wird erzeugt und ist je Verein eindeutig, auch bei parallelen Annahmen.
+- **P0** Heimatverein: liegt immer beim Verein des Judopasses; nie leer; Austritt ändert den Heimatverein nicht; Mitgliedschaftsantrag ändert den Heimatverein nie; Heimatverein darf gekündigte Mitgliedschaft haben; aufgelöster Verein → Landesverband überträgt; zweiter offener Vereinswechsel abgelehnt; Mitgliedsnummer wird erzeugt und ist je Verein eindeutig, auch bei parallelen Annahmen.
 - **P0** Mitgliedschaftsantrag: es gibt keinen Such-Endpunkt; Pass-Nr. mit falschem Nachnamen oder Geburtsdatum → abgelehnt ohne Grundangabe; Online-Antrag ohne Pass-Nr. übernimmt die Person aus dem Konto (keine Dublette); Verein B sieht vor Annahme nur die Antragsdaten; Fehlversuche begrenzt; zweiter offener Antrag abgelehnt.
 - **P0** Verbandsbaum: Verein ohne Kreis abgelehnt; Verbandswechsel lässt alte Positionen beim alten Landesverband.
-- **P0** Dokumente: Passfoto und Nachweise bleiben nach Transfer bei der Person; fremder Verein ohne Mitgliedschaft sieht sie nicht.
+- **P0** Dokumente: Passfoto und Nachweise bleiben nach Vereinswechsel bei der Person; fremder Verein ohne Mitgliedschaft sieht sie nicht.
 - **P0** Verlängerung: ohne Freigabe des Landesverbands kein neues `gueltig_bis` und keine Marke; `gueltig_bis` = 31.12. des beantragten Jahres; zweiter offener Verlängerungsantrag abgelehnt; stornierte Marke gibt das Jahr frei und setzt `gueltig_bis` zurück; genau eine Marke je Pass und Jahr (auch bei paralleler Sammelverlängerung).
 - **P0** Judopass-Anträge: nicht erlaubtes Feld in `aenderungen` abgelehnt; geändertes Foto seit Antrag → Genehmigung abgelehnt; zweiter wirksamer Judopass auch beim Genehmigen abgelehnt.
-- **P0** Transfer: Heimatwechsel lässt beide Mitgliedschaften bestehen und ändert nur den Heimatverein; Vereinswechsel setzt die alte auf `ausgetreten`; ruhendes/ausgetretenes Mitglied mit Pass transferierbar; vorhandene Mitgliedschaft in B wird genutzt, keine zweite angelegt; Mitgliedschaft einer anderen Person abgelehnt (FK); nur der Verein mit dem Pass darf senden; Pass inzwischen woanders → `abgebrochen`; offene Judopass-Anträge gehen an B.
-- **P0** Dubletten über Landesgrenzen: der Landesverband des Heimatvereins der älteren Zeile führt zusammen; Zusammenführen bei offenem Transfer gesperrt.
+- **P0** Vereinswechsel: Heimatwechsel lässt beide Mitgliedschaften bestehen und ändert nur den Heimatverein; Vereinswechsel setzt die alte auf `ausgetreten`; ruhendes/ausgetretenes Mitglied mit Pass transferierbar; vorhandene Mitgliedschaft in B wird genutzt, keine zweite angelegt; Mitgliedschaft einer anderen Person abgelehnt (FK); nur der Verein mit dem Pass darf senden; Pass inzwischen woanders → `abgebrochen`; offene Judopass-Anträge gehen an B.
+- **P0** Dubletten über Landesgrenzen: der Landesverband des Heimatvereins der älteren Zeile führt zusammen; Zusammenführen bei offenem Vereinswechsel gesperrt.
 - **P0** Elternzugriff: ruht ab 18 ohne Freischaltung und endet nach einem Jahr; neues Mitglied hat 9. Kyu (sperrt das Löschen nicht); fremder Landesverband einer Zweitmitgliedschaft darf nicht löschen.
 - **P1** Aztec-Code: erzeugter Inhalt passt mit echtem Foto in die Kapazität, Signatur prüft, manipulierter Inhalt fällt durch.
 - **P1** Eltern mit mehreren Kindern, Mehrfachmitgliedschaft, Baumänderung.
@@ -1372,7 +1372,7 @@ Entscheidungen zu Finanzen stehen in [entwurf-finanzen.md](entwurf-finanzen.md),
 | E24 | Der Kreis-Dan-Vorsitzende legt die Prüfung zum 1. Kyu an und nimmt sie im Kreis ab |
 | E25 | Vereine sehen nur ihre eigenen Mitglieder; es gilt immer genau ein aktiver Kontext (Verein oder Verband) |
 | E26 | Der Judopass-Aztec-Code enthält verschlüsselt Vorname, Name, Geburtsdatum und Passfoto (klein); er wird bei Erteilung, Verlängerung und jeder Datenänderung neu erzeugt (Liste in 6) |
-| E27 | Transfer: Der abgebende Verein oder der Landesverband sucht den aufnehmenden Verein und sendet das Mitglied dorthin |
+| E27 | Vereinswechsel: Der abgebende Verein oder der Landesverband sucht den aufnehmenden Verein und sendet das Mitglied dorthin |
 | E28 | Änderungen an Vorname, Nachname, Geburtsdatum, Nationalität und Passfoto von Judopass-Inhabern entscheidet der Landesverband; dabei entsteht ein neuer Aztec-Code |
 | E29 | Ausgelesen wird der Aztec-Code mit einer JudoPass-App |
 | E31 | Der abgebende Verein darf über Landesgrenzen transferieren |
@@ -1389,17 +1389,17 @@ Entscheidungen zu Finanzen stehen in [entwurf-finanzen.md](entwurf-finanzen.md),
 | E49 | Das Mindestalter gilt nur für die Graduierung, nicht für Module |
 | E63 | Der Judopass bleibt beim Wechsel in einen anderen Landesverband gültig; die nächste Verlängerung läuft über den neuen Landesverband |
 | E67 | Lizenzen, Dokumente und Passfoto hängen an der Person (Passfoto am Judopass); auch Nachweise wie das Führungszeugnis sind Lizenzen der Person |
-| E70 | Es gibt keine Personensuche, auch nicht über die Judopass-Nr.; eine weitere Mitgliedschaft wird beantragt, mit Pass-Nr. (falls vorhanden); der Antrag überträgt nie den Pass, dafür ist danach ein Transfer nötig |
-| E71 | Der Heimatverein hängt an der Person und ist der Verein, bei dem der Judopass liegt; ohne Transfer bleibt er es auch nach Austritt oder Kündigung |
+| E70 | Es gibt keine Personensuche, auch nicht über die Judopass-Nr.; eine weitere Mitgliedschaft wird beantragt, mit Pass-Nr. (falls vorhanden); der Antrag überträgt nie den Pass, dafür ist danach ein Vereinswechsel nötig |
+| E71 | Der Heimatverein hängt an der Person und ist der Verein, bei dem der Judopass liegt; ohne Vereinswechsel bleibt er es auch nach Austritt oder Kündigung |
 | E72 | Judopass-Antrag, Verlängerungsantrag (gegen Jahressichtmarke, Freigabe durch den Landesverband) und Zahlungsweise gegenüber dem Landesverband liegen beim Verein |
-| E73 | Transfer in zwei Arten: Vereinswechsel (alte Mitgliedschaft endet) und Heimatwechsel (Person bleibt in beiden Vereinen, nur Pass/Heimatverein wechselt); die Person bittet den Verein mit dem Pass, ihn einzuleiten; auch ruhende oder ausgetretene Mitglieder sind transferierbar, B nutzt eine vorhandene Mitgliedschaft oder legt eine neue an |
+| E73 | Vereinswechsel in zwei Arten: Vereinswechsel (alte Mitgliedschaft endet) und Heimatwechsel (Person bleibt in beiden Vereinen, nur Pass/Heimatverein wechselt); die Person bittet den Verein mit dem Pass, ihn einzuleiten; auch ruhende oder ausgetretene Mitglieder sind transferierbar, B nutzt eine vorhandene Mitgliedschaft oder legt eine neue an |
 | E74 | Dan-Prüfungen legt der Bezirks-Dan-Beauftragte an, zusätzlich die Rolle Dan-Prüfungsorganisation im Landesverband |
 | E75 | Mit 18 ruht der Elternzugriff; das Kind schaltet ihn bei der Anmeldung jeweils für ein Jahr frei und kann ihn jederzeit beenden |
 | E76 | Jedes Mitglied wird automatisch mit dem 9. Kyu angelegt (ohne Prüfung und Gebühr); der Kyu-Prüfer prüft 8.–2. Kyu |
 | E79 | Löschen, Zusammenführen und Judopass-Daten nur durch den Landesverband des Heimatvereins |
-| E81 | Der Heimatverein braucht keine aktive Mitgliedschaft; ohne Transfer bleiben Pass und Person beim Verein. Gibt es den Verein nicht mehr, überträgt der Landesverband die Person an einen neuen Verein |
-| E82 | Je Person bzw. Pass höchstens ein offener Transfer |
-| E83 | Die Mitgliedsnummer im neuen Verein erzeugt der Server bei Anlage bzw. Transfer |
+| E81 | Der Heimatverein braucht keine aktive Mitgliedschaft; ohne Vereinswechsel bleiben Pass und Person beim Verein. Gibt es den Verein nicht mehr, überträgt der Landesverband die Person an einen neuen Verein |
+| E82 | Je Person bzw. Pass höchstens ein offener Vereinswechsel |
+| E83 | Die Mitgliedsnummer im neuen Verein erzeugt der Server bei Anlage bzw. Vereinswechsel |
 | E84 | Das Führungszeugnis ist eine Lizenz der Person mit Sonderregeln nach § 72a SGB VIII (nur Einsichtnahme, Löschfrist, nicht im Abgleich) |
 | E86 | Eltern dürfen Dritten nur Lesezugriff auf ihr Kind geben; Änderungsrechte vergibt nur der Heimatverein |
 | E89 | Dan-Prüfer nehmen bis einschließlich zum eigenen Grad ab (bestätigt E8) |
@@ -1421,13 +1421,13 @@ Entscheidungen zu Finanzen stehen in [entwurf-finanzen.md](entwurf-finanzen.md),
 
 Vom Nutzer am 2026-11-20 durchgesehen. Ersetzte Annahmen sind entfernt; ihre Nummern werden nicht neu vergeben.
 
-1. `personen`-Tabelle wird eingeführt (nötig für Transfer und Heimatverein).
+1. `personen`-Tabelle wird eingeführt (nötig für Vereinswechsel und Heimatverein).
 3. Rechte eines Verbands gelten für den gesamten Teilbaum darunter.
 4. Bezirks-Dan-Beauftragter ist eine Rolle, keine Lizenz.
 5. Der Landesverbands-Admin wird vom DJB-Admin bzw. Super-Admin vergeben.
 6. Kontaktdaten dürfen Heimatverein, Person selbst (ab 14) und Berechtigte ändern; andere Vereine lesen sie nur.
 8. Je Saison höchstens ein Einzelstartrecht; Mannschaftsstartrechte ohne feste Obergrenze.
-9. Der aufnehmende Verein muss einen Transfer annehmen.
+9. Der aufnehmende Verein muss einen Vereinswechsel annehmen.
 10. Code-Inhalt wird zusätzlich signiert; Judopass-Nr. und Gültigkeit stehen mit im Aztec-Code.
 11. Judopass-Anträge stellt nur der Heimatverein; zuständig ist dessen Landesverband.
 15. Ist das letzte Modul vor Ende der Wartezeit bestanden, entsteht die Graduierung automatisch am Tag, an dem die Wartezeit endet.

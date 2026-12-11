@@ -108,12 +108,12 @@ it('Das Konto der Dublette wandert zur führenden Person; zwei verschiedene Kont
   expect((await person(dub)).benutzer_id).toBeNull();
 });
 
-it('Abweisungen: offener Transfer, Doppelmitgliedschaft, fremder Landesverband, ohne Recht, unbekannte Entscheidung', async () => {
-  // offener Transfer
+it('Abweisungen: offener Vereinswechsel, Doppelmitgliedschaft, fremder Landesverband, ohne Recht, unbekannte Entscheidung', async () => {
+  // offener Vereinswechsel
   await q(`update anwendungen set scopes = scopes || '{mitglieder:schreiben}' where schluessel = $1`, [CLIENT]);
   await q(`insert into vereinswechsel (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am)
     values ($1,$2,$3,$4,'vereinswechsel','2031-01-01',$5,'abgebender_verein',now())`, [dub, v2, dubM, jc, id.admin1]);
-  expect(await fuehre()).toMatchObject({ status: 409, body: { code: 'transfer_offen' } });
+  expect(await fuehre()).toMatchObject({ status: 409, body: { code: 'vereinswechsel_offen' } });
   await q(`update vereinswechsel set status = 'abgelehnt'`);
   // beide im selben Verein
   await q(`insert into mitglieder (person_id, verein_id, mitgliedsnr, vorname, nachname) values ($1,$2,9,'x','x')`, [dub, jc]);

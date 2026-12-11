@@ -2,9 +2,9 @@
 //   npm run super-admin -- <benutzername> [email]
 // Das Passwort wird abgefragt (oder aus SUPER_ADMIN_PASSWORT gelesen) und nie ausgegeben oder geloggt.
 import { createInterface } from 'node:readline/promises';
-import { loadConfig } from '../src/config.js';
-import { createPool } from '../src/db.js';
-import { hashSecret, PW_MIN } from '../src/passwords.js';
+import { konfigurationLaden } from '../src/config.js';
+import { poolErzeugen } from '../src/db.js';
+import { geheimnisHashen, PW_MIN } from '../src/passwords.js';
 
 const name = process.argv[2];
 if (!name) { console.error('Aufruf: npm run super-admin -- <benutzername> [email]'); process.exit(1); }
@@ -20,9 +20,9 @@ if (!passwort) {
 }
 if (!passwort || passwort.length < PW_MIN) { console.error(`Passwort fehlt oder ist kürzer als ${PW_MIN} Zeichen`); process.exit(1); }
 
-const pool = createPool(loadConfig().databaseUrl);
+const pool = poolErzeugen(konfigurationLaden().databaseUrl);
 try {
-  const hash = await hashSecret(passwort);
+  const hash = await geheimnisHashen(passwort);
   const vorhanden = (await pool.query('select id from benutzer where lower(benutzername) = lower($1) and geloescht_am is null', [name])).rows[0];
   if (vorhanden) {
     await pool.query('update benutzer set ist_super_admin = true, passwort_hash = $2, email = coalesce(email, $3), passwort_geaendert_am = now() where id = $1', [vorhanden.id, hash, email]);

@@ -3,7 +3,7 @@
 //   DELETE /benutzer/:id/rechte/:schluessel   weich löschen, idempotent, 204
 // Bestehende Anmeldungen bleiben gültig; Rechte stehen im nächsten Access-Token (Refresh liest sie neu, siehe auth.js ladeKontext).
 import { tx } from '../db.js';
-import { badRequest, fehler, forbidden } from '../errors.js';
+import { ungueltigFehler, fehler, verbotenFehler } from '../errors.js';
 import { auditiere, pruefeBearer } from '../auth.js';
 
 export default async function rechteRoutes(app) {
@@ -12,16 +12,16 @@ export default async function rechteRoutes(app) {
   /** Admin-Prüfung + Ziel prüfen (freigegebene Zugehörigkeit im Verein des Tokens, kein Super-Admin, nicht man selbst) + Recht suchen. */
   async function vorbereiten(req) {
     const claims = await pruefeBearer(app, req);
-    if (!(claims.scope || '').split(' ').includes('rechte:verwalten')) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt');
-    if (!claims.verein_id) throw badRequest('Kein Vereinskontext im Token', 'verein_fehlt');
+    if (!(claims.scope || '').split(' ').includes('rechte:verwalten')) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt');
+    if (!claims.verein_id) throw ungueltigFehler('Kein Vereinskontext im Token', 'verein_fehlt');
     const { id, schluessel } = req.params;
-    if (id === claims.sub) throw forbidden('Das eigene Konto kann hier nicht geändert werden', 'konto_geschuetzt');
+    if (id === claims.sub) throw verbotenFehler('Das eigene Konto kann hier nicht geändert werden', 'konto_geschuetzt');
     const ziel = (await pool.query(
       `select b.ist_super_admin from benutzer b join benutzer_vereine bv on bv.benutzer_id = b.id
         where b.id = $1 and b.aktiv and b.geloescht_am is null and bv.verein_id = $2 and bv.status = 'freigegeben' and bv.geloescht_am is null`,
       [id, claims.verein_id])).rows[0];
     if (!ziel) throw fehler(404, 'Benutzer nicht im Verein', 'benutzer_unbekannt');
-    if (ziel.ist_super_admin) throw forbidden('Super-Admin-Konten sind geschützt', 'konto_geschuetzt');
+    if (ziel.ist_super_admin) throw verbotenFehler('Super-Admin-Konten sind geschützt', 'konto_geschuetzt');
     const recht = (await pool.query('select id, schluessel from rechte where schluessel = $1', [schluessel])).rows[0];
     if (!recht) throw fehler(404, 'Dieses Recht gibt es nicht', 'recht_unbekannt');
     return { claims, recht, vereinId: claims.verein_id, benutzerId: id };
@@ -43,7 +43,7 @@ export default async function rechteRoutes(app) {
   }, async (req) => {
     const { claims, recht, vereinId, benutzerId } = await vorbereiten(req);
     const b = req.body || {};
-    if (b.gueltig_von && b.gueltig_bis && b.gueltig_bis < b.gueltig_von) throw badRequest('gueltig_bis liegt vor gueltig_von', 'zeitraum_ungueltig');
+    if (b.gueltig_von && b.gueltig_bis && b.gueltig_bis < b.gueltig_von) throw ungueltigFehler('gueltig_bis liegt vor gueltig_von', 'zeitraum_ungueltig');
     const r = await tx(pool, async (db) => {
       // gegen gleichzeitigen Entzug: die Zugehörigkeit muss beim Schreiben noch freigegeben sein
       const frei = await db.query(`select 1 from benutzer_vereine where benutzer_id = $1 and verein_id = $2 and status = 'freigegeben' and geloescht_am is null for share`, [benutzerId, vereinId]);

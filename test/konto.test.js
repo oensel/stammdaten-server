@@ -71,12 +71,12 @@ describe('PIN und Gerät (Offline-Entsperren)', () => {
     const l = (await t.login('trainer1', { geraet: { typ: 'tablet', name: 'Halle' }, geraet_token: true })).body;
     expect(l.geraet_id).toBeTruthy();
     const row = (await t.pool.query(
-      `select art, extract(day from laeuft_ab_am - erstellt_am)::int tage from refresh_tokens order by erstellt_am desc limit 1`)).rows[0];
+      `select art, extract(day from laeuft_ab_am - erstellt_am)::int tage from erneuerungs_tokens order by erstellt_am desc limit 1`)).rows[0];
     expect(row.art).toBe('geraet');
     expect(row.tage).toBeGreaterThanOrEqual(89);
     const r = await t.refresh(l.refresh_token);
     expect(r.status).toBe(200);
-    expect((await t.pool.query(`select art from refresh_tokens order by erstellt_am desc limit 1`)).rows[0].art).toBe('geraet');
+    expect((await t.pool.query(`select art from erneuerungs_tokens order by erstellt_am desc limit 1`)).rows[0].art).toBe('geraet');
     expect((await t.api('POST', '/auth/login', { benutzername: 'trainer1', passwort: PW, client_id: 'kyu-manager-pro', geraet_token: true })).status).toBe(400);
   });
 });

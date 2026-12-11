@@ -1,7 +1,7 @@
 const eine = async (db, sql, p) => (await db.query(sql, p)).rows[0];
 
 const GRAD = `g.id, g.person_id, g.verein_id, g.mitglied_id, g.art, g.stufe, g.datum::text as datum, g.urkunden_nr, g.pruefer, g.ort, g.quelle, g.automatisch, g.pruefung_id,
-  g.zurueckgenommen_am, g.zurueckgenommen_grund, g.change_seq,
+  g.zurueckgenommen_am, g.zurueckgenommen_grund, g.aenderungs_nr,
   coalesce((select jsonb_agg(q.quelle order by q.erfasst_am) from graduierung_quellen q where q.graduierung_id = g.id), '[]'::jsonb) as quellen`;
 const AKTIV = 'g.geloescht_am is null and g.zurueckgenommen_am is null';
 
@@ -82,7 +82,7 @@ export const anrechnungenDerOrdnung = async (db, ordnungId) => (await db.query(
   'select a.altes_modul_id, a.neues_modul_id from modul_anrechnungen a join module n on n.id = a.neues_modul_id where n.pruefungsordnung_id = $1', [ordnungId])).rows;
 
 // ---- Prüfungen ----
-const PRUEFUNG = 'p.id, p.verein_id, p.verband_id, p.art, p.pruefungsordnung_id, p.titel, p.datum::text as datum, p.ort, p.ist_1_kyu_pruefung, p.status, p.angelegt_von, p.abgeschlossen_von, p.abgeschlossen_am, p.change_seq';
+const PRUEFUNG = 'p.id, p.verein_id, p.verband_id, p.art, p.pruefungsordnung_id, p.titel, p.datum::text as datum, p.ort, p.ist_1_kyu_pruefung, p.status, p.angelegt_von, p.abgeschlossen_von, p.abgeschlossen_am, p.aenderungs_nr';
 export const pruefungLesen = (db, id) => eine(db, `select ${PRUEFUNG} from pruefungen p where p.id = $1`, [id]);
 export const pruefungSperren = (db, id) => eine(db, `select ${PRUEFUNG} from pruefungen p where p.id = $1 for update`, [id]);
 export const pruefungAnlegen = (db, p) => eine(db,
@@ -164,8 +164,8 @@ export const teilnehmerGraduierungenLoesen = (db, pruefungId) => db.query('updat
 
 // ---- Abgleich /v2 ----
 export const abgleichGraduierungen = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select id, person_id, mitglied_id, verein_id, art, stufe, datum::text as datum, urkunden_nr, quelle, geloescht_am, zurueckgenommen_am, change_xid::text::bigint as _x from graduierungen
-    where verein_id = any($1::uuid[]) and change_xid::text::bigint >= $2::bigint and change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+  `select id, person_id, mitglied_id, verein_id, art, stufe, datum::text as datum, urkunden_nr, quelle, geloescht_am, zurueckgenommen_am, aenderungs_xid::text::bigint as _x from graduierungen
+    where verein_id = any($1::uuid[]) and aenderungs_xid::text::bigint >= $2::bigint and aenderungs_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 
 export const anzahlAktive = async (db) => (await eine(db, 'select count(*)::int n from graduierungen where geloescht_am is null and zurueckgenommen_am is null')).n;
 

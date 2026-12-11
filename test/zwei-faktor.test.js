@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { code, hashSecret, schrittFuer } from '../src/passwords.js';
+import { code, geheimnisHashen, schrittFuer } from '../src/passwords.js';
 import { CLIENT, neueApp } from './helper.js';
 
 let t;
@@ -29,18 +29,18 @@ describe('Zweiter Faktor für den Super-Admin (Story 2.9)', () => {
     expect((await t.api('PATCH', '/ich', { email: 'x@example.org' }, t.einrichtungsToken)).status).toBe(401);
   });
 
-  it('Einrichtung: falscher Bestätigungscode zählt als Fehlversuch, richtiger aktiviert und liefert Backup-Codes', async () => {
+  it('Einrichtung: falscher Bestätigungscode zählt als Fehlversuch, richtiger aktiviert und liefert Ersatzcodes', async () => {
     const tok = t.einrichtungsToken;
     expect((await t.api('POST', '/auth/2fa/bestaetigen', { einrichtungs_token: tok, code: '123456' })).status).toBe(409); // noch nicht gestartet
     geheimnis = (await t.api('POST', '/auth/2fa/einrichten', { einrichtungs_token: tok })).body.geheimnis;
     expect(geheimnis).toMatch(/^[A-Z2-7]{32}$/);
-    const roh = (await t.pool.query(`select totp_secret_verschluesselt s from benutzer where benutzername = 'eltern1'`)).rows[0].s;
+    const roh = (await t.pool.query(`select totp_geheimnis_verschluesselt s from benutzer where benutzername = 'eltern1'`)).rows[0].s;
     expect(roh).not.toContain(geheimnis); // nur verschlüsselt gespeichert
     expect((await t.api('POST', '/auth/2fa/bestaetigen', { einrichtungs_token: tok, code: '000000' })).status).toBe(401);
     expect(await fehlversuche()).toBe(1);
     const r = await t.api('POST', '/auth/2fa/bestaetigen', { einrichtungs_token: tok, code: code(geheimnis, schrittFuer(jetzt)) });
     expect(r.status).toBe(200);
-    backup = r.body.backup_codes;
+    backup = r.body.ersatz_codes;
     expect(backup).toHaveLength(10);
     expect((await t.api('POST', '/auth/2fa/einrichten', { einrichtungs_token: tok })).status).toBe(409);
   });
@@ -62,7 +62,7 @@ describe('Zweiter Faktor für den Super-Admin (Story 2.9)', () => {
     expect((await t.login('eltern1', { code: c })).status).toBe(401);
   });
 
-  it('Backup-Codes gelten je einmal', async () => {
+  it('Ersatzcodes gelten je einmal', async () => {
     await t.pool.query(`update benutzer set fehlversuche = 0 where benutzername = 'eltern1'`);
     expect((await t.login('eltern1', { code: backup[0] })).status).toBe(200);
     expect((await t.login('eltern1', { code: backup[0] })).status).toBe(401);
@@ -80,7 +80,7 @@ describe('Zweiter Faktor für den Super-Admin (Story 2.9)', () => {
     const pin = '4711';
     const ids = {};
     for (const name of ['eltern1', 'schueler1']) {
-      await t.pool.query('update benutzer set pin_hash = $2, fehlversuche = 0, gesperrt_bis = null where benutzername = $1', [name, await hashSecret(pin)]);
+      await t.pool.query('update benutzer set pin_hash = $2, fehlversuche = 0, gesperrt_bis = null where benutzername = $1', [name, await geheimnisHashen(pin)]);
       ids[name] = (await t.pool.query(`insert into geraete (verein_id, anwendung_id, benutzer_id, name, typ)
         select bv.verein_id, a.id, b.id, 'Tablet', 'tablet' from benutzer b join benutzer_vereine bv on bv.benutzer_id = b.id, anwendungen a
          where b.benutzername = $1 and a.schluessel = $2 limit 1 returning id`, [name, CLIENT])).rows[0].id;
@@ -128,32 +128,32 @@ describe('Zweiter Faktor für den Super-Admin (Story 2.9)', () => {
     expect((await t.api('POST', '/auth/2fa/einrichten', { einrichtungs_token: zugriff })).status).toBe(401);
   });
 
-  it('Backup-Codes erneuern: nur mit aktuellem Code, die alten verfallen', async () => {
+  it('Ersatzcodes erneuern: nur mit aktuellem Code, die alten verfallen', async () => {
     await t.pool.query(`update benutzer set fehlversuche = 0, gesperrt_bis = null where benutzername = 'eltern1'`);
     naechsterSchritt();
     const sitzung = (await t.login('eltern1', { code: code(geheimnis, schrittFuer(jetzt)) })).body.access_token;
-    expect((await t.api('POST', '/auth/2fa/backup-codes', { code: '000000' }, sitzung)).status).toBe(401);
-    expect((await t.api('POST', '/auth/2fa/backup-codes', { code: '123456' })).status).toBe(401); // ohne Sitzung
+    expect((await t.api('POST', '/auth/2fa/ersatz-codes', { code: '000000' }, sitzung)).status).toBe(401);
+    expect((await t.api('POST', '/auth/2fa/ersatz-codes', { code: '123456' })).status).toBe(401); // ohne Sitzung
     naechsterSchritt();
-    const r = await t.api('POST', '/auth/2fa/backup-codes', { code: code(geheimnis, schrittFuer(jetzt)) }, sitzung);
+    const r = await t.api('POST', '/auth/2fa/ersatz-codes', { code: code(geheimnis, schrittFuer(jetzt)) }, sitzung);
     expect(r.status).toBe(200);
-    expect(r.body.backup_codes).toHaveLength(10);
+    expect(r.body.ersatz_codes).toHaveLength(10);
     expect((await t.login('eltern1', { code: backup[3] })).status).toBe(401); // alter Code
-    expect((await t.login('eltern1', { code: r.body.backup_codes[0] })).status).toBe(200);
+    expect((await t.login('eltern1', { code: r.body.ersatz_codes[0] })).status).toBe(200);
   });
 
-  it('normale Benutzer können keine Backup-Codes erneuern', async () => {
+  it('normale Benutzer können keine Ersatzcodes erneuern', async () => {
     const tok = (await t.login('schueler1')).body.access_token;
-    expect((await t.api('POST', '/auth/2fa/backup-codes', { code: '123456' }, tok)).status).toBe(403);
+    expect((await t.api('POST', '/auth/2fa/ersatz-codes', { code: '123456' }, tok)).status).toBe(403);
   });
 
   it('Betreiber-Skript setzt den Faktor zurück, beendet Sitzungen und verlangt danach die Neueinrichtung', async () => {
     const lauf = (name) => execFileSync('node', ['scripts/zwei-faktor-zuruecksetzen.mjs', name], { env: { ...process.env, DATABASE_URL: t.pool.options.connectionString }, encoding: 'utf8' });
     expect(() => lauf('schueler1')).toThrow(); // kein Super-Admin
     expect(lauf('eltern1')).toContain('zurückgesetzt');
-    expect((await t.pool.query(`select totp_aktiv_am, totp_secret_verschluesselt from benutzer where benutzername = 'eltern1'`)).rows[0]).toEqual({ totp_aktiv_am: null, totp_secret_verschluesselt: null });
-    expect((await t.pool.query(`select count(*)::int n from totp_backup_codes`)).rows[0].n).toBe(0);
-    expect((await t.pool.query(`select count(*)::int n from refresh_tokens where benutzer_id = (select id from benutzer where benutzername = 'eltern1') and widerrufen_am is null`)).rows[0].n).toBe(0);
+    expect((await t.pool.query(`select totp_aktiv_am, totp_geheimnis_verschluesselt from benutzer where benutzername = 'eltern1'`)).rows[0]).toEqual({ totp_aktiv_am: null, totp_geheimnis_verschluesselt: null });
+    expect((await t.pool.query(`select count(*)::int n from totp_ersatz_codes`)).rows[0].n).toBe(0);
+    expect((await t.pool.query(`select count(*)::int n from erneuerungs_tokens where benutzer_id = (select id from benutzer where benutzername = 'eltern1') and widerrufen_am is null`)).rows[0].n).toBe(0);
     expect((await t.login('eltern1')).body.zweiter_faktor).toBe('einrichten');
   });
 });

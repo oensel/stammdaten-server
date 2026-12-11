@@ -1,5 +1,5 @@
 import { inTransaktion } from '../../db.js';
-import { badRequest, conflict, fehler, notFound } from '../../errors.js';
+import { ungueltigFehler, konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import { codeErzeugen, kekEntschluesseln, kekVerschluesseln, neuesSignaturPaar, sha256 } from '../../passwords.js';
 import * as audit from '../audit/dienst.js';
 import { forderungenKorrigieren, forderungErzeugen } from '../finanzen/dienst.js';
@@ -32,12 +32,12 @@ async function aktiverSchluessel(ctx, db, kek) {
     await daten.schluesselAnlegen(db, { kid, oeffentlich: p.oeffentlich, privatEnc: kekVerschluesseln(p.privat, kek), symEnc: kekVerschluesseln(p.symmetrisch, kek) });
     s = await daten.schluesselAktiv(db);
   }
-  return { kid: s.kid, privat: kekEntschluesseln(s.privat_enc, kek), symmetrisch: kekEntschluesseln(s.symmetrisch_enc, kek) };
+  return { kid: s.kid, privat: kekEntschluesseln(s.privat_verschluesselt, kek), symmetrisch: kekEntschluesseln(s.symmetrisch_verschluesselt, kek) };
 }
 
 /** Rotation: der neue Schlüssel signiert ab jetzt; alte öffentliche Schlüssel bleiben abrufbar, damit ältere Pässe gültig bleiben. Nur der Super-Admin. */
 export const schluesselRotieren = (ctx, db, { kek }) => inTransaktion(db, async (c) => {
-  if (!ctx.rechte.super_admin || ctx.rechte.geraet) throw notFound();
+  if (!ctx.rechte.super_admin || ctx.rechte.geraet) throw nichtGefundenFehler();
   await daten.schluesselRotieren(c);
   const s = await aktiverSchluessel(ctx, c, kek);
   await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'judopass_schluessel', neu: { kid: s.kid } });
@@ -46,9 +46,9 @@ export const schluesselRotieren = (ctx, db, { kek }) => inTransaktion(db, async 
 
 /** Für die JudoPass-App (Scope lizenzen:judopass): alle öffentlichen Schlüssel samt Schlüssel für den Code-Inhalt und die Sperrliste, damit sie offline prüft. */
 export async function pruefdaten(ctx, db, { kek }) {
-  if (ctx.benutzer || !ctx.rechte.app_scopes?.includes('lizenzen:judopass')) throw notFound();
+  if (ctx.benutzer || !ctx.rechte.app_scopes?.includes('lizenzen:judopass')) throw nichtGefundenFehler();
   await inTransaktion(db, (c) => aktiverSchluessel(ctx, c, kek));
-  const schluessel = (await daten.schluesselAlle(db)).map((s) => ({ kid: s.kid, status: s.status, oeffentlich: s.oeffentlich, symmetrisch: kekEntschluesseln(s.symmetrisch_enc, kek) }));
+  const schluessel = (await daten.schluesselAlle(db)).map((s) => ({ kid: s.kid, status: s.status, oeffentlich: s.oeffentlich, symmetrisch: kekEntschluesseln(s.symmetrisch_verschluesselt, kek) }));
   return { schluessel, sperrliste: (await daten.sperrliste(db)).map((x) => ({ ...x, seit: x.seit })) };
 }
 
@@ -71,17 +71,17 @@ const zielFuer = (ctx, c, antragOderVerein) => ladeZiel(ctx, c, { vereine: [antr
  * Der Antrag liegt in der Eingangsbox des Landesverbands; zurückziehen geht bis zur Entscheidung.
  */
 export const antragStellen = (ctx, db, { person_id, art, daten: angaben = {}, jahr = null }) => schreibe(db, async (c) => {
-  if (ctx.rechte.geraet) throw notFound();
+  if (ctx.rechte.geraet) throw nichtGefundenFehler();
   const verein = await daten.heimatverein(c, person_id);
-  if (!verein) throw notFound();
-  if (!darf(ctx, 'judopass_antrag:ANLEGEN', await zielFuer(ctx, c, verein))) throw notFound();
+  if (!verein) throw nichtGefundenFehler();
+  if (!darf(ctx, 'judopass_antrag:ANLEGEN', await zielFuer(ctx, c, verein))) throw nichtGefundenFehler();
   const pass = await lizenzen.judopassVon(ctx, c, { person_id });
-  if (art === 'erteilung' && pass) throw conflict('Die Person hat schon einen Judopass', 'pass_vorhanden');
+  if (art === 'erteilung' && pass) throw konfliktFehler('Die Person hat schon einen Judopass', 'pass_vorhanden');
   if (art !== 'erteilung' && !pass) throw fehler(422, 'Die Person hat keinen Judopass', 'kein_pass');
   const heuer = ctx.jetzt.getUTCFullYear();
   if (art === 'verlaengerung' && ![heuer, heuer + 1].includes(jahr)) throw fehler(422, 'Verlängert wird für das laufende oder das folgende Jahr', 'jahr_ungueltig');
-  if (art !== 'verlaengerung' && jahr !== null) throw badRequest('Das Jahr gilt nur für die Verlängerung');
-  if (art === 'aenderung' && !Object.keys(angaben).length) throw badRequest('Keine Änderung angegeben');
+  if (art !== 'verlaengerung' && jahr !== null) throw ungueltigFehler('Das Jahr gilt nur für die Verlängerung');
+  if (art === 'aenderung' && !Object.keys(angaben).length) throw ungueltigFehler('Keine Änderung angegeben');
   const stand = standVon(await daten.passdaten(c, person_id));
   const { id } = await daten.antragAnlegen(c, { personId: person_id, vereinId: verein, art, daten: angaben, stand, jahr, von: ctx.benutzer.id });
   return antragSicht(await daten.antragLesen(c, id));
@@ -89,22 +89,22 @@ export const antragStellen = (ctx, db, { person_id, art, daten: angaben = {}, ja
 
 export const antragZurueckziehen = (ctx, db, { id }) => schreibe(db, async (c) => {
   const a = await daten.antragSperren(c, id);
-  if (!a) throw notFound();
-  if (!darf(ctx, 'judopass_antrag:AENDERN', await zielFuer(ctx, c, a.verein_id))) throw notFound();
-  if (a.status !== 'offen') throw conflict('Der Antrag ist schon entschieden', 'status_unzulaessig');
+  if (!a) throw nichtGefundenFehler();
+  if (!darf(ctx, 'judopass_antrag:AENDERN', await zielFuer(ctx, c, a.verein_id))) throw nichtGefundenFehler();
+  if (a.status !== 'offen') throw konfliktFehler('Der Antrag ist schon entschieden', 'status_unzulaessig');
   await daten.antragEntscheiden(c, { id, status: 'zurueckgezogen', grund: null, von: ctx.benutzer.id, jetzt: ctx.jetzt });
   return antragSicht(await daten.antragLesen(c, id));
 });
 
 export async function antraegeLesen(ctx, db, { verein_id, status = null }) {
-  if (!darf(ctx, 'judopass_antrag:LESEN', await zielFuer(ctx, db, verein_id))) throw notFound();
+  if (!darf(ctx, 'judopass_antrag:LESEN', await zielFuer(ctx, db, verein_id))) throw nichtGefundenFehler();
   return { antraege: (await daten.antraegeDesVereins(db, { vereinId: verein_id, status })).map(antragSicht) };
 }
 
 /** Eingangsbox des Landesverbands (Verbandskontext). */
 export async function eingangLesen(ctx, db, { status = 'offen' }) {
   const b = listenbereich(ctx, 'judopass_antrag:LESEN');
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet || !(b.alle || b.verbaende.includes(ctx.kontext.id))) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet || !(b.alle || b.verbaende.includes(ctx.kontext.id))) throw nichtGefundenFehler();
   return { antraege: (await daten.antraegeImGebiet(db, { verbandId: ctx.kontext.id, status })).map(antragSicht) };
 }
 
@@ -121,18 +121,18 @@ async function sichtmarkeBuchen(ctx, c, { pass, jahr, verein }) {
  * bucht die Jahressichtmarke und über finanzen die Forderungen Judopass und Jahressichtmarke, auch im Dezember. Hat sich der Stand seit der Antragstellung geändert: abgewiesen.
  */
 export const antragEntscheiden = (ctx, db, { id, entscheidung, grund = null, kek }) => schreibe(db, async (c) => {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
   const a = await daten.antragSperren(c, id);
-  if (!a || !await daten.verbandImPfad(c, { verbandId: ctx.kontext.id, vereinId: a.verein_id })) throw notFound();
-  if (!darf(ctx, 'judopass_antrag:AENDERN', await ladeZiel(ctx, c, { verbaende: [ctx.kontext.id], heimatverein_id: a.verein_id }))) throw notFound();
-  if (a.status !== 'offen') throw conflict('Der Antrag ist schon entschieden', 'status_unzulaessig');
+  if (!a || !await daten.verbandImPfad(c, { verbandId: ctx.kontext.id, vereinId: a.verein_id })) throw nichtGefundenFehler();
+  if (!darf(ctx, 'judopass_antrag:AENDERN', await ladeZiel(ctx, c, { verbaende: [ctx.kontext.id], heimatverein_id: a.verein_id }))) throw nichtGefundenFehler();
+  if (a.status !== 'offen') throw konfliktFehler('Der Antrag ist schon entschieden', 'status_unzulaessig');
   const von = ctx.benutzer.id;
   if (entscheidung === 'ablehnen') {
     if (!grund) throw fehler(422, 'Eine Ablehnung braucht einen Grund', 'grund_fehlt');
     await daten.antragEntscheiden(c, { id, status: 'abgelehnt', grund, von, jetzt: ctx.jetzt });
     return antragSicht(await daten.antragLesen(c, id));
   }
-  if (standVon(await daten.passdaten(c, a.person_id)) !== a.stand) throw conflict('Die Daten haben sich seit der Antragstellung geändert; ein neuer Antrag ist nötig', 'daten_geaendert');
+  if (standVon(await daten.passdaten(c, a.person_id)) !== a.stand) throw konfliktFehler('Die Daten haben sich seit der Antragstellung geändert; ein neuer Antrag ist nötig', 'daten_geaendert');
   const heuer = ctx.jetzt.getUTCFullYear();
   let pass; let code;
   if (a.art === 'erteilung') {
@@ -159,9 +159,9 @@ export const antragEntscheiden = (ctx, db, { id, entscheidung, grund = null, kek
 
 /** Ausnahme: der Landesverband ändert Passdaten direkt, mit Grund, neuem Code und Audit. */
 export const direktAendern = (ctx, db, { person_id, daten: angaben, grund, kek }) => schreibe(db, async (c) => {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
   const verein = await daten.heimatverein(c, person_id);
-  if (!verein || !darf(ctx, 'judopass_antrag:AENDERN', await ladeZiel(ctx, c, { verbaende: [ctx.kontext.id], heimatverein_id: verein }))) throw notFound();
+  if (!verein || !darf(ctx, 'judopass_antrag:AENDERN', await ladeZiel(ctx, c, { verbaende: [ctx.kontext.id], heimatverein_id: verein }))) throw nichtGefundenFehler();
   const pass = await lizenzen.judopassVon(ctx, c, { person_id });
   if (!pass) throw fehler(422, 'Die Person hat keinen Judopass', 'kein_pass');
   const alt = await daten.passdaten(c, person_id);
@@ -174,7 +174,7 @@ export const direktAendern = (ctx, db, { person_id, daten: angaben, grund, kek }
 // ---- Verlängerung (FR-33) ----
 /** Sammelverlängerung: Anträge für alle Pässe des Vereins außer den abgewählten Personen. */
 export const sammelverlaengerung = (ctx, db, { verein_id, jahr, abgewaehlt = [] }) => schreibe(db, async (c) => {
-  if (ctx.rechte.geraet || !darf(ctx, 'judopass_antrag:ANLEGEN', await zielFuer(ctx, c, verein_id))) throw notFound();
+  if (ctx.rechte.geraet || !darf(ctx, 'judopass_antrag:ANLEGEN', await zielFuer(ctx, c, verein_id))) throw nichtGefundenFehler();
   const heuer = ctx.jetzt.getUTCFullYear();
   if (![heuer, heuer + 1].includes(jahr)) throw fehler(422, 'Verlängert wird für das laufende oder das folgende Jahr', 'jahr_ungueltig');
   const paesse = await lizenzen.judopassListe(ctx, c);
@@ -197,14 +197,14 @@ export const sammelverlaengerung = (ctx, db, { verein_id, jahr, abgewaehlt = [] 
 
 /** Der Landesverband storniert eine Jahressichtmarke: Gutschrift über finanzen, die Gültigkeit wird zurückgesetzt, ein neuer Code entsteht. */
 export const sichtmarkeStornieren = (ctx, db, { lizenz_id, jahr, grund, kek }) => schreibe(db, async (c) => {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
   const pass = await lizenzen.judopassSperren(ctx, c, { lizenz_id });
-  if (!pass) throw notFound();
+  if (!pass) throw nichtGefundenFehler();
   const verein = await daten.heimatverein(c, pass.person_id);
-  if (!verein || !darf(ctx, 'judopass_antrag:AENDERN', await ladeZiel(ctx, c, { verbaende: [ctx.kontext.id], heimatverein_id: verein }))) throw notFound();
+  if (!verein || !darf(ctx, 'judopass_antrag:AENDERN', await ladeZiel(ctx, c, { verbaende: [ctx.kontext.id], heimatverein_id: verein }))) throw nichtGefundenFehler();
   const m = await daten.sichtmarkeLesen(c, { lizenzId: lizenz_id, jahr });
-  if (!m) throw notFound();
-  if (m.status === 'storniert') throw conflict('Die Sichtmarke ist schon storniert', 'status_unzulaessig');
+  if (!m) throw nichtGefundenFehler();
+  if (m.status === 'storniert') throw konfliktFehler('Die Sichtmarke ist schon storniert', 'status_unzulaessig');
   const korrektur = await forderungenKorrigieren(ctx, c, { bezug_art: 'sichtmarke', bezug_ids: [m.id], grund });
   await daten.sichtmarkeStornieren(c, m.id);
   const neu = await lizenzen.judopassGueltigBisSetzen(ctx, c, { lizenz_id, bis: m.gueltig_bis_vorher });
@@ -229,8 +229,8 @@ export async function passdatenFuer(ctx, db, { person_ids }) {
 }
 
 // ---- Folgen für den Pass (Story 9.6) ----
-/** Ein vollzogener Transfer nimmt offene Judopass-Anträge zum neuen Heimatverein (und damit zum neuen LV) mit; der Pass selbst bleibt gültig. */
-export const transferUebernehmen = (_ctx, db, { person_id, nach_verein_id }) => daten.antraegeUmziehen(db, { personId: person_id, nachVerein: nach_verein_id });
+/** Ein vollzogener Vereinswechsel nimmt offene Judopass-Anträge zum neuen Heimatverein (und damit zum neuen LV) mit; der Pass selbst bleibt gültig. */
+export const vereinswechselUebernehmen = (_ctx, db, { person_id, nach_verein_id }) => daten.antraegeUmziehen(db, { personId: person_id, nachVerein: nach_verein_id });
 
 /**
  * Nach dem Zusammenführen: Anträge der Dublette gehören der führenden Person; der Code jedes widerrufenen Passes kommt auf die Sperrliste, der bleibende erhält einen neuen;

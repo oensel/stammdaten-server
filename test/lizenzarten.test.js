@@ -48,11 +48,11 @@ it('der DJB legt bundesweite Arten an, ein LV nur Arten für sein Gebiet; auditi
 
 it('ein LV ändert und löscht keine Arten des DJB und keine Systemarten; unbeteiligte erhalten 404', async () => {
   const system = (await api('GET', '/v2/lizenzarten', null, lvToken)).body.lizenzarten.find((a) => a.schluessel === 'trainer_a');
-  const ohne = await t.app.inject({ method: 'PATCH', url: `/v2/lizenzarten/${system.id}`, payload: { name: 'X' }, headers: { authorization: `Bearer ${lvToken}`, 'if-match': `"${system.change_seq}"` } });
+  const ohne = await t.app.inject({ method: 'PATCH', url: `/v2/lizenzarten/${system.id}`, payload: { name: 'X' }, headers: { authorization: `Bearer ${lvToken}`, 'if-match': `"${system.aenderungs_nr}"` } });
   expect(ohne.statusCode).toBe(404);
   expect((await api('DELETE', `/v2/lizenzarten/${system.id}`, null, lvToken)).status).toBe(404);
   const eigene = (await api('POST', '/v2/lizenzarten', neueArt, lvToken)).body;
-  const r = await t.app.inject({ method: 'PATCH', url: `/v2/lizenzarten/${eigene.id}`, payload: { name: 'Neu', berechtigungen: [{ recht: 'pruefung:LESEN' }] }, headers: { authorization: `Bearer ${lvToken}`, 'if-match': `"${eigene.change_seq}"` } });
+  const r = await t.app.inject({ method: 'PATCH', url: `/v2/lizenzarten/${eigene.id}`, payload: { name: 'Neu', berechtigungen: [{ recht: 'pruefung:LESEN' }] }, headers: { authorization: `Bearer ${lvToken}`, 'if-match': `"${eigene.aenderungs_nr}"` } });
   expect(r.statusCode).toBe(200);
   expect(r.json()).toMatchObject({ name: 'Neu', berechtigungen: [{ recht: 'pruefung:LESEN' }] });
   const trainer = (await t.login('trainer1')).body.access_token;

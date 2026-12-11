@@ -10,7 +10,7 @@ beforeAll(async () => {
 afterAll(() => t.schliessen());
 
 async function clientToken(clientId = CLIENT) {
-  const r = await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: clientId, client_secret: cfgDefault.demoClientSecret });
+  const r = await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: clientId, client_secret: cfgDefault.demoClientGeheimnis });
   return r.body.access_token;
 }
 const abgleich = (query = '', tok = token) => t.api('GET', `/v1/abgleich?verein_id=${verein}${query}`, null, tok);

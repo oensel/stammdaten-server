@@ -56,7 +56,7 @@ it('Antworten und Claims entsprechen dem Vertrag', async () => {
   claims('Access-Token Gerät', geraet.body.access_token);
 
   const cc = halte('POST /oauth/token client_credentials', await t.api('POST', '/oauth/token',
-    { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret }));
+    { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis }));
   claims('Client-Token', cc.body.access_token);
   const app = cc.body.access_token;
   halte('POST /v1/graduierungen', await t.api('POST', '/v1/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 5, datum: '2025-03-01' }, app));
@@ -91,7 +91,7 @@ it('Fehlercodes, Werte und DELETE entsprechen dem Vertrag', async () => {
   expect(c.scope.split(' ')).toEqual(expect.arrayContaining(['mitglieder:lesen', 'benutzer:schueler']));
   expect(teil(l.access_token, 0)).toMatchObject({ alg: 'EdDSA' });
 
-  const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+  const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
   const post = (x) => t.api('POST', '/v1/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 7, datum: '2025-03-01', ...x }, app);
   const code = async (r, status, erwartet) => expect({ status: (await r).status, code: (await r).body.code }).toEqual({ status, code: erwartet });
   const { id } = (await post()).body;

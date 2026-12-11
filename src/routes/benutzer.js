@@ -2,9 +2,9 @@
 //   POST /benutzer                                  Zugang anlegen (Startpasswort, Wechselpflicht)
 //   POST /benutzer/:id/passwort-zuruecksetzen       neues Startpasswort (Kinder ohne E-Mail)
 import { tx } from '../db.js';
-import { badRequest, conflict, forbidden, notFound } from '../errors.js';
+import { ungueltigFehler, konfliktFehler, verbotenFehler, nichtGefundenFehler } from '../errors.js';
 import { auditiere, hatSonderrechte, hatVerbandsrolle, pruefeBearer, widerrufeAlle } from '../auth.js';
-import { hashSecret, startpasswort } from '../passwords.js';
+import { geheimnisHashen, startpasswort } from '../passwords.js';
 
 export default async function benutzerRoutes(app) {
   const pool = app.pool;
@@ -13,8 +13,8 @@ export default async function benutzerRoutes(app) {
     const claims = await pruefeBearer(app, req);
     const scopes = claims.scope ? claims.scope.split(' ') : [];
     const admin = scopes.includes('benutzer:verwalten');
-    if (!admin && !scopes.includes('benutzer:schueler')) throw forbidden('Dafür fehlt die Berechtigung', 'scope_fehlt');
-    if (!claims.verein_id) throw badRequest('Kein Vereinskontext im Token', 'verein_fehlt');
+    if (!admin && !scopes.includes('benutzer:schueler')) throw verbotenFehler('Dafür fehlt die Berechtigung', 'scope_fehlt');
+    if (!claims.verein_id) throw ungueltigFehler('Kein Vereinskontext im Token', 'verein_fehlt');
     return { claims, admin };
   }
 
@@ -35,12 +35,12 @@ export default async function benutzerRoutes(app) {
     const { claims } = await berechtigt(req);
     const b = req.body;
     const start = startpasswort();
-    const hash = await hashSecret(start);
+    const hash = await geheimnisHashen(start);
     try {
       const id = await tx(pool, async (db) => {
         if (b.mitglied_id) {
           const m = (await db.query('select 1 from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null', [b.mitglied_id, claims.verein_id])).rows[0];
-          if (!m) throw notFound('Mitglied nicht gefunden');
+          if (!m) throw nichtGefundenFehler('Mitglied nicht gefunden');
         }
         const u = (await db.query(
           `insert into benutzer (benutzername, email, vorname, nachname, passwort_hash, muss_passwort_aendern, geaendert_von)
@@ -55,7 +55,7 @@ export default async function benutzerRoutes(app) {
       return reply.code(201).send({ id, benutzername: b.benutzername, startpasswort: start, muss_passwort_aendern: true });
     } catch (e) {
       if (e.code === '23505') {
-        throw conflict(/mitglied/.test(e.constraint || '') ? 'Dieses Mitglied hat schon einen Zugang' : 'Benutzername oder E-Mail schon vergeben', 'schon_vorhanden');
+        throw konfliktFehler(/mitglied/.test(e.constraint || '') ? 'Dieses Mitglied hat schon einen Zugang' : 'Benutzername oder E-Mail schon vergeben', 'schon_vorhanden');
       }
       throw e;
     }
@@ -72,17 +72,17 @@ export default async function benutzerRoutes(app) {
               (select count(*) from benutzer_wirksame_rechte w where w.benutzer_id = b.id)::int as rechte
          from benutzer b join benutzer_vereine bv on bv.benutzer_id = b.id and bv.verein_id = $2 and bv.geloescht_am is null
         where b.id = $1 and b.aktiv and b.geloescht_am is null`, [req.params.id, claims.verein_id])).rows[0];
-    if (!ziel) throw notFound('Benutzer nicht gefunden'); // auch: anderer Verein
+    if (!ziel) throw nichtGefundenFehler('Benutzer nicht gefunden'); // auch: anderer Verein
     // Nie Konten übernehmbar machen, die mehr sind als ein reiner Vereinszugang: Super-Admins, Konten in mehreren Vereinen oder mit Verbandsrolle
-    if (ziel.ist_super_admin || ziel.vereine !== 1 || await hatVerbandsrolle(pool, ziel.id)) throw forbidden('Dieses Konto darf nicht zurückgesetzt werden', 'konto_geschuetzt');
+    if (ziel.ist_super_admin || ziel.vereine !== 1 || await hatVerbandsrolle(pool, ziel.id)) throw verbotenFehler('Dieses Konto darf nicht zurückgesetzt werden', 'konto_geschuetzt');
     // Trainer: nur reine Schüler-Zugänge (Rolle Mitglied, keine Rechte)
-    if (!admin && (ziel.rolle !== 'mitglied' || ziel.rechte > 0 || await hatSonderrechte(pool, ziel.id))) throw forbidden('Trainer dürfen nur Schüler-Zugänge zurücksetzen', 'konto_geschuetzt');
-    if (ziel.id === claims.sub) throw forbidden('Das eigene Passwort bitte unter „Mein Konto“ ändern', 'eigenes_konto');
+    if (!admin && (ziel.rolle !== 'mitglied' || ziel.rechte > 0 || await hatSonderrechte(pool, ziel.id))) throw verbotenFehler('Trainer dürfen nur Schüler-Zugänge zurücksetzen', 'konto_geschuetzt');
+    if (ziel.id === claims.sub) throw verbotenFehler('Das eigene Passwort bitte unter „Mein Konto“ ändern', 'eigenes_konto');
     const start = startpasswort();
     const beendet = await tx(pool, async (db) => {
       await db.query(
         `update benutzer set passwort_hash = $2, muss_passwort_aendern = true, pin_hash = null, fehlversuche = 0, pin_fehlversuche = 0, gesperrt_bis = null,
-                geaendert_am = now(), geaendert_von = $3 where id = $1`, [ziel.id, await hashSecret(start), claims.sub]);
+                geaendert_am = now(), geaendert_von = $3 where id = $1`, [ziel.id, await geheimnisHashen(start), claims.sub]);
       return widerrufeAlle(db, ziel.id);
     });
     app.sitzungBeendet(ziel.id, beendet);

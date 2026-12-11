@@ -49,10 +49,10 @@ Die CI (Job `betrieb`) prüft Skripte und Ablauf mit Demodaten; sie ersetzt die 
 
 ## Zweiter Faktor des Super-Admins zurücksetzen
 
-Hat ein Super-Admin Gerät und Backup-Codes verloren, setzt der Betreiber den Faktor auf dem Server zurück (im Container der API):
+Hat ein Super-Admin Gerät und Ersatzcodes verloren, setzt der Betreiber den Faktor auf dem Server zurück (im Container der API):
 
 ```
 npm run 2fa:reset -- <benutzername>
 ```
 
-Das Konto verliert seine Sitzungen und richtet den Faktor beim nächsten Login neu ein. Mit Gerät, aber ohne Codes: `POST /auth/2fa/backup-codes` mit gültiger Sitzung und aktuellem Code erneuert die Backup-Codes.
+Das Konto verliert seine Sitzungen und richtet den Faktor beim nächsten Login neu ein. Mit Gerät, aber ohne Codes: `POST /auth/2fa/ersatz-codes` mit gültiger Sitzung und aktuellem Code erneuert die Ersatzcodes.

@@ -1,9 +1,9 @@
 // Eigenes Konto: GET/PATCH/DELETE /ich
 import { tx } from '../db.js';
-import { badRequest, conflict, forbidden, unauthorized } from '../errors.js';
+import { ungueltigFehler, konfliktFehler, verbotenFehler, nichtAngemeldetFehler } from '../errors.js';
 import { auditiere, beendeKontorechte, ladeBenutzerObjekt, pruefeBearer, widerrufeAlle } from '../auth.js';
 import { erzeugeEinmalToken, link } from '../einmal.js';
-import { PIN_RE, PW_MAX, hashSecret, pruefeNeuesPasswort, verifySecret } from '../passwords.js';
+import { PIN_RE, PW_MAX, geheimnisHashen, pruefeNeuesPasswort, geheimnisPruefen } from '../passwords.js';
 
 export default async function ichRoutes(app) {
   const pool = app.pool;
@@ -14,7 +14,7 @@ export default async function ichRoutes(app) {
          from benutzer where id = $1`, [id])).rows[0];
 
   async function pruefePasswort(u, passwort) {
-    if (!passwort || !(await verifySecret(u.passwort_hash, passwort))) throw unauthorized('Aktuelles Passwort falsch', 'passwort_falsch');
+    if (!passwort || !(await geheimnisPruefen(u.passwort_hash, passwort))) throw nichtAngemeldetFehler('Aktuelles Passwort falsch', 'passwort_falsch');
   }
 
   app.get('/ich', async (req) => {
@@ -52,7 +52,7 @@ export default async function ichRoutes(app) {
     const claims = await pruefeBearer(app, req, { erlaubeMussPasswort: true });
     const b = req.body;
     const u = await lade(claims.sub);
-    if (claims.muss_passwort_aendern && !b.passwort_neu) throw forbidden('Bitte zuerst ein eigenes Passwort festlegen', 'passwort_aendern');
+    if (claims.muss_passwort_aendern && !b.passwort_neu) throw verbotenFehler('Bitte zuerst ein eigenes Passwort festlegen', 'passwort_aendern');
     const sets = []; const werte = []; const setze = (spalte, w) => { werte.push(w); sets.push(`${spalte} = $${werte.length}`); };
 
     let neueMail = null;
@@ -65,8 +65,8 @@ export default async function ichRoutes(app) {
     if ('passwort_neu' in b) {
       await pruefePasswort(u, b.passwort_alt);
       pruefeNeuesPasswort(b.passwort_neu, u.benutzername);
-      if (b.passwort_neu === b.passwort_alt) throw badRequest('Das neue Passwort muss sich vom alten unterscheiden', 'passwort_unveraendert');
-      setze('passwort_hash', await hashSecret(b.passwort_neu));
+      if (b.passwort_neu === b.passwort_alt) throw ungueltigFehler('Das neue Passwort muss sich vom alten unterscheiden', 'passwort_unveraendert');
+      setze('passwort_hash', await geheimnisHashen(b.passwort_neu));
       sets.push('muss_passwort_aendern = false', 'passwort_geaendert_am = now()', 'passwort_von_eltern = false');
       passwortGeaendert = true;
     }
@@ -75,16 +75,16 @@ export default async function ichRoutes(app) {
         const ok = (await pool.query(
           `select 1 from benutzer_vereine where benutzer_id = $1 and verein_id = $2 and status = 'freigegeben' and geloescht_am is null`,
           [u.id, b.heimatverein_id])).rows[0];
-        if (!ok) throw forbidden('Kein freigegebener Verein', 'kein_zugang_zum_verein');
+        if (!ok) throw verbotenFehler('Kein freigegebener Verein', 'kein_zugang_zum_verein');
       }
       setze('heimatverein_id', b.heimatverein_id);
     }
     if ('pin' in b) {
       if (b.pin !== null) {
-        if (u.muss_passwort_aendern && !passwortGeaendert) throw forbidden('Bitte zuerst ein eigenes Passwort festlegen', 'passwort_aendern');
+        if (u.muss_passwort_aendern && !passwortGeaendert) throw verbotenFehler('Bitte zuerst ein eigenes Passwort festlegen', 'passwort_aendern');
         await pruefePasswort(u, b.passwort_alt);
-        if (!PIN_RE.test(b.pin)) throw badRequest('Die PIN muss aus 4 bis 6 Ziffern bestehen', 'pin_ungueltig');
-        setze('pin_hash', await hashSecret(b.pin));
+        if (!PIN_RE.test(b.pin)) throw ungueltigFehler('Die PIN muss aus 4 bis 6 Ziffern bestehen', 'pin_ungueltig');
+        setze('pin_hash', await geheimnisHashen(b.pin));
         sets.push('pin_fehlversuche = 0');
       } else {
         setze('pin_hash', null);
@@ -102,7 +102,7 @@ export default async function ichRoutes(app) {
         if (passwortGeaendert) beendet = await widerrufeAlle(db, u.id, claims.sid);
       });
     } catch (e) {
-      if (e.code === '23505') throw conflict('Diese E-Mail-Adresse wird schon verwendet', 'email_vergeben');
+      if (e.code === '23505') throw konfliktFehler('Diese E-Mail-Adresse wird schon verwendet', 'email_vergeben');
       throw e;
     }
     if (beendet.length) app.sitzungBeendet(u.id, beendet);

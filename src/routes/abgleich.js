@@ -1,11 +1,11 @@
 // Server-zu-Server-Abgleich (api-entwurf.md 5.1): GET /v1/abgleich?verein_id=&seit=&limit=
 // Nur Client-Credentials-Tokens (Apps), nur Vereine aus anwendung_vereine, nur Felder innerhalb der client_scopes der App.
 //
-// Cursor: change_xid (siehe schema.sql Abschnitt 8). Obergrenze der Abfrage = pg_snapshot_xmin(pg_current_snapshot()):
+// Cursor: aenderungs_xid (siehe schema.sql Abschnitt 8). Obergrenze der Abfrage = pg_snapshot_xmin(pg_current_snapshot()):
 // alle Transaktionen darunter sind abgeschlossen, laufende Schreibvorgänge werden also erst im nächsten Abruf geliefert
 // und gehen nie verloren. `stand` = „Transaktionsnummer, ab der der nächste Abruf beginnt“ + Fingerabdruck der App-Obergrenze.
 import { createHash } from 'node:crypto';
-import { conflict } from '../errors.js';
+import { konfliktFehler } from '../errors.js';
 import { pruefeAnwendungsToken } from '../auth.js';
 
 const VERSION = '1';
@@ -19,7 +19,7 @@ const leseStand = (s, hash) => {
   const m = /^(\d+)\.(\d{1,19})\.([0-9a-f]{12})$/.exec(Buffer.from(s, 'base64url').toString());
   return m && m[1] === VERSION && m[3] === hash ? m[2] : null;
 };
-const X = 'change_xid::text::bigint';
+const X = 'aenderungs_xid::text::bigint';
 
 export default async function abgleichRoutes(app) {
   const pool = app.pool;
@@ -43,10 +43,10 @@ export default async function abgleichRoutes(app) {
     let von = '0';
     if (seit) {
       von = leseStand(seit, hash);
-      if (von === null) throw conflict('Der Abgleich muss neu gestartet werden (Stand ungültig oder Obergrenze der Anwendung geändert)', 'abgleich_neu_starten');
+      if (von === null) throw konfliktFehler('Der Abgleich muss neu gestartet werden (Stand ungültig oder Obergrenze der Anwendung geändert)', 'abgleich_neu_starten');
     }
     const bis = (await pool.query('select pg_snapshot_xmin(pg_current_snapshot())::text::bigint::text as bis')).rows[0].bis;
-    if (BigInt(von) > BigInt(bis)) throw conflict('Der Stand liegt in der Zukunft – Abgleich neu starten', 'abgleich_neu_starten');
+    if (BigInt(von) > BigInt(bis)) throw konfliktFehler('Der Stand liegt in der Zukunft – Abgleich neu starten', 'abgleich_neu_starten');
 
     const s = new Set(anw.client_scopes);
     const ausgetretene = s.has('mitglieder:ausgetretene');
@@ -76,7 +76,7 @@ export default async function abgleichRoutes(app) {
       });
     }
 
-    // Zeilen mit von <= change_xid <= obergrenze (inklusive); max = 0 → ohne Limit
+    // Zeilen mit von <= aenderungs_xid <= obergrenze (inklusive); max = 0 → ohne Limit
     const hole = (t, obergrenze, max) => pool.query(
       `${t.sql} and ${X} >= $2::bigint and ${X} <= $3::bigint order by _x${max ? ` limit ${max}` : ''}`,
       t.name === 'lizenzen' ? [vereinId, von, obergrenze, t.arten] : [vereinId, von, obergrenze]);
