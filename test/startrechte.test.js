@@ -31,7 +31,7 @@ it('nur der DJB stellt Startrechte aus, je Person, Verein und Saison; auditiert'
   expect((await startrecht(djb, 'wettkampflizenz_einzel', { fuer_verein_id: v2 })).body.code).toBe('startrecht_vorhanden'); // höchstens eines je Person und Saison
   expect((await startrecht(djb, 'wettkampflizenz_einzel', { saison: '2027/28' })).status).toBe(201);
   expect((await startrecht(djb, 'wettkampflizenz_einzel', { saison: undefined })).body.code).toBe('saison_fehlt');
-  expect(await q(`select objekt_id from audit_log where aktion = 'startrecht_geaendert'`)).toHaveLength(2);
+  expect(await q(`select objekt_id from protokoll where aktion = 'startrecht_geaendert'`)).toHaveLength(2);
 });
 
 it('das Mannschaftsstartrecht ändert den Verein als neue Zeile, die alte bleibt widerrufen als Historie', async () => {
@@ -45,7 +45,7 @@ it('das Mannschaftsstartrecht ändert den Verein als neue Zeile, die alte bleibt
     { id: m.body.id, fuer_verein_id: jc, widerrufen: true, widerruf_grund: 'Verein geändert' },
     { id: r.body.id, fuer_verein_id: v2, widerrufen: false, widerruf_grund: null },
   ]);
-  expect(await q(`select objekt_id from audit_log where aktion = 'startrecht_geaendert'`)).toHaveLength(2);
+  expect(await q(`select objekt_id from protokoll where aktion = 'startrecht_geaendert'`)).toHaveLength(2);
   expect((await api('POST', `/v2/lizenzen/${m.body.id}/verein`, { verein_id: jc }, djb)).body.code).toBe('status_unzulaessig');
   const einzel = await startrecht(djb, 'wettkampflizenz_einzel', { saison: '2028/29' });
   expect((await api('POST', `/v2/lizenzen/${einzel.body.id}/verein`, { verein_id: v2 }, djb)).body.code).toBe('nicht_aenderbar');

@@ -20,7 +20,7 @@ const ruf = async (method, url, payload, { token = admin, version } = {}) => {
   return { status: r.statusCode, body: r.json(), etag: r.headers.etag };
 };
 const vorfahren = async (id) => (await q('select vorfahr_id from verband_pfade where nachfahr_id = $1 order by tiefe', [id])).map((r) => r.vorfahr_id);
-const letzterAudit = async (id) => (await q('select aktion, akteur, alt, neu from audit_log where objekt_id = $1 order by id desc limit 1', [id]))[0];
+const letzterAudit = async (id) => (await q('select aktion, akteur, alt, neu from protokoll where objekt_id = $1 order by id desc limit 1', [id]))[0];
 
 describe('Pfade', () => {
   it('die Fabrik legt den ganzen Baum samt verband_pfade an', async () => {
@@ -29,8 +29,8 @@ describe('Pfade', () => {
   });
   it('Verschieben eines Bezirks zieht den ganzen Teilbaum mit', async () => {
     const a = await verbandsbaum(t.pool); const b = await verbandsbaum(t.pool);
-    const { change_seq } = (await q('select change_seq from verbaende where id = $1', [a.bezirk]))[0];
-    const r = await ruf('PATCH', `/v2/verbaende/${a.bezirk}`, { uebergeordnet_id: b.lv }, { version: change_seq });
+    const { aenderungs_nr } = (await q('select aenderungs_nr from verbaende where id = $1', [a.bezirk]))[0];
+    const r = await ruf('PATCH', `/v2/verbaende/${a.bezirk}`, { uebergeordnet_id: b.lv }, { version: aenderungs_nr });
     expect(r.status).toBe(200);
     expect(await vorfahren(a.verein)).toEqual([a.kreis, a.bezirk, b.lv, a.djb]);
     expect(await vorfahren(a.kreis)).toEqual([a.kreis, a.bezirk, b.lv, a.djb]);
@@ -42,7 +42,7 @@ describe('anlegen und ändern', () => {
   it('legt Verband und Verein an, auditiert', async () => {
     const k = await ruf('POST', '/v2/verbaende', { name: 'Kreis Neu', typ: 'kreis', uebergeordnet_id: baum.bezirk });
     expect(k.status).toBe(201);
-    expect(k.etag).toBe(`"${k.body.change_seq}"`);
+    expect(k.etag).toBe(`"${k.body.aenderungs_nr}"`);
     const v = await ruf('POST', '/v2/vereine', { name: 'JC Neu', verband_id: k.body.id });
     expect(v.status).toBe(201);
     expect(await vorfahren(v.body.id)).toEqual([k.body.id, baum.bezirk, baum.lv, baum.djb]);
@@ -60,8 +60,8 @@ describe('anlegen und ändern', () => {
   it('lehnt einen Verein ohne Kreis ab, beim Anlegen und beim Ändern', async () => {
     expect((await ruf('POST', '/v2/vereine', { name: 'Ohne Kreis' })).body).toMatchObject({ status: 422, code: 'verein_braucht_kreis' });
     const id = await verein(t.pool, baum.kreis);
-    const { change_seq } = (await q('select change_seq from vereine where id = $1', [id]))[0];
-    expect((await ruf('PATCH', `/v2/vereine/${id}`, { verband_id: null }, { version: change_seq })).body).toMatchObject({ status: 422, code: 'verein_braucht_kreis' });
+    const { aenderungs_nr } = (await q('select aenderungs_nr from vereine where id = $1', [id]))[0];
+    expect((await ruf('PATCH', `/v2/vereine/${id}`, { verband_id: null }, { version: aenderungs_nr })).body).toMatchObject({ status: 422, code: 'verein_braucht_kreis' });
     await expect(q(`insert into vereine (name) values ('Direkt')`)).rejects.toThrow('verein_braucht_kreis');
   });
   it('meldet doppelte Namen als 409', async () => {
@@ -69,17 +69,17 @@ describe('anlegen und ändern', () => {
   });
   it('verlangt If-Match (428) und erkennt veraltete Versionen (412)', async () => {
     const id = await verein(t.pool, baum.kreis);
-    const { change_seq } = (await q('select change_seq from vereine where id = $1', [id]))[0];
+    const { aenderungs_nr } = (await q('select aenderungs_nr from vereine where id = $1', [id]))[0];
     expect((await ruf('PATCH', `/v2/vereine/${id}`, { ort: 'A' })).body).toMatchObject({ status: 428, code: 'if_match_fehlt' });
-    const r = await ruf('PATCH', `/v2/vereine/${id}`, { ort: 'A' }, { version: change_seq });
+    const r = await ruf('PATCH', `/v2/vereine/${id}`, { ort: 'A' }, { version: aenderungs_nr });
     expect(r.body).toMatchObject({ ort: 'A', verband_id: baum.kreis });
-    expect((await ruf('PATCH', `/v2/vereine/${id}`, { ort: 'B' }, { version: change_seq })).body).toMatchObject({ status: 412, code: 'version_veraltet' });
+    expect((await ruf('PATCH', `/v2/vereine/${id}`, { ort: 'B' }, { version: aenderungs_nr })).body).toMatchObject({ status: 412, code: 'version_veraltet' });
     expect((await ruf('PATCH', `/v2/vereine/${randomUUID()}`, { ort: 'B' }, { version: '1' })).status).toBe(404);
   });
   it('ein aufgelöster Verein bleibt mit Auflösungsdatum im Baum', async () => {
     const id = await verein(t.pool, baum.kreis);
-    const { change_seq } = (await q('select change_seq from vereine where id = $1', [id]))[0];
-    await ruf('PATCH', `/v2/vereine/${id}`, { aufgeloest_am: '2026-06-30' }, { version: change_seq });
+    const { aenderungs_nr } = (await q('select aenderungs_nr from vereine where id = $1', [id]))[0];
+    await ruf('PATCH', `/v2/vereine/${id}`, { aufgeloest_am: '2026-06-30' }, { version: aenderungs_nr });
     expect(await letzterAudit(id)).toMatchObject({ aktion: 'verein_geaendert', alt: { aufgeloest_am: null }, neu: { aufgeloest_am: '2026-06-30' } });
     const { body } = await ruf('GET', '/v2/verbandsbaum', undefined, { token: mitglied });
     expect(body.vereine.find((v) => v.id === id)).toMatchObject({ aufgeloest_am: '2026-06-30', verband_id: baum.kreis });
@@ -95,11 +95,11 @@ describe('Rechte', () => {
     (await ruf('PATCH', `/v2/vereine/${baum.verein}`, { name: `R ${randomUUID()}` }, { token, version: '1' })).status,
   ];
   it('weist Benutzer ohne Admin-Recht und LV-Admins ab, ohne etwas zu schreiben', async () => {
-    const vorher = (await q('select count(*) from audit_log'))[0].count;
+    const vorher = (await q('select count(*) from protokoll'))[0].count;
     expect(await versuche(mitglied)).toEqual([404, 404, 404, 404]);
     await gibRolle(t.pool, 'pruefer1', 'lv_admin', baum.lv);
     expect(await versuche(await verbandsToken(t, 'pruefer1', baum.lv))).toEqual([404, 404, 404, 404]);
-    expect((await q('select count(*) from audit_log'))[0].count).toBe(vorher);
+    expect((await q('select count(*) from protokoll'))[0].count).toBe(vorher);
   });
   it('lässt den Super-Admin zu und beendet die Rolle sofort', async () => {
     await t.pool.query(`update benutzer set ist_super_admin = true where benutzername = 'eltern1'`);

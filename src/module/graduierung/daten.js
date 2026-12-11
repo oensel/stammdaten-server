@@ -1,13 +1,18 @@
 const eine = async (db, sql, p) => (await db.query(sql, p)).rows[0];
 
 const GRAD = `g.id, g.person_id, g.verein_id, g.mitglied_id, g.art, g.stufe, g.datum::text as datum, g.urkunden_nr, g.pruefer, g.ort, g.quelle, g.automatisch, g.pruefung_id,
-  g.zurueckgenommen_am, g.zurueckgenommen_grund, g.change_seq,
+  g.zurueckgenommen_am, g.zurueckgenommen_grund, g.aenderungs_nr,
   coalesce((select jsonb_agg(q.quelle order by q.erfasst_am) from graduierung_quellen q where q.graduierung_id = g.id), '[]'::jsonb) as quellen`;
 const AKTIV = 'g.geloescht_am is null and g.zurueckgenommen_am is null';
 
 export const gradLesen = (db, id) => eine(db, `select ${GRAD} from graduierungen g where g.id = $1`, [id]);
 export const gradMitSchluessel = (db, { personId, art, stufe }) => eine(db, `select ${GRAD} from graduierungen g where g.person_id = $1 and g.art = $2 and g.stufe = $3 and ${AKTIV} for update of g`, [personId, art, stufe]);
 export const gradeVon = async (db, personId) => (await db.query(`select ${GRAD} from graduierungen g where g.person_id = $1 and ${AKTIV} order by g.art desc, g.stufe`, [personId])).rows;
+/** Höchster gültiger Grad je Person (Dan vor Kyu, dann kleinste Kyu- bzw. größte Dan-Stufe). */
+export const hoechsteGrade = async (db, personIds) => (await db.query(
+  `select distinct on (g.person_id) g.person_id, g.art, g.stufe, g.datum::text as datum from graduierungen g
+    where g.person_id = any($1::uuid[]) and ${AKTIV}
+    order by g.person_id, (g.art = 'dan') desc, case when g.art = 'dan' then -g.stufe else g.stufe end`, [personIds])).rows;
 export const naechsteUrkunde = async (db, art) => (await eine(db, `select nextval($1::regclass) as n`, [art === 'kyu' ? 'urkunde_kyu_seq' : 'urkunde_dan_seq'])).n;
 export const gradAnlegen = (db, g) => eine(db,
   `insert into graduierungen (verein_id, mitglied_id, person_id, art, stufe, datum, urkunden_nr, pruefer, ort, quelle, automatisch, pruefung_id, geaendert_von)
@@ -77,7 +82,7 @@ export const anrechnungenDerOrdnung = async (db, ordnungId) => (await db.query(
   'select a.altes_modul_id, a.neues_modul_id from modul_anrechnungen a join module n on n.id = a.neues_modul_id where n.pruefungsordnung_id = $1', [ordnungId])).rows;
 
 // ---- Prüfungen ----
-const PRUEFUNG = 'p.id, p.verein_id, p.verband_id, p.art, p.pruefungsordnung_id, p.titel, p.datum::text as datum, p.ort, p.ist_1_kyu_pruefung, p.status, p.angelegt_von, p.abgeschlossen_von, p.abgeschlossen_am, p.change_seq';
+const PRUEFUNG = 'p.id, p.verein_id, p.verband_id, p.art, p.pruefungsordnung_id, p.titel, p.datum::text as datum, p.ort, p.ist_1_kyu_pruefung, p.status, p.angelegt_von, p.abgeschlossen_von, p.abgeschlossen_am, p.aenderungs_nr';
 export const pruefungLesen = (db, id) => eine(db, `select ${PRUEFUNG} from pruefungen p where p.id = $1`, [id]);
 export const pruefungSperren = (db, id) => eine(db, `select ${PRUEFUNG} from pruefungen p where p.id = $1 for update`, [id]);
 export const pruefungAnlegen = (db, p) => eine(db,
@@ -159,9 +164,21 @@ export const teilnehmerGraduierungenLoesen = (db, pruefungId) => db.query('updat
 
 // ---- Abgleich /v2 ----
 export const abgleichGraduierungen = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select id, person_id, mitglied_id, verein_id, art, stufe, datum::text as datum, urkunden_nr, quelle, geloescht_am, zurueckgenommen_am, change_xid::text::bigint as _x from graduierungen
-    where verein_id = any($1::uuid[]) and change_xid::text::bigint >= $2::bigint and change_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+  `select id, person_id, mitglied_id, verein_id, art, stufe, datum::text as datum, urkunden_nr, quelle, geloescht_am, zurueckgenommen_am, aenderungs_xid::text::bigint as _x from graduierungen
+    where verein_id = any($1::uuid[]) and aenderungs_xid::text::bigint >= $2::bigint and aenderungs_xid::text::bigint <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 
 export const anzahlAktive = async (db) => (await eine(db, 'select count(*)::int n from graduierungen where geloescht_am is null and zurueckgenommen_am is null')).n;
 
 export const hatZugriff = async (db, { benutzerId, personId }) => (await eine(db, 'select benutzer_hat_zugriff($1, $2) as z', [benutzerId, personId])).z;
+
+// ---- Schreiben durch Apps (Client-Credentials): Schlüssel Mitglied + Gradart + Stufe ----
+const APP_GRAD = 'id, mitglied_id, art, stufe, datum::text as datum, ort, pruefer, quelle, geloescht_am';
+export const appGradSperren = (db, { mitgliedId, art, stufe }) => eine(db, `select ${APP_GRAD} from graduierungen where mitglied_id = $1 and art = $2 and stufe = $3 for update`, [mitgliedId, art, stufe]);
+export const appGradAnlegen = (db, g) => eine(db,
+  `insert into graduierungen (verein_id, mitglied_id, art, stufe, datum, ort, pruefer, quelle) values ($1,$2,$3,$4,$5,$6,$7,$8) returning ${APP_GRAD}`,
+  [g.verein_id, g.mitglied_id, g.art, g.stufe, g.datum, g.ort, g.pruefer, g.quelle]);
+export const appGradErneuern = (db, id, g, jetzt) => eine(db,
+  `update graduierungen set datum = $2, ort = $3, pruefer = $4, quelle = $5, geloescht_am = null, geaendert_am = $6, geaendert_von = null where id = $1 returning ${APP_GRAD}`,
+  [id, g.datum, g.ort, g.pruefer, g.quelle, jetzt]);
+export const appGradImVerein = (db, { id, vereinId }) => eine(db, 'select id, quelle, geloescht_am from graduierungen where id = $1 and verein_id = $2', [id, vereinId]);
+export const appGradLoeschen = (db, id, jetzt) => db.query('update graduierungen set geloescht_am = $2, geaendert_am = $2, geaendert_von = null where id = $1', [id, jetzt]);

@@ -27,7 +27,7 @@ export const ebeneVon = async (db, verbandId) => (await eine(db, `select count(*
 
 // ---- Forderungen ----
 const FORDERUNG = `id, art, bezug_art, bezug_id, person_id, zahler_verein_id, zahler_person_id, empfaenger_verein_id, empfaenger_verband_id, bezugsverein_id,
-  leistungsdatum::text as leistungsdatum, betrag_cent, modul, ziel_stufe, gutschrift_fuer_id, status, storniert_am, change_seq`;
+  leistungsdatum::text as leistungsdatum, betrag_cent, modul, ziel_stufe, gutschrift_fuer_id, status, storniert_am, aenderungs_nr`;
 export const forderungLesen = (db, id) => eine(db, `select ${FORDERUNG} from forderungen where id = $1`, [id]);
 export const forderungSperren = (db, id) => eine(db, `select ${FORDERUNG} from forderungen where id = $1 for update`, [id]);
 export const forderungZuBezug = (db, { bezugArt, bezugId, art, modul }) => eine(db,
@@ -52,11 +52,11 @@ export const zurueckgestellte = async (db) => (await db.query(`select ${FORDERUN
 // ---- Konten, Mandate, Zahlungsweise (Epic 10) ----
 const KONTO = 'k.id, k.person_id, k.verein_id, k.verband_id, k.kontoinhaber, k.iban_maske, k.bic, k.erstellt_am';
 export const kontoAnlegen = (db, k) => eine(db,
-  `insert into konten (person_id, verein_id, verband_id, kontoinhaber, iban_enc, iban_hash, iban_maske, bic) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
+  `insert into konten (person_id, verein_id, verband_id, kontoinhaber, iban_verschluesselt, iban_hash, iban_maske, bic) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`,
   [k.personId, k.vereinId, k.verbandId, k.kontoinhaber, k.ibanEnc, k.ibanHash, k.maske, k.bic]);
 export const kontoLesen = (db, id) => eine(db, `select ${KONTO} from konten k where k.id = $1 and k.geloescht_am is null`, [id]);
 export const kontoSperren = (db, id) => eine(db, `select ${KONTO} from konten k where k.id = $1 and k.geloescht_am is null for update`, [id]);
-export const kontoIban = (db, id) => eine(db, 'select iban_enc, kontoinhaber, bic from konten where id = $1', [id]);
+export const kontoIban = (db, id) => eine(db, 'select iban_verschluesselt, kontoinhaber, bic from konten where id = $1', [id]);
 export const kontenVon = async (db, { personId, vereinId, verbandId }) => (await db.query(
   `select ${KONTO} from konten k where k.geloescht_am is null and (($1::uuid is not null and k.person_id = $1) or ($2::uuid is not null and k.verein_id = $2) or ($3::uuid is not null and k.verband_id = $3)) order by k.erstellt_am, k.id`, [personId, vereinId, verbandId])).rows;
 export const kontoLoeschen = (db, { id, jetzt }) => db.query('update konten set geloescht_am = $2 where id = $1', [id, jetzt]);
@@ -120,9 +120,9 @@ export const abrechnungenLesen = async (db, { verbandId, status }) => (await db.
   `select id, verein_id, verband_id, monat::text as monat, betrag_cent, vortrag_cent, zahlungsweise, status, faellig_am::text as faellig_am, beleg_csv from abrechnungen where verband_id = $1 and ($2::text is null or status = $2) order by monat, verein_id`, [verbandId, status])).rows;
 export const abrechnungBeleg = (db, id) => eine(db, 'select beleg_csv, sepa_datei, verband_id from abrechnungen where id = $1', [id]);
 export const positionenDerAbrechnung = async (db, id) => (await db.query('select id, art, leistungsdatum::text as leistungsdatum, betrag_cent, referenz from forderungen where abrechnung_id = $1 order by leistungsdatum, id', [id])).rows;
-export const vereinKonto = (db, { vereinId }) => eine(db, 'select id, iban_enc, kontoinhaber from konten where verein_id = $1 and geloescht_am is null order by erstellt_am limit 1', [vereinId]);
-export const verbandKonto = (db, verbandId) => eine(db, 'select k.id, k.iban_enc, k.kontoinhaber, g.glaeubiger_id from glaeubiger g join konten k on k.id = g.konto_id where g.verband_id = $1', [verbandId]);
-export const mandatMitKonto = (db, id) => eine(db, 'select m.id, m.referenz, m.erteilt_am::date::text as unterschrieben, k.iban_enc, k.kontoinhaber from mandate m join konten k on k.id = m.konto_id where m.id = $1', [id]);
+export const vereinKonto = (db, { vereinId }) => eine(db, 'select id, iban_verschluesselt, kontoinhaber from konten where verein_id = $1 and geloescht_am is null order by erstellt_am limit 1', [vereinId]);
+export const verbandKonto = (db, verbandId) => eine(db, 'select k.id, k.iban_verschluesselt, k.kontoinhaber, g.glaeubiger_id from glaeubiger g join konten k on k.id = g.konto_id where g.verband_id = $1', [verbandId]);
+export const mandatMitKonto = (db, id) => eine(db, 'select m.id, m.referenz, m.erteilt_am::date::text as unterschrieben, k.iban_verschluesselt, k.kontoinhaber from mandate m join konten k on k.id = m.konto_id where m.id = $1', [id]);
 export const zahlungsweiseSystem = (db, z) => db.query(
   `insert into verein_zahlungsweise (verein_id, verband_id, art, mandat_id, gueltig_ab, geaendert_von, grund) values ($1,$2,'ueberweisung',null,$3::date,null,'Rücklastschrift')
    on conflict (verein_id, verband_id, gueltig_ab) do update set art = 'ueberweisung', mandat_id = null, geaendert_von = null, grund = 'Rücklastschrift'`, [z.vereinId, z.verbandId, z.gueltigAb]);
@@ -166,12 +166,12 @@ export const personBenutzer = async (db, personId) => (await eine(db, 'select pe
 
 // FinTS-Umsätze
 export const umsatzAnlegen = (db, u) => eine(db,
-  `insert into bank_umsaetze (verband_id, bank_ref, betrag_cent, buchungsdatum, verwendungszweck, status, forderung_id) values ($1,$2,$3,$4::date,$5,$6,$7) on conflict (verband_id, bank_ref) do nothing returning id`,
-  [u.verbandId, u.bankRef, u.betragCent, u.datum, u.zweck, u.status, u.forderungId]);
+  `insert into bank_umsaetze (verband_id, bank_referenz, betrag_cent, buchungsdatum, verwendungszweck, status, forderung_id) values ($1,$2,$3,$4::date,$5,$6,$7) on conflict (verband_id, bank_referenz) do nothing returning id`,
+  [u.verbandId, u.bankReferenz, u.betragCent, u.datum, u.zweck, u.status, u.forderungId]);
 export const forderungZuReferenz = (db, referenz) => eine(db, 'select id, status, empfaenger_verband_id from forderungen where referenz = $1 for update', [referenz]);
 export const forderungBezahlt = (db, id) => db.query(`update forderungen set status = 'bezahlt' where id = $1 and status in ('offen', 'abgerechnet', 'eingezogen')`, [id]);
 export const forderungZurueckgebucht = (db, id) => db.query(`update forderungen set status = 'zurueckgebucht' where id = $1`, [id]);
-export const klaerliste = async (db, verbandId) => (await db.query(`select id, bank_ref, betrag_cent, buchungsdatum::text as buchungsdatum, verwendungszweck from bank_umsaetze where verband_id = $1 and status = 'klaerung' order by buchungsdatum, id`, [verbandId])).rows;
+export const klaerliste = async (db, verbandId) => (await db.query(`select id, bank_referenz, betrag_cent, buchungsdatum::text as buchungsdatum, verwendungszweck from bank_umsaetze where verband_id = $1 and status = 'klaerung' order by buchungsdatum, id`, [verbandId])).rows;
 
 // ---- Finanz-Migration (Story 10.8) ----
 export const dachverband = async (db) => (await eine(db, `select vorfahr_id as id from verband_pfade group by vorfahr_id order by count(*) desc, vorfahr_id limit 1`))?.id ?? null;

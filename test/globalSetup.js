@@ -3,11 +3,11 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import EmbeddedPostgres from 'embedded-postgres';
-import { createPool } from '../src/db.js';
-import { migrate } from '../src/migrate.js';
+import { poolErzeugen } from '../src/db.js';
+import { schemaMigrieren } from '../src/migrate.js';
 import { ladeSchluessel } from '../src/keys.js';
-import { seedAnwendungVereine, seedClientSecret, seedDemo } from '../src/seed.js';
-import { loadConfig } from '../src/config.js';
+import { anwendungVereineAnlegen, clientGeheimnisSetzen, demoAnlegen } from '../src/seed.js';
+import { konfigurationLaden } from '../src/config.js';
 
 const PORT = Number(process.env.TEST_PG_PORT ?? 54330);
 let pg; let dir;
@@ -22,13 +22,13 @@ export async function setup({ provide }) {
   await pg.start();
   await pg.createDatabase('vorlage');
   const base = `postgres://postgres:postgres@127.0.0.1:${PORT}`;
-  const cfg = loadConfig();
-  const pool = createPool(`${base}/vorlage`);
-  await migrate(pool);
+  const cfg = konfigurationLaden();
+  const pool = poolErzeugen(`${base}/vorlage`);
+  await schemaMigrieren(pool);
   await ladeSchluessel(pool, cfg.schluesselKek);
-  await seedDemo(pool, cfg.demoPasswort);
-  await seedClientSecret(pool, cfg.demoClientSecret);
-  await seedAnwendungVereine(pool);
+  await demoAnlegen(pool, cfg.demoPasswort);
+  await clientGeheimnisSetzen(pool, cfg.demoClientGeheimnis);
+  await anwendungVereineAnlegen(pool, ['kyu-manager-pro']);
   await pool.end();
   provide('pgBase', base);
 }

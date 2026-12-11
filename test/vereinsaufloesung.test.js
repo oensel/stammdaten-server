@@ -38,7 +38,7 @@ it('überträgt die Pässe: neuer Heimatverein, alte Mitgliedschaft endet als Hi
   expect(ms.find((m) => m.verein_id === alt)).toMatchObject({ status: 'ausgetreten', geloescht_am: null });
   expect(ms.find((m) => m.verein_id === neu)).toMatchObject({ status: 'aktiv' });
   expect((await q('select count(*)::int n from lizenzen where mitglied_id = $1 and geloescht_am is null', [m1]))[0].n).toBe(1);
-  const a = await q(`select objekt_id, grund from audit_log where aktion = 'lv_direktaenderung' order by objekt_id`);
+  const a = await q(`select objekt_id, grund from protokoll where aktion = 'lv_direktaenderung' order by objekt_id`);
   expect(a.map((x) => x.objekt_id).sort()).toEqual([p1, p2].sort());
   expect(a[0].grund).toBe('Verein aufgelöst');
 });

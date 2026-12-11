@@ -133,10 +133,10 @@ jobs:
           age -d -i "$WIEDERHERSTELLUNG_SCHLUESSEL" "$neu" | docker exec -i frisch pg_restore -U stammdaten -d stammdaten --no-owner --exit-on-error
           frage() { docker exec frisch psql -U stammdaten -d stammdaten -At -c "$1"; }
           # Bestand aus einem weit fortgeschrittenen Cluster nachstellen
-          frage "set session_replication_role = replica; update mitglieder set change_xid = '900000000'::xid8" > /dev/null
-          test "$(frage 'select count(*) from mitglieder where change_xid < pg_snapshot_xmin(pg_current_snapshot())')" = 0
+          frage "set session_replication_role = replica; update mitglieder set aenderungs_xid = '900000000'::xid8" > /dev/null
+          test "$(frage 'select count(*) from mitglieder where aenderungs_xid < pg_snapshot_xmin(pg_current_snapshot())')" = 0
           test "$(frage 'select abgleich_neu_beginnen()')" = 1
-          test "$(frage 'select count(*) from mitglieder where change_xid >= pg_snapshot_xmin(pg_current_snapshot())')" = 0
+          test "$(frage 'select count(*) from mitglieder where aenderungs_xid >= pg_snapshot_xmin(pg_current_snapshot())')" = 0
           test "$(frage 'select count(*) from mitglieder')" -gt 0
           docker rm -f frisch
       - name: Worker endet auf SIGTERM mit 0

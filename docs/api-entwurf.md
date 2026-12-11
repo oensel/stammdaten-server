@@ -56,7 +56,7 @@ Daraus ergeben sich zwei unabhängige Einschränkungen:
 
 | Feldgruppe | Felder |
 |---|---|
-| `kern` | `id`, `verein_id`, `mitgliedsnr`, `vorname`, `nachname`, `status`, `change_seq`, `geloescht_am` |
+| `kern` | `id`, `verein_id`, `mitgliedsnr`, `vorname`, `nachname`, `status`, `aenderungs_nr`, `geloescht_am` |
 | `sport` | `aktueller_grad` {`art`, `stufe`, `bezeichnung`, `datum`}, `gruppen` [ids] |
 | `person` | `geburtsdatum`, `geschlecht` |
 | `judopass` | `judopass` {`nummer`, `gueltig_bis`} |
@@ -73,7 +73,7 @@ gefiltert), Dokumente, Führungszeugnis-Einsicht.
 | Feldgruppe | Felder | Wer |
 |---|---|---|
 | `oeffentlich` | `id`, `name`, `kurzname`, `ort`, `bundesland`, `verband_id`, `ist_mandant`, Logo-URL | alle angemeldeten (auch Gastvereine in Hajime-Pro) |
-| `kontakt` | Anschrift, `email`, `telefon`, `website`, `vereinsnummer` | Admin, alle Rechte |
+| `kontakt` | Anschrift, `email`, `telefon`, `webseite`, `vereinsnummer` | Admin, alle Rechte |
 | `finanzen` | `glaeubiger_id`, `konto_inhaber`, `iban_maske`, `bic`, Steuer-/Freistellungsangaben | Admin, kassierer, kassenpruefer |
 
 ### 2.3 Zahler, Mandate, IBAN – entfallen
@@ -171,7 +171,7 @@ Authorization: Bearer <aud=kyu-manager-pro, rolle=mitglied>
   "daten": [
     { "id": "…a1", "verein_id": "…", "mitgliedsnr": 214, "vorname": "Lena", "nachname": "Schmidt", "status": "aktiv",
       "aktueller_grad": { "art": "kyu", "stufe": 6, "bezeichnung": "6. Kyu – Gelb-Orange", "datum": "2026-03-14" },
-      "gruppen": ["…g2"], "change_seq": 88123, "geloescht_am": null }
+      "gruppen": ["…g2"], "aenderungs_nr": 88123, "geloescht_am": null }
   ],
   "naechster": null
 }
@@ -203,7 +203,7 @@ Anschrift, E-Mail usw.
     Ausgetretene Mitglieder ohne Scope `mitglieder:ausgetretene` kommen nur als Hinweis (`status: ausgetreten`, Namen/Geburtsdatum `null`).
   - `gruppen`: `id`, `name`, `sortierung`, `trainingszeiten`, `geloescht_am` · `mitglied_gruppen`: `mitglied_id`, `gruppe_id`, `geloescht_am`
   - `graduierungen`: `id`, `mitglied_id`, `art`, `stufe`, `datum`, `quelle`, `geloescht_am` · `lizenzen`: `id`, `mitglied_id`, `art`, `nummer`, `gueltig_bis`, `geloescht_am`
-- **Cursor:** ein gemeinsamer, opaker `stand` für alle Tabellen (`change_xid`, Datenbankentwurf 2.5). Der Server liefert nur Zeilen aus
+- **Cursor:** ein gemeinsamer, opaker `stand` für alle Tabellen (`aenderungs_xid`, Datenbankentwurf 2.5). Der Server liefert nur Zeilen aus
   abgeschlossenen Transaktionen (Obergrenze `pg_snapshot_xmin`); laufende Schreibvorgänge erscheinen erst im nächsten Abruf, es geht nichts
   verloren. `mehr: true` → mit `seit=stand` erneut abrufen, bis `mehr: false`. Eine angefangene Transaktion wird nie zerrissen, eine Seite kann
   deshalb größer als `limit` sein (z. B. nach einem Import).
@@ -235,12 +235,12 @@ stellt dieselbe Strecke fest wie die Registrierung; weil der Server sie nicht se
 1. `POST /v2/passwort-vergessen/dokume { passwort_neu }` → 201 `{ auftrag, gueltig_bis }` (15 Min., nur im Speicher; das Passwort liegt nur gehasht darin).
    400 `passwort_zu_kurz` / `passwort_zu_lang`, 429 bei zu vielen offenen Aufträgen.
 2. Die Browser-Erweiterung schickt den Auftrag wie bei der Registrierung an `POST /v2/registrierung/dokume { auftrag, person: { dokume_benutzer_id }, konto_vereine, … }`
-   (Vereinsangaben werden hier ignoriert) → 201 `{ passwort_reset: true, wirksam_ab, vereine: [] }`; 403 `auftrag_ungueltig`;
+   (Vereinsangaben werden hier ignoriert) → 201 `{ passwort_zuruecksetzen: true, wirksam_ab, vereine: [] }`; 403 `auftrag_ungueltig`;
    503 `mail_fehlgeschlagen` (Warn-Mail nicht zustellbar, Antrag verworfen).
-3. Die Seite fragt `GET /v2/registrierung/stand?auftrag=` → `{ status: 'offen' }` bzw. `{ status: 'fertig', passwort_reset: true, wirksam_ab }`.
+3. Die Seite fragt `GET /v2/registrierung/stand?auftrag=` → `{ status: 'offen' }` bzw. `{ status: 'fertig', passwort_zuruecksetzen: true, wirksam_ab }`.
 Antworten aus 2./3. sind gleich, ob es zur DokuMe-ID ein Konto gibt oder nicht. In Frage kommen nur aktive Konten mit `benutzer.dokume_benutzer_id`.
 Ein Antrag (`dokume_passwort_antraege`) ersetzt einen offenen; höchstens 3 je Konto in 24 h (darüber still ignoriert). Sofort geht eine Mail an die
-Adresse des Kontos (falls vorhanden): Zeitpunkt (Europe/Berlin) und Abbruch-Link `<PUBLIC_BASE_URL>/dokume-reset-abbrechen#token=…`, nie das Passwort.
+Adresse des Kontos (falls vorhanden): Zeitpunkt (Europe/Berlin) und Abbruch-Link `<PUBLIC_BASE_URL>/dokume-zuruecksetzen-abbrechen#token=…`, nie das Passwort.
 `POST /v2/passwort-vergessen/dokume/abbrechen { token }` → 200 `{ ok: true, abgebrochen }` (Antrag verworfen, Link verbraucht); 401 `link_ungueltig`.
 Aktivierung träge beim nächsten `POST /auth/login` bzw. `/auth/pin` mit dieser Kennung nach Fristablauf: Passwort gesetzt, Fehlversuche/Sperre/PIN
 zurück, `muss_passwort_aendern = false`, alle Sitzungen widerrufen (Back-Channel-Logout an die Apps); die Anmeldung gilt dann schon mit dem neuen Passwort.
@@ -282,7 +282,7 @@ Stammdaten-Server den Zugriff des einzelnen Benutzers nicht mehr durchsetzen; da
 
 ### 5.3 Webhooks
 
-Webhook-Nutzlast enthält **nur** `ereignis`, `tabelle`, `id`, `verein_id`, `change_seq` – keine Personendaten.
+Webhook-Nutzlast enthält **nur** `ereignis`, `tabelle`, `id`, `verein_id`, `aenderungs_nr` – keine Personendaten.
 Die App holt den Datensatz danach mit ihren eigenen Scopes.
 
 ---
@@ -290,7 +290,7 @@ Die App holt den Datensatz danach mit ihren eigenen Scopes.
 ## 6. Endpunkte
 
 Basis `/v1`, JSON in `snake_case` (wie die Datenbank). Listen: `?limit` (max. 500), `?cursor`, Antwort
-`{ daten, naechster }`. Schreiben mit `If-Match: <change_seq>`, sonst `428`; veraltet → `412`.
+`{ daten, naechster }`. Schreiben mit `If-Match: <aenderungs_nr>`, sonst `428`; veraltet → `412`.
 Fehler als `application/problem+json`.
 
 ### 6.1 Anmeldung
@@ -351,7 +351,7 @@ Header `{alg: EdDSA, typ: at+jwt, kid}`; Claims:
 | `scope` | (Übergang) Leerzeichen-getrennt = Benutzer-Scopes ∩ `anwendungen.scopes` der App (`azp`) |
 | `mitglied_id` | **eigenes** Mitglied im aktiven Verein oder `null` (z. B. Eltern-Konto) |
 | `mitglied_ids` | eigenes Mitglied + Kinder (`erziehungsberechtigte`) |
-| `sid` | Anmelde-Sitzung (= `refresh_tokens.familie_id`) |
+| `sid` | Anmelde-Sitzung (= `erneuerungs_tokens.familie_id`) |
 | `geraet_id` | nur wenn ein Gerät registriert ist |
 | `muss_passwort_aendern` | nur wenn `true` (dann `scope` leer) |
 
@@ -365,7 +365,7 @@ Für das Entsperren **ohne Netz** gibt es kein vom Server geliefertes PIN-Prüfm
 aus einem lokal gespeicherten Hash in Sekunden erraten. Stattdessen:
 
 1. Beim ersten Anmelden am Tablet schickt die App `geraet` und `geraet_token: true`. Sie erhält ein **Geräte-Refresh-Token**
-   (`refresh_tokens.art = 'geraet'`, 90 Tage, gleitend durch Rotation, an Benutzer + Gerät gebunden).
+   (`erneuerungs_tokens.art = 'geraet'`, 90 Tage, gleitend durch Rotation, an Benutzer + Gerät gebunden).
 2. Die App legt es im Schlüsselbund des Betriebssystems ab (Keychain/Keystore) und gibt es nur nach lokaler PIN-Eingabe
    frei. Die PIN prüft die App selbst, **zählt Fehlversuche lokal** und löscht das Token nach 5 Fehlern → danach nur noch
    Passwort-Anmeldung. Das ist ein Komfortschutz, kein Ersatz für die Geräte-Sicherheit.
@@ -415,7 +415,7 @@ mit SSO wechselt die App den Verein im Client (siehe 6.1.9).
 
 Vertrag: [`sso-entscheidung.md`](sso-entscheidung.md). Zusammenfassung der Umsetzung:
 
-- **Eine Sitzung** (`sid` = `refresh_tokens.familie_id`) und **ein Token** für alle Apps und Vereine der Person. `vereine` enthält je
+- **Eine Sitzung** (`sid` = `erneuerungs_tokens.familie_id`) und **ein Token** für alle Apps und Vereine der Person. `vereine` enthält je
   Verein Rolle, Rechte, Mitglieder und `apps` (`schluessel → Scope`); es erscheinen nur Vereine, für die mindestens eine aktive App in
   `anwendung_vereine` freigegeben ist (dieselbe Tabelle wie beim Abgleich). `aud` = Vereinigung aller `apps`-Schlüssel. Ab 20 Vereinen fehlt
   `mitglied_ids` (`mitglied_ids_gekuerzt: true`).
@@ -435,7 +435,7 @@ Vertrag: [`sso-entscheidung.md`](sso-entscheidung.md). Zusammenfassung der Umset
 `POST /oauth/token` `grant_type=client_credentials` mit `client_id` + `client_secret` (Body oder HTTP Basic) → Access-Token
 **ohne Benutzer und ohne Refresh-Token**: `sub = app:<schluessel>`, `aud` = App, `client: true`, `scope` = `anwendungen.client_scopes`
 (Obergrenze für den Abgleich, nicht die Benutzer-Obergrenze), `lizenz_arten` = erlaubte Lizenzarten (`null` = alle), gültig 600 s.
-Das Secret liegt nur als argon2id-Hash in `anwendungen.client_secret_hash`; neu erzeugen mit `npm run client:secret -- <app>`
+Das Secret liegt nur als argon2id-Hash in `anwendungen.client_geheimnis_hash`; neu erzeugen mit `npm run client:secret -- <app>`
 (wird einmal angezeigt; die Demo-Apps bekommen `DEMO_CLIENT_SECRET`). Client-Tokens werden von Benutzer-Endpunkten (`/ich`,
 `/benutzer` …) mit 403 abgewiesen. Welche Vereine eine App per Abgleich sehen darf, steht in `anwendung_vereine` (siehe 5.1).
 

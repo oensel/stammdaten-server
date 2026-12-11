@@ -86,12 +86,12 @@ try {
   await db.query(`insert into vereine (name, ist_mandant, verband_id) values ('JC Anders', true, $1)`, [kreis]);
   const { rows: [m1] } = await db.query(
     `insert into mitglieder (verein_id, mitgliedsnr, vorname, nachname) values ($1, 1, 'Lena', 'Schmidt')
-     returning id, change_seq, change_xid::text`, [v1.id]);
+     returning id, aenderungs_nr, aenderungs_xid::text`, [v1.id]);
 
-  await test('Trigger setzt change_seq und change_xid neu', async () => {
+  await test('Trigger setzt aenderungs_nr und aenderungs_xid neu', async () => {
     const { rows: [n] } = await db.query(
-      `update mitglieder set vorname = 'Lena Marie' where id = $1 returning change_seq, change_xid::text`, [m1.id]);
-    assert.ok(Number(n.change_seq) > Number(m1.change_seq));
+      `update mitglieder set vorname = 'Lena Marie' where id = $1 returning aenderungs_nr, aenderungs_xid::text`, [m1.id]);
+    assert.ok(Number(n.aenderungs_nr) > Number(m1.aenderungs_nr));
   });
 
   await test('View mitglied_aktueller_grad: Dan vor Kyu, beim Kyu die kleinste Zahl', async () => {
@@ -141,10 +141,10 @@ try {
 
   await db.query('commit');
 
-  await test('Abgleich-Cursor (change_xid) liefert abgeschlossene Änderungen', async () => {
+  await test('Abgleich-Cursor (aenderungs_xid) liefert abgeschlossene Änderungen', async () => {
     const { rows: [{ bis }] } = await db.query(`select pg_snapshot_xmin(pg_current_snapshot())::text bis`);
     const { rows } = await db.query(
-      `select id from mitglieder where verein_id = $1 and change_xid >= '0'::xid8 and change_xid < $2::xid8`,
+      `select id from mitglieder where verein_id = $1 and aenderungs_xid >= '0'::xid8 and aenderungs_xid < $2::xid8`,
       [v1.id, bis]);
     assert.equal(rows.length, 2);
   });

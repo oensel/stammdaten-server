@@ -47,7 +47,7 @@ it('2: Geräte-Anmeldungen bleiben an ihrem Verein; derselbe Verein und die norm
 it('2: eine schon auf einen fremden Verein umgestellte Geräte-Sitzung endet', async () => {
   await q(`insert into benutzer_vereine (benutzer_id, verein_id, rolle, status) values ($1,$2,'admin','freigegeben')`, [await uid('schueler1'), baum.verein]);
   const { refresh_token: rt } = (await t.login('schueler1', { verein_id: jc, geraet: { typ: 'tablet', name: 'T' }, geraet_token: true })).body;
-  await q('update refresh_tokens set verein_id = $1 where geraet_id is not null', [baum.verein]);
+  await q('update erneuerungs_tokens set verein_id = $1 where geraet_id is not null', [baum.verein]);
   expect((await t.refresh(rt)).status).toBe(401);
 });
 
@@ -92,10 +92,10 @@ it('4: Links an eine frühere Adresse bestätigen die neue nicht', async () => {
 it('5: Entzug verbraucht offene Einladungen; eine spätere Einladung gilt', async () => {
   const [a, b] = [await einladen('x@example.org'), await einladen('x@example.org')];
   await annehmen({ token: a, benutzername: 'xneu', passwort_neu: PW });
-  const [z] = await q('select id, change_seq from benutzer_vereine where benutzer_id = $1', [await uid('xneu')]);
+  const [z] = await q('select id, aenderungs_nr from benutzer_vereine where benutzer_id = $1', [await uid('xneu')]);
   const r = await t.app.inject({
     method: 'PATCH', url: `/v2/vereine/${jc}/zugehoerigkeiten/${z.id}`, payload: { entscheidung: 'entziehen' },
-    headers: { authorization: `Bearer ${await tok('admin1')}`, 'if-match': `"${z.change_seq}"` },
+    headers: { authorization: `Bearer ${await tok('admin1')}`, 'if-match': `"${z.aenderungs_nr}"` },
   });
   expect(r.statusCode).toBe(200);
   expect((await annehmen({ token: b })).body).toMatchObject({ status: 401, code: 'link_ungueltig' });
@@ -129,17 +129,17 @@ it('7: Verband verschieben und Verein darunter anlegen verklemmen sich nicht', a
   }
 });
 
-it('8: abgleich_neu_beginnen() macht Bestandsdaten wieder sichtbar, alte Stände ungültig und lässt change_seq stehen', async () => {
-  const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
-  const hole = (seit = '') => t.api('GET', `/v1/abgleich?verein_id=${jc}${seit && `&seit=${seit}`}`, null, app);
-  const { stand, mitglieder } = (await hole()).body;
-  const vorher = await q('select id, change_seq, geaendert_am from mitglieder order by id');
+it('8: abgleich_neu_beginnen() macht Bestandsdaten wieder sichtbar, alte Stände ungültig und lässt aenderungs_nr stehen', async () => {
+  const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
+  const hole = (seit = '') => t.api('GET', `/v2/abgleich?hoechstens=1000${seit && `&seit=${seit}`}`, null, app);
+  const { stand, mitgliedschaften: mitglieder } = (await hole()).body;
+  const vorher = await q('select id, aenderungs_nr, geaendert_am from mitglieder order by id');
   const c = await t.pool.connect();
-  await c.query(`begin; set local session_replication_role = replica; update mitglieder set change_xid = '900000000000'::xid8; commit`);
+  await c.query(`begin; set local session_replication_role = replica; update mitglieder set aenderungs_xid = '900000000000'::xid8; commit`);
   c.release();
-  expect((await hole()).body.mitglieder).toEqual([]);
+  expect((await hole()).body.mitgliedschaften).toEqual([]);
   expect((await q('select abgleich_neu_beginnen() n'))[0].n).toBe(1);
-  expect((await hole()).body.mitglieder).toHaveLength(mitglieder.length);
+  expect((await hole()).body.mitgliedschaften).toHaveLength(mitglieder.length);
   expect((await hole(stand)).body).toMatchObject({ status: 409, code: 'abgleich_neu_starten' });
-  expect(await q('select id, change_seq, geaendert_am from mitglieder order by id')).toEqual(vorher);
+  expect(await q('select id, aenderungs_nr, geaendert_am from mitglieder order by id')).toEqual(vorher);
 });

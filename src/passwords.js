@@ -1,30 +1,30 @@
 // Passwort-/PIN-Hashes (argon2id), Startpasswörter, Token-Hashes.
 import argon2 from 'argon2';
 import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
-import { badRequest } from './errors.js';
+import { ungueltigFehler } from './errors.js';
 
 export const PW_MIN = 8;
 export const PW_MAX = 200;
 export const PIN_RE = /^\d{4,6}$/;
 
-export const hashSecret = (s) => argon2.hash(s, { type: argon2.argon2id });
-export async function verifySecret(hash, s) {
+export const geheimnisHashen = (s) => argon2.hash(s, { type: argon2.argon2id });
+export async function geheimnisPruefen(hash, s) {
   if (!hash) return false;
   try { return await argon2.verify(hash, s); } catch { return false; }
 }
 
 // Für unbekannte Benutzer trotzdem einmal argon2 rechnen (gleiche Antwortzeit).
 let dummy;
-export async function verifyDummy(s) {
-  dummy ||= hashSecret(randomBytes(16).toString('hex'));
-  await verifySecret(await dummy, s);
+export async function attrappePruefen(s) {
+  dummy ||= geheimnisHashen(randomBytes(16).toString('hex'));
+  await geheimnisPruefen(await dummy, s);
   return false;
 }
 
 export function pruefeNeuesPasswort(pw, benutzername) {
-  if (typeof pw !== 'string' || pw.length < PW_MIN) throw badRequest(`Das Passwort muss mindestens ${PW_MIN} Zeichen haben`, 'passwort_zu_kurz');
-  if (pw.length > PW_MAX) throw badRequest('Das Passwort ist zu lang', 'passwort_zu_lang');
-  if (benutzername && pw.toLowerCase() === String(benutzername).toLowerCase()) throw badRequest('Passwort und Benutzername dürfen nicht gleich sein', 'passwort_schwach');
+  if (typeof pw !== 'string' || pw.length < PW_MIN) throw ungueltigFehler(`Das Passwort muss mindestens ${PW_MIN} Zeichen haben`, 'passwort_zu_kurz');
+  if (pw.length > PW_MAX) throw ungueltigFehler('Das Passwort ist zu lang', 'passwort_zu_lang');
+  if (benutzername && pw.toLowerCase() === String(benutzername).toLowerCase()) throw ungueltigFehler('Passwort und Benutzername dürfen nicht gleich sein', 'passwort_schwach');
 }
 
 // Startpasswort zum Abtippen: ohne verwechselbare Zeichen (0/O, 1/l/I), 10 Zeichen.
@@ -81,9 +81,9 @@ export function pruefeCode(geheimnis, eingabe, jetzt) {
 export const otpauthUri = (geheimnis, konto, aussteller) =>
   `otpauth://totp/${encodeURIComponent(aussteller)}:${encodeURIComponent(konto)}?secret=${geheimnis}&issuer=${encodeURIComponent(aussteller)}`;
 
-// Backup-Codes: 10 Stück, je einmal gültig, gespeichert nur als Hash
+// Ersatzcodes: 10 Stück, je einmal gültig, gespeichert nur als Hash
 const CODE_ALPHA = 'abcdefghjkmnpqrstuvwxyz23456789';
-export const neueBackupCodes = (n = 10) => Array.from({ length: n }, () => {
+export const neueErsatzCodes = (n = 10) => Array.from({ length: n }, () => {
   const b = randomBytes(10);
   return Array.from(b, (x) => CODE_ALPHA[x % CODE_ALPHA.length]).join('').replace(/(.{5})(.{5})/, '$1-$2');
 });

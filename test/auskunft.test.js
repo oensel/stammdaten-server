@@ -31,7 +31,7 @@ it('die Person erhält ihre Daten aus allen Modulen, maschinenlesbar', async () 
   expect(a.mitgliedschaften[0]).toMatchObject({ verein_id: jc, status: 'aktiv', gruppen: expect.any(Array) });
   expect(a.graduierungen).toMatchObject([{ art: 'kyu', stufe: 6 }]);
   expect(a.lizenzen).toMatchObject([{ art: 'judopass', nummer: 'J-77' }]);
-  for (const k of ['dokumente', 'zugriffe', 'mitgliedschaftsantraege', 'transfers', 'erziehungsberechtigte']) expect(Array.isArray(a[k])).toBe(true);
+  for (const k of ['dokumente', 'zugriffe', 'mitgliedschaftsantraege', 'vereinswechsel', 'erziehungsberechtigte']) expect(Array.isArray(a[k])).toBe(true);
   expect(a.zugriffe.some((z) => z.benutzer_id === id.eltern1)).toBe(true);
   expect(JSON.stringify(a)).not.toContain('passwort');
 });

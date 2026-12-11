@@ -1,7 +1,7 @@
 // Mailversand über SMTP (nodemailer, Konfiguration wie in Hajime-Pro). Ohne SMTP_HOST wird nur Empfänger + Betreff geloggt (keine Links).
 import nodemailer from 'nodemailer';
 
-export function createMailer(cfg, log = console) {
+export function mailVersandErzeugen(cfg, log = console) {
   let transporter = null;
   if (cfg.smtp.host) {
     transporter = nodemailer.createTransport({

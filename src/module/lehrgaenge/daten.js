@@ -31,7 +31,7 @@ export const typLoeschen = (db, id) => db.query('delete from lehrgangstypen wher
 // ---- Lehrgänge ----
 const LEHRGANG = `l.id, l.lehrgangstyp_id, l.veranstalter_verein_id, l.veranstalter_verband_id, l.offen_fuer_verband_id, l.titel, l.beschreibung, l.beginn, l.ende, l.ort, l.leitung, l.max_teilnehmer,
   l.anmeldeschluss, l.mindestalter_jahre, l.gebuehr_cent, l.abrechnender_verband_id, l.zustaendiger_verband_id, l.voraussetzungen_stand, l.status, l.beantragt_von,
-  l.eingereicht_am, l.freigegeben_von, l.freigegeben_am, l.abgeschlossen_am, l.erinnert_am, l.eskaliert_am, l.aenderung_mitgeteilt_am, l.change_seq,
+  l.eingereicht_am, l.freigegeben_von, l.freigegeben_am, l.abgeschlossen_am, l.erinnert_am, l.eskaliert_am, l.aenderung_mitgeteilt_am, l.aenderungs_nr,
   (select count(*)::int from lehrgang_anmeldungen a where a.lehrgang_id = l.id and a.status in ('angemeldet', 'teilgenommen', 'nicht_erschienen')) as teilnehmer_anzahl,
   (select count(*)::int from lehrgang_anmeldungen a where a.lehrgang_id = l.id and a.status = 'warteliste') as wartelisten_anzahl`;
 export const lehrgangLesen = (db, id) => eine(db, `select ${LEHRGANG} from lehrgaenge l where l.id = $1`, [id]);

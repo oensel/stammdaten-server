@@ -23,9 +23,9 @@ beforeEach(async () => {
 });
 afterEach(() => t.schliessen());
 
-const zeile = async () => (await q('select status, austritt, kuendigung_am, change_seq, person_id from mitglieder where id = $1', [thomas]))[0];
+const zeile = async () => (await q('select status, austritt, kuendigung_am, aenderungs_nr, person_id from mitglieder where id = $1', [thomas]))[0];
 async function setze(body, token, extra = {}) {
-  const r = await t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${thomas}/austritt`, payload: body, headers: { authorization: `Bearer ${token ?? await tok('admin1')}`, 'if-match': `"${(await zeile()).change_seq}"`, ...extra } });
+  const r = await t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${thomas}/austritt`, payload: body, headers: { authorization: `Bearer ${token ?? await tok('admin1')}`, 'if-match': `"${(await zeile()).aenderungs_nr}"`, ...extra } });
   return { status: r.statusCode, body: r.json() };
 }
 const rechte = async () => (await q('select count(*)::int n from benutzer_rechte where benutzer_id = $1 and geloescht_am is null', [id.trainer1]))[0].n;
@@ -46,7 +46,7 @@ it('der Austritt lässt Heimatverein, Person und Historie stehen und beendet Rol
   const ich = (await t.api('GET', '/v2/ich', null, await tok('trainer1'))).body; // Anmeldung bleibt, aber nur als Mitglied
   expect(ich.rollen).not.toContain('trainer');
   expect(ich.berechtigungen).not.toContain('mitglieder:LESEN');
-  expect(await q(`select benutzer_id from audit_log where aktion = 'recht_entzogen' and grund = 'Austritt'`)).toEqual([{ benutzer_id: id.admin1 }]);
+  expect(await q(`select benutzer_id from protokoll where aktion = 'recht_entzogen' and grund = 'Austritt'`)).toEqual([{ benutzer_id: id.admin1 }]);
   expect((await setze({ austritt: null })).body.code).toBe('status_unzulaessig');
 });
 
@@ -62,7 +62,7 @@ it('ein künftiger Austritt wirkt erst am Tag, durch den Worker, und lässt sich
   expect((await zeile()).status).toBe('ausgetreten');
   expect(await rechte()).toBe(0);
   expect(await lauf('2030-12-31T13:00:00Z')).toEqual({ vollzogen: 0 });
-  expect(await q(`select anwendung from audit_log where grund = 'Austritt'`)).toHaveLength(1);
+  expect(await q(`select anwendung from protokoll where grund = 'Austritt'`)).toHaveLength(1);
 });
 
 it('nur der eigene Verein mit Änderungsrecht; Trainer, Mitglied und Verbandsrolle nicht', async () => {
@@ -114,8 +114,8 @@ it('zwei Admins können nicht gleichzeitig austreten', async () => {
   await q(`update benutzer_vereine set rolle = 'admin', mitglied_id = $2 where benutzer_id = $1`, [id.trainer1, thomas]);
   await q('update mitglieder set eintritt = null where id = $1', [lena]);
   const token = await tok('admin1');
-  const [l] = await q('select change_seq from mitglieder where id = $1', [lena]);
-  const raus = t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${lena}/austritt`, payload: { austritt: '2030-06-15' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${l.change_seq}"` } });
+  const [l] = await q('select aenderungs_nr from mitglieder where id = $1', [lena]);
+  const raus = t.app.inject({ method: 'PATCH', url: `/v2/vereine/${jc}/mitglieder/${lena}/austritt`, payload: { austritt: '2030-06-15' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${l.aenderungs_nr}"` } });
   const r = await Promise.all([raus, setze({ austritt: '2030-06-15' }, await tok('trainer1'))]);
   expect(r.map((x) => x.statusCode ?? x.status).filter((s) => s === 200)).toHaveLength(1);
   expect((await q(`select 1 from benutzer_vereine where verein_id = $1 and rolle = 'admin'`, [jc]))).toHaveLength(1);

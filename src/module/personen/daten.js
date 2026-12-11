@@ -19,11 +19,11 @@ export async function mitgliedschaftAnlegen(db, { personId, vereinId, vorname, n
 export const aufgabeAnlegen = (db, { art, verbandId, personId, jetzt, von }) => db.query(
   'insert into aufgaben (art, verband_id, person_id, erstellt_am, erstellt_von) values ($1,$2,$3,$4,$5)', [art, verbandId, personId, jetzt, von]);
 
-const PERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id, email_gesetzt_von, zugriffe_abgefragt_am, konto_unbestaetigt_seit, konto_vergeben_durch, zusammengefuehrt_in, change_seq`;
+const PERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id, email_gesetzt_von, zugriffe_abgefragt_am, konto_unbestaetigt_seit, konto_vergeben_durch, zusammengefuehrt_in, aenderungs_nr`;
 export const personLesen = (db, id) => eine(db, `select ${PERSON} from personen where id = $1 and geloescht_am is null`, [id]);
 export const personSperren = (db, id) => eine(db, `select ${PERSON} from personen where id = $1 and geloescht_am is null for no key update`, [id]);
 export const mitgliedschaften = async (db, personId) => (await db.query(
-  `select id, verein_id, mitgliedsnr, status, eintritt, austritt, change_seq from mitglieder where person_id = $1 and geloescht_am is null order by erstellt_am, id`, [personId])).rows;
+  `select id, verein_id, mitgliedsnr, status, eintritt, austritt, aenderungs_nr from mitglieder where person_id = $1 and geloescht_am is null order by erstellt_am, id`, [personId])).rows;
 export const kontaktAendern = (db, p) => eine(db,
   `update personen set strasse = $2, plz = $3, ort = $4, land = $5, email = $6, telefon = $7, geaendert_von = $8 where id = $1 returning ${PERSON}`,
   [p.id, p.strasse, p.plz, p.ort, p.land, p.email, p.telefon, p.von]);
@@ -94,7 +94,7 @@ export const mitgliedschaftReaktivieren = (db, { id, eintritt, von }) => eine(db
   `update mitglieder set status = 'aktiv', austritt = null, kuendigung_am = null, geloescht_am = null, eintritt = coalesce($2::date, eintritt), geaendert_von = $3
     where id = $1 returning id, mitgliedsnr, status, eintritt`, [id, eintritt, von]);
 
-const ANTRAG = `id, verein_id, person_id, vorname, nachname, geburtsdatum, judopass_nr, angaben, gestellt_von, erfasst_von, status, grund, erstellt_am, entschieden_am, erinnert_am, change_seq`;
+const ANTRAG = `id, verein_id, person_id, vorname, nachname, geburtsdatum, judopass_nr, angaben, gestellt_von, erfasst_von, status, grund, erstellt_am, entschieden_am, erinnert_am, aenderungs_nr`;
 export const antragAnlegen = (db, a) => eine(db,
   `insert into mitgliedschaftsantraege (verein_id, person_id, vorname, nachname, geburtsdatum, judopass_nr, angaben, gestellt_von, erfasst_von, erstellt_am, geaendert_von)
    values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) returning ${ANTRAG}`,
@@ -114,7 +114,7 @@ export const antragErinnert = (db, { id, jetzt }) => db.query('update mitgliedsc
 // ---- Austritt ----
 /** Je Verein nacheinander: zwei Admins können nicht gleichzeitig als jeweils vorletzter austreten. */
 export const austrittImVereinSperren = (db, vereinId) => db.query('select pg_advisory_xact_lock(hashtextextended($1::text, 4))', [vereinId]);
-const MITGLIED = 'id, person_id, verein_id, mitgliedsnr, status, eintritt, austritt, kuendigung_am, change_seq';
+const MITGLIED = 'id, person_id, verein_id, mitgliedsnr, status, eintritt, austritt, kuendigung_am, aenderungs_nr';
 export const mitgliedSperren = (db, { id, vereinId }) => eine(db,
   `select ${MITGLIED} from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null for update`, [id, vereinId]);
 export const austrittSetzen = (db, { id, austritt, kuendigung, von }) => eine(db,
@@ -125,7 +125,7 @@ export const faelligeAustritte = async (db, tag) => (await db.query(
   `select id, verein_id from mitglieder where status <> 'ausgetreten' and austritt <= $1::date and geloescht_am is null and anonymisiert_am is null order by austritt, id`, [tag])).rows;
 
 // ---- Gruppen ----
-const GRUPPE = 'id, verein_id, name, trainingszeiten, sortierung, change_seq';
+const GRUPPE = 'id, verein_id, name, trainingszeiten, sortierung, aenderungs_nr';
 export const gruppenVon = async (db, vereinId) => (await db.query(
   `select ${GRUPPE} from gruppen where verein_id = $1 and geloescht_am is null order by sortierung, lower(name), id`, [vereinId])).rows;
 export const gruppeLesen = (db, { id, vereinId }) => eine(db, `select ${GRUPPE} from gruppen where id = $1 and verein_id = $2 and geloescht_am is null`, [id, vereinId]);
@@ -150,31 +150,38 @@ export const gruppeAustragen = async (db, { id, mitgliedId, jetzt, von }) => (aw
 export const gruppenAustragen = (db, { mitgliedId, jetzt, von }) => db.query(
   'update mitglied_gruppen set geloescht_am = $2, geaendert_von = coalesce($3, geaendert_von) where mitglied_id = $1 and geloescht_am is null', [mitgliedId, jetzt, von]);
 
-// ---- Transfer ----
-const TRANSFER = `id, person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, status, wirksam_ab::text as wirksam_ab, reaktivieren, grund,
-  gesendet_im_kontext, gesendet_von, erstellt_am, entschieden_am, change_seq`;
+/** Aktive Mitglieder eines Vereins mit den Personendaten für die Turniermeldung. */
+export const wettkaempferDesVereins = async (db, vereinId) => (await db.query(
+  `select m.id as mitglied_id, m.person_id, m.mitgliedsnr, p.vorname, p.nachname, p.geburtsdatum::text as geburtsdatum, p.geschlecht, p.nationalitaet
+     from mitglieder m join personen p on p.id = m.person_id and p.geloescht_am is null
+    where m.verein_id = $1 and m.status = 'aktiv' and m.geloescht_am is null and m.anonymisiert_am is null
+    order by lower(p.nachname), lower(p.vorname), m.id`, [vereinId])).rows;
+
+// ---- Vereinswechsel ----
+const VEREINSWECHSEL_SPALTEN = `id, person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, status, wirksam_ab::text as wirksam_ab, reaktivieren, grund,
+  gesendet_im_kontext, gesendet_von, erstellt_am, entschieden_am, aenderungs_nr`;
 const MIT_PERSON = `select t.id, t.person_id, t.von_verein_id, t.von_mitgliedschaft, t.nach_verein_id, t.nach_mitgliedschaft, t.art, t.status, t.wirksam_ab::text as wirksam_ab, t.reaktivieren, t.grund,
-  t.gesendet_im_kontext, t.erstellt_am, t.entschieden_am, t.change_seq, p.vorname, p.nachname, p.geburtsdatum::text as geburtsdatum from transfers t join personen p on p.id = t.person_id`;
-export const transferAnlegen = (db, t) => eine(db,
-  `insert into transfers (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am, geaendert_von)
-   values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$8) returning ${TRANSFER}`,
+  t.gesendet_im_kontext, t.erstellt_am, t.entschieden_am, t.aenderungs_nr, p.vorname, p.nachname, p.geburtsdatum::text as geburtsdatum from vereinswechsel t join personen p on p.id = t.person_id`;
+export const vereinswechselAnlegen = (db, t) => eine(db,
+  `insert into vereinswechsel (person_id, von_verein_id, von_mitgliedschaft, nach_verein_id, nach_mitgliedschaft, art, wirksam_ab, gesendet_von, gesendet_im_kontext, erstellt_am, geaendert_von)
+   values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$8) returning ${VEREINSWECHSEL_SPALTEN}`,
   [t.personId, t.vonVereinId, t.vonMitgliedschaft, t.nachVereinId, t.nachMitgliedschaft, t.art, t.wirksamAb, t.von, t.kontext, t.jetzt]);
-export const transferSperren = (db, id) => eine(db, `select ${TRANSFER} from transfers where id = $1 for update`, [id]);
-export const transferMitPerson = (db, id) => eine(db, `${MIT_PERSON} where t.id = $1`, [id]);
-export const transfersVon = async (db, { vereinId, richtung, status }) => (await db.query(
+export const vereinswechselSperren = (db, id) => eine(db, `select ${VEREINSWECHSEL_SPALTEN} from vereinswechsel where id = $1 for update`, [id]);
+export const vereinswechselMitPerson = (db, id) => eine(db, `${MIT_PERSON} where t.id = $1`, [id]);
+export const vereinswechselVon = async (db, { vereinId, richtung, status }) => (await db.query(
   `${MIT_PERSON} where ${richtung === 'eingehend' ? 't.nach_verein_id' : 't.von_verein_id'} = $1 and ($2::text is null or t.status = $2) order by t.erstellt_am desc, t.id`, [vereinId, status])).rows;
-/** Für Story 3.11: Zusammenführen ist gesperrt, solange die Person einen offenen Transfer hat. */
-export const offenerTransfer = (db, personId) => eine(db, `select ${TRANSFER} from transfers where person_id = $1 and status in ('gesendet', 'angenommen')`, [personId]);
-export const transferEntscheiden = (db, t) => eine(db,
-  `update transfers set status = $2, grund = coalesce($3, grund), reaktivieren = coalesce($4, reaktivieren), entschieden_von = coalesce($5, entschieden_von),
-          entschieden_am = $6, geaendert_von = coalesce($5, geaendert_von) where id = $1 returning ${TRANSFER}`,
+/** Für Story 3.11: Zusammenführen ist gesperrt, solange die Person einen offenen Vereinswechsel hat. */
+export const offenerVereinswechsel = (db, personId) => eine(db, `select ${VEREINSWECHSEL_SPALTEN} from vereinswechsel where person_id = $1 and status in ('gesendet', 'angenommen')`, [personId]);
+export const vereinswechselEntscheiden = (db, t) => eine(db,
+  `update vereinswechsel set status = $2, grund = coalesce($3, grund), reaktivieren = coalesce($4, reaktivieren), entschieden_von = coalesce($5, entschieden_von),
+          entschieden_am = $6, geaendert_von = coalesce($5, geaendert_von) where id = $1 returning ${VEREINSWECHSEL_SPALTEN}`,
   [t.id, t.status, t.grund ?? null, t.reaktivieren ?? null, t.von, t.jetzt]);
-export const faelligeTransfers = async (db, tag) => (await db.query(
-  `select id from transfers where status = 'angenommen' and wirksam_ab <= $1::date order by wirksam_ab, id`, [tag])).rows;
+export const faelligeVereinswechsel = async (db, tag) => (await db.query(
+  `select id from vereinswechsel where status = 'angenommen' and wirksam_ab <= $1::date order by wirksam_ab, id`, [tag])).rows;
 export const mitgliedLesen = (db, { id, personId }) => eine(db,
   `select ${MITGLIED} from mitglieder where id = $1 and person_id = $2 and geloescht_am is null and anonymisiert_am is null for update`, [id, personId]);
 export const heimatSetzen = (db, { personId, vereinId, von }) => db.query('update personen set heimatverein_id = $2, geaendert_von = coalesce($3, geaendert_von) where id = $1', [personId, vereinId, von]);
-export const austrittBeiTransfer = (db, { id, tag, von }) => eine(db,
+export const austrittBeiVereinswechsel = (db, { id, tag, von }) => eine(db,
   `update mitglieder set austritt = least(coalesce(austritt, $2::date), $2::date), geaendert_von = coalesce($3, geaendert_von) where id = $1 returning ${MITGLIED}`, [id, tag, von]);
 
 // ---- Personensuche des Landesverbands und Aufgaben ----
@@ -216,7 +223,7 @@ export const aufgabeErledigen = (db, { id, von, jetzt }) => db.query(`update auf
 
 // ---- Zusammenführen ----
 const ZPERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id,
-  erstellt_am, zusammengefuehrt_in, konto_unbestaetigt_seit, konto_vergeben_durch, change_seq`;
+  erstellt_am, zusammengefuehrt_in, konto_unbestaetigt_seit, konto_vergeben_durch, aenderungs_nr`;
 /** Sperrt beide Zeilen in fester Reihenfolge; fehlende fehlen im Ergebnis. */
 export const personenSperrenZusammen = async (db, ids) => (await db.query(
   `select ${ZPERSON} from personen where id = any($1::uuid[]) and geloescht_am is null order by id for no key update`, [ids])).rows;
@@ -296,8 +303,8 @@ export const auskunftZugriffe = async (db, personId) => (await db.query(
   `select ${ZUGRIFF} from personen_zugriffe where person_id = $1 order by erteilt_am, id`, [personId])).rows;
 export const auskunftAntraege = async (db, personId) => (await db.query(
   `select ${ANTRAG} from mitgliedschaftsantraege where person_id = $1 order by erstellt_am, id`, [personId])).rows;
-export const auskunftTransfers = async (db, personId) => (await db.query(
-  `select id, von_verein_id, nach_verein_id, art, status, wirksam_ab::text as wirksam_ab, grund, erstellt_am from transfers where person_id = $1 order by erstellt_am, id`, [personId])).rows;
+export const auskunftVereinswechsel = async (db, personId) => (await db.query(
+  `select id, von_verein_id, nach_verein_id, art, status, wirksam_ab::text as wirksam_ab, grund, erstellt_am from vereinswechsel where person_id = $1 order by erstellt_am, id`, [personId])).rows;
 export const auskunftAltdaten = async (db, personId) => (await eine(db, 'select person_auskunft_altdaten($1) as d', [personId])).d;
 export const auskunftStamm = (db, personId) => eine(db,
   `select id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, judopass_hinweis, benutzer_id is not null as hat_konto,
@@ -310,23 +317,23 @@ const IM_BEREICH = 'm.verein_id = any($1::uuid[]) and m.anonymisiert_am is null'
 export const abgleichPersonen = async (db, { vereine, von, bis, limit, geburtsdatum }) => (await db.query(
   `select pe.id, pe.vorname, pe.nachname, ${geburtsdatum ? 'pe.geburtsdatum,' : ''} pe.zusammengefuehrt_in, pe.geloescht_am,
           not exists (select 1 from mitglieder m where m.person_id = coalesce(pe.zusammengefuehrt_in, pe.id) and ${IM_BEREICH} and m.status <> 'ausgetreten') as nur_ausgetreten,
-          ${X('pe.change_xid')} as _x
+          ${X('pe.aenderungs_xid')} as _x
      from personen pe
     where (exists (select 1 from mitglieder m where m.person_id = pe.id and ${IM_BEREICH})
         or exists (select 1 from mitglieder m where m.person_id = pe.zusammengefuehrt_in and ${IM_BEREICH}))
-      and ${X('pe.change_xid')} >= $2::bigint and ${X('pe.change_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+      and ${X('pe.aenderungs_xid')} >= $2::bigint and ${X('pe.aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 export const abgleichMitgliedschaften = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select m.id, m.person_id, m.verein_id, m.mitgliedsnr, m.status, m.eintritt::text as eintritt, m.austritt::text as austritt, m.geloescht_am, m.anonymisiert_am, ${X('m.change_xid')} as _x
-     from mitglieder m where m.verein_id = any($1::uuid[]) and ${X('m.change_xid')} >= $2::bigint and ${X('m.change_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+  `select m.id, m.person_id, m.verein_id, m.mitgliedsnr, m.djb_id, m.status, m.eintritt::text as eintritt, m.austritt::text as austritt, m.geloescht_am, m.anonymisiert_am, ${X('m.aenderungs_xid')} as _x
+     from mitglieder m where m.verein_id = any($1::uuid[]) and ${X('m.aenderungs_xid')} >= $2::bigint and ${X('m.aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 export const abgleichGruppen = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select id, verein_id, name, sortierung, trainingszeiten, geloescht_am, ${X('change_xid')} as _x from gruppen
-    where verein_id = any($1::uuid[]) and ${X('change_xid')} >= $2::bigint and ${X('change_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+  `select id, verein_id, name, sortierung, trainingszeiten, geloescht_am, ${X('aenderungs_xid')} as _x from gruppen
+    where verein_id = any($1::uuid[]) and ${X('aenderungs_xid')} >= $2::bigint and ${X('aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 export const abgleichMitgliedGruppen = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select mitglied_id, gruppe_id, geloescht_am, ${X('change_xid')} as _x from mitglied_gruppen
-    where verein_id = any($1::uuid[]) and ${X('change_xid')} >= $2::bigint and ${X('change_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
+  `select mitglied_id, gruppe_id, geloescht_am, ${X('aenderungs_xid')} as _x from mitglied_gruppen
+    where verein_id = any($1::uuid[]) and ${X('aenderungs_xid')} >= $2::bigint and ${X('aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 
 // ---- Migration der Bestandsdaten (Story 8.2) ----
-export const migrationLaufAnlegen = (db, { quelle, trocken, snapshot }) => eine(db, 'insert into migration_laeufe (quelle, trockenlauf, snapshot_bestaetigt) values ($1,$2,$3) returning id', [quelle, trocken, snapshot]);
+export const migrationLaufAnlegen = (db, { quelle, trocken, abzug }) => eine(db, 'insert into migration_laeufe (quelle, trockenlauf, abzug_bestaetigt) values ($1,$2,$3) returning id', [quelle, trocken, abzug]);
 export const migrationLaufBericht = (db, { id, bericht }) => db.query('update migration_laeufe set bericht = $2 where id = $1', [id, JSON.stringify(bericht)]);
 export const migrationZuordnung = (db, { quelle, quelleId }) => eine(db, 'select person_id, mitglied_id from migration_zuordnung where quelle = $1 and quelle_id = $2', [quelle, quelleId]);
 export const migrationZuordnen = (db, { quelle, quelleId, personId, mitgliedId, laufId }) => db.query(
@@ -338,8 +345,8 @@ export const aehnlichesMitglied = (db, { vereinId, vorname, nachname, geburtsdat
   [vereinId, vorname, nachname, geburtsdatum]);
 export const djbIdSetzen = (db, { mitgliedId, djbId }) => db.query('update mitglieder set djb_id = $2 where id = $1 and djb_id is null', [mitgliedId, djbId]);
 export const importKonfliktAnlegen = (db, k) => db.query(
-  `insert into import_konflikte (quelle, verein_id, quelle_ref, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ($1,$2,$3,$4,$5,$6::date,$7)`,
-  [k.quelle, k.vereinId, k.quelleRef, k.vorname, k.nachname, k.geburtsdatum, k.kandidat]);
+  `insert into import_konflikte (quelle, verein_id, quelle_referenz, vorname, nachname, geburtsdatum, kandidat_mitglied_id) values ($1,$2,$3,$4,$5,$6::date,$7)`,
+  [k.quelle, k.vereinId, k.quelleReferenz, k.vorname, k.nachname, k.geburtsdatum, k.kandidat]);
 export const zaehlung = async (db) => (await eine(db,
   `select (select count(*)::int from personen where zusammengefuehrt_in is null and geloescht_am is null) as personen, (select count(*)::int from mitglieder where geloescht_am is null) as mitgliedschaften`));
 
@@ -359,3 +366,7 @@ export const mitgliedAusAppSetzen = (db, { id, f, jetzt }) => db.query(
   `update mitglieder set vorname = coalesce($2, vorname), nachname = coalesce($3, nachname), geburtsdatum = coalesce($4::date, geburtsdatum),
      djb_id = coalesce($5, djb_id), geaendert_am = $6, geaendert_von = null where id = $1`,
   [id, f.vorname ?? null, f.nachname ?? null, f.geburtsdatum ?? null, f.djb_id ?? null, jetzt]);
+
+/** Aktives (nicht gelöschtes, nicht anonymisiertes) Mitglied im Verein? */
+export const mitgliedAktivImVerein = async (db, { mitgliedId, vereinId }) => !!(await db.query(
+  'select 1 from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null', [mitgliedId, vereinId])).rows[0];

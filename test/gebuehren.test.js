@@ -48,7 +48,7 @@ it('5.1: der Katalog enthält die Gebührenarten, Kyu und Dan getrennt; nur der 
   expect(nach.judopass).toMatchObject({ setzende_ebene_name: 'djb', entscheidungsebene_name: 'kreis' });
   const p = await api('PATCH', '/v2/gebuehrenarten/judopass', { entscheidungsebene: 'landesverband' }, djb);
   expect(p).toMatchObject({ status: 200, body: { entscheidungsebene: 2 } });
-  const a = await q(`select alt, neu from audit_log where aktion = 'entscheidungsebene_geaendert'`);
+  const a = await q(`select alt, neu from protokoll where aktion = 'entscheidungsebene_geaendert'`);
   expect(a[0].alt.entscheidungsebene).toBe(4);
   expect(a[0].neu.entscheidungsebene).toBe(2);
   expect((await api('PATCH', '/v2/gebuehrenarten/judopass', { entscheidungsebene: 'verein' }, lv)).status).toBe(404);
@@ -69,7 +69,7 @@ it('5.2: Regeln nur im Rahmen der Entscheidungsebene, ab heute, mit Zahler-Regel
   expect((await regel(adminJc, 'judopass', 800)).body.code).toBe('ebene_unzulaessig');
   const trainer = await tok('trainer1');
   expect((await regel(trainer, 'pruefungsgebuehr_kyu', 800)).status).toBe(404);
-  expect(await q(`select count(*)::int n from audit_log where aktion = 'gebuehrenregel_geaendert'`)).toEqual([{ n: 5 }]);
+  expect(await q(`select count(*)::int n from protokoll where aktion = 'gebuehrenregel_geaendert'`)).toEqual([{ n: 5 }]);
 });
 
 it('5.2: Modulpreise mit Standard je Gradart, Preis je Zielgrad, abweichendes Modul und 0 €; die Ebene sieht Wert und Quelle', async () => {

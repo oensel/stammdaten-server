@@ -99,7 +99,7 @@ describe('Import direkt aus DokuMe', () => {
   it('Rechte: Trainer ohne mitglieder:import → 403; App per Client-Credentials mit freigegebenem Verein → 200', async () => {
     const trainer = (await t.login('trainer1')).body.access_token;
     expect((await imp({ token: 'tok-dokume-1' }, trainer)).body.code).toBe('scope_fehlt');
-    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
     expect((await imp({ token: 'tok-dokume-1', verein_id: verein, pruefen: true }, appTok)).status).toBe(200);
     expect((await imp({ token: 'tok-dokume-1', pruefen: true }, appTok)).body.code).toBe('verein_fehlt');
   });
@@ -134,7 +134,7 @@ describe('Guthaben aus DokuMe', () => {
     const r = await imp({ token: 'tok-dokume-1' });
     expect(r.status).toBe(200);
     expect(r.body.guthaben).toEqual({ arten: 4 });
-    const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
     const g = await t.api('GET', `/v2/dokume/guthaben?verein_id=${verein}`, undefined, app);
     expect(g.status).toBe(200);
     expect(g.body.guthaben.map((x) => [x.name, x.zusatz, x.menge])).toEqual([
@@ -148,7 +148,7 @@ describe('Guthaben aus DokuMe', () => {
 
 describe('Daten von der Browser-Erweiterung (kein DokuMe-Aufruf im Server)', () => {
   it('App liefert Mitglieder + Guthaben → Import ohne Aufruf an DokuMe; ohne profil oder Daten → 400', async () => {
-    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
     const vorher = aufrufe.length;
     const r = await imp({
       verein_id: verein, profil: 55758,
@@ -165,7 +165,7 @@ describe('Daten von der Browser-Erweiterung (kein DokuMe-Aufruf im Server)', () 
 
 describe('DokuMe-Vereinsnummer am Verein (vereine.dokume_profil)', () => {
   it('der erste Import verknüpft; Apps lesen sie über GET /v2/dokume/verein; ein anderer DokuMe-Verein → 409', async () => {
-    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+    const appTok = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
     const v = await t.api('GET', `/v2/dokume/verein?verein_id=${verein}`, undefined, appTok);
     expect(v.status).toBe(200);
     expect(v.body).toMatchObject({ verein_id: verein, dokume_profil: 55758 }); // aus den Importen oben

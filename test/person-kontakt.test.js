@@ -27,14 +27,14 @@ const imVerein = (method, token, v, payload, ifMatch) => t.app.inject({
   headers: { authorization: `Bearer ${token}`, ...(v ? { 'x-verein': v } : {}), ...(ifMatch ? { 'if-match': `"${ifMatch}"` } : {}) },
 }).then((r) => ({ status: r.statusCode, body: r.json(), etag: r.headers.etag }));
 const lesen = (token, v) => imVerein('GET', token, v);
-const version = async () => (await q('select change_seq from personen where id = $1', [lena]))[0].change_seq;
+const version = async () => (await q('select aenderungs_nr from personen where id = $1', [lena]))[0].aenderungs_nr;
 const aendern = async (token, v, payload = { email: 'neu@example.org' }, seq) => imVerein('PATCH', token, v, payload, seq ?? await version());
 
 it('der Heimatverein ändert; beide Vereine sehen die Änderung, auch unter /v1', async () => {
   const admin = await tok('admin1');
   const r = await aendern(admin, jc, { email: 'neu@example.org', ort: null });
   expect(r).toMatchObject({ status: 200, body: { email: 'neu@example.org', ort: null } });
-  expect(r.etag).toBe(`"${r.body.change_seq}"`);
+  expect(r.etag).toBe(`"${r.body.aenderungs_nr}"`);
   expect((await lesen(await tok('trainer1'), b)).body.email).toBe('neu@example.org');
   expect((await q('select distinct email from mitglieder where person_id = $1', [lena]))).toEqual([{ email: 'neu@example.org' }]);
 });

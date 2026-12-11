@@ -32,9 +32,9 @@ const anfrage = async (tok) => {
   return t.api('POST', '/v2/zugehoerigkeiten', { token: code }, tok);
 };
 const zeile = async () => (await q('select * from benutzer_vereine where id = $1', [id]))[0];
-const entscheide = async (entscheidung, extra = {}) => ruf('PATCH', `/${id}`, { entscheidung, ...extra }, { version: (await zeile()).change_seq });
+const entscheide = async (entscheidung, extra = {}) => ruf('PATCH', `/${id}`, { entscheidung, ...extra }, { version: (await zeile()).aenderungs_nr });
 const vereineImToken = async (n) => (await t.login(n)).body.benutzer.vereine.map((v) => v.id);
-const letzterAudit = async () => (await q('select aktion, akteur, alt, neu, grund, ebene_id from audit_log where objekt_id = $1 order by id desc limit 1', [id]))[0];
+const letzterAudit = async () => (await q('select aktion, akteur, alt, neu, grund, ebene_id from protokoll where objekt_id = $1 order by id desc limit 1', [id]))[0];
 
 it('eine Anfrage gibt keine Rechte', async () => {
   const r = await anfrage(await token('schueler1'));
@@ -47,7 +47,7 @@ it('eine Anfrage gibt keine Rechte', async () => {
 
 it('nur der Admin dieses Vereins sieht und entscheidet', async () => {
   expect((await ruf('GET', '?status=angefragt')).body.zugehoerigkeiten).toMatchObject([{ id, benutzername: 'schueler1', status: 'angefragt' }]);
-  const v = (await zeile()).change_seq;
+  const v = (await zeile()).aenderungs_nr;
   expect((await ruf('GET', '', undefined, { tok: anderer, x: null })).status).toBe(404);
   expect((await ruf('PATCH', `/${id}`, { entscheidung: 'freigeben' }, { tok: anderer, version: v, x: null })).status).toBe(404);
   // Admin, aber mit anderem Verein als Kontext
@@ -96,8 +96,8 @@ it('ablehnen, erneut anfragen; unzulässige Übergänge werden abgewiesen', asyn
 });
 
 it('schützt das eigene Konto und Super-Admins', async () => {
-  const eigene = (await q('select id, change_seq from benutzer_vereine where benutzer_id = $1 and verein_id = $2', [await benutzer('admin1'), verein]))[0];
-  expect((await ruf('PATCH', `/${eigene.id}`, { entscheidung: 'entziehen' }, { version: eigene.change_seq })).body.code).toBe('konto_geschuetzt');
+  const eigene = (await q('select id, aenderungs_nr from benutzer_vereine where benutzer_id = $1 and verein_id = $2', [await benutzer('admin1'), verein]))[0];
+  expect((await ruf('PATCH', `/${eigene.id}`, { entscheidung: 'entziehen' }, { version: eigene.aenderungs_nr })).body.code).toBe('konto_geschuetzt');
   await q(`update benutzer set ist_super_admin = true where benutzername = 'eltern1'`);
   expect((await entscheide('freigeben')).body.code).toBe('konto_geschuetzt');
 });

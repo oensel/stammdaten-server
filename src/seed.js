@@ -1,5 +1,5 @@
 // Demo-Daten: ein Verein, Mitglieder und je ein Zugang für Schüler, Trainer, Prüfer, Admin (+ Eltern) – App kyu-manager-pro.
-import { hashSecret } from './passwords.js';
+import { geheimnisHashen } from './passwords.js';
 
 export const DEMO_ZUGAENGE = [
   { benutzername: 'schueler1', rolle: 'mitglied', rechte: [], mitglied: 1, vorname: 'Lena', nachname: 'Schmidt' },
@@ -10,37 +10,39 @@ export const DEMO_ZUGAENGE = [
 ];
 
 /** Dachverband (Wurzel des Verbandsbaums): nötig, damit Vereine aus DokuMe unter ihrem Landesverband angelegt werden können (idempotent). */
-export async function seedDachverband(pool) {
+export async function dachverbandAnlegen(pool) {
   await pool.query(
     `insert into verbaende (name, kurzname, typ) select 'Deutscher Judo-Bund', 'DJB', 'dachverband'
       where not exists (select 1 from verbaende where typ = 'dachverband' and geloescht_am is null)`);
 }
 
 /** Demo-Client-Secret für die Apps setzen (nur wo noch keins gesetzt ist). */
-export async function seedClientSecret(pool, secret) {
+export async function clientGeheimnisSetzen(pool, secret) {
   if (!secret) return;
-  await pool.query(`update anwendungen set client_secret_hash = $1 where client_secret_hash is null`, [await hashSecret(secret)]);
+  await pool.query(`update anwendungen set client_geheimnis_hash = $1 where client_geheimnis_hash is null`, [await geheimnisHashen(secret)]);
 }
 
-/** Demo-Zuordnung für den Abgleich: JC Demo darf von kyu-manager-pro abgeglichen werden (idempotent). */
-export async function seedAnwendungVereine(pool) {
+export const DEMO_ANWENDUNGEN = ['kyu-manager-pro', 'dojo-master-pro', 'hajime-pro'];
+
+/** Demo-Zuordnung für den Abgleich: JC Demo darf von den genannten Apps abgeglichen werden (idempotent). Die Tests geben nur kyu-manager-pro frei. */
+export async function anwendungVereineAnlegen(pool, schluessel = DEMO_ANWENDUNGEN) {
   await pool.query(
     `insert into anwendung_vereine (anwendung_id, verein_id)
-     select a.id, v.id from anwendungen a, vereine v where a.schluessel = 'kyu-manager-pro' and v.name = 'JC Demo'
-     on conflict do nothing`);
+     select a.id, v.id from anwendungen a, vereine v where a.schluessel = any($1::text[]) and v.name = 'JC Demo'
+     on conflict do nothing`, [schluessel]);
 }
 
 /** Demo-Adressen für den App-Umschalter und den Back-Channel-Logout (nur wo noch nichts gesetzt ist). */
-export async function seedAnwendungAdressen(pool) {
+export async function anwendungAdressenAnlegen(pool) {
   await pool.query(
     `update anwendungen set url = coalesce(url, 'http://localhost:5173'), backchannel_url = coalesce(backchannel_url, 'http://127.0.0.1:3000/api/auth/backchannel-logout')
       where schluessel = 'kyu-manager-pro'`);
 }
 
-export async function seedDemo(pool, passwort) {
+export async function demoAnlegen(pool, passwort) {
   const vorhanden = (await pool.query(`select id from vereine where name = 'JC Demo'`)).rows[0];
   if (vorhanden) return { uebersprungen: true };
-  const hash = await hashSecret(passwort);
+  const hash = await geheimnisHashen(passwort);
   const c = await pool.connect();
   try {
     await c.query('begin');

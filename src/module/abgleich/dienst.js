@@ -1,5 +1,5 @@
 import { lesetx } from '../../db.js';
-import { conflict, notFound } from '../../errors.js';
+import { konfliktFehler, nichtGefundenFehler } from '../../errors.js';
 import { sha256 } from '../../passwords.js';
 import * as graduierung from '../graduierung/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
@@ -22,7 +22,7 @@ const FELDER = ['personen', 'mitgliedschaften', 'gruppen', 'mitglied_gruppen', '
  * Schreibtransaktionen kommen im nächsten Abruf, keine geht verloren. Cursor ist die Transaktionsnummer, Antwort enthält nur die Schnittmenge aus App-Obergrenze und angefragten Feldern.
  */
 export async function abgleichLesen(ctx, db, { seit = null, limit = 500 }) {
-  if (ctx.benutzer || !ctx.rechte.app_scopes) throw notFound();
+  if (ctx.benutzer || !ctx.rechte.app_scopes) throw nichtGefundenFehler();
   const scopes = ctx.rechte.app_scopes;
   const vereine = ctx.rechte.anwendung_vereine;
   const arten = ctx.rechte.lizenz_arten ?? null;
@@ -31,10 +31,10 @@ export async function abgleichLesen(ctx, db, { seit = null, limit = 500 }) {
     let von = '0';
     if (seit) {
       von = leseStand(seit, hash);
-      if (von === null) throw conflict('Der Abgleich muss neu gestartet werden (Stand ungültig oder Obergrenze der Anwendung geändert)', 'abgleich_neu_starten');
+      if (von === null) throw konfliktFehler('Der Abgleich muss neu gestartet werden (Stand ungültig oder Obergrenze der Anwendung geändert)', 'abgleich_neu_starten');
     }
     const bis = await daten.obergrenze(c);
-    if (BigInt(von) > BigInt(bis)) throw conflict('Der Stand liegt in der Zukunft – Abgleich neu starten', 'abgleich_neu_starten');
+    if (BigInt(von) > BigInt(bis)) throw konfliktFehler('Der Stand liegt in der Zukunft – Abgleich neu starten', 'abgleich_neu_starten');
     const holen = async (obergrenze, max) => {
       const a = { cursor: von, grenze: obergrenze, limit: max, vereine, scopes, lizenz_arten: arten };
       const antwort = vereine.length ? { ...await personen.aenderungenSeit(ctx, c, a) } : { personen: [], mitgliedschaften: [], gruppen: [], mitglied_gruppen: [] };

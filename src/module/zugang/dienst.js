@@ -1,6 +1,6 @@
 import { inTransaktion } from '../../db.js';
-import { badRequest, conflict, fehler, notFound, tooMany, unauthorized } from '../../errors.js';
-import { hashSecret, neueBackupCodes, neuesGeheimnis, neuesToken, otpauthUri, pruefeCode, pruefeNeuesPasswort, sha256, startpasswort, verifyDummy, verifySecret } from '../../passwords.js';
+import { ungueltigFehler, konfliktFehler, fehler, nichtGefundenFehler, zuVieleFehler, nichtAngemeldetFehler } from '../../errors.js';
+import { geheimnisHashen, neueErsatzCodes, neuesGeheimnis, neuesToken, otpauthUri, pruefeCode, pruefeNeuesPasswort, sha256, startpasswort, attrappePruefen, geheimnisPruefen } from '../../passwords.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { beendeDirektrechte, ladeVerbandsrollen, verlangeAuf, wirksameBerechtigungen } from '../rechte/dienst.js';
@@ -12,14 +12,14 @@ const MAX_OFFEN = 100; // offene Anfragen je Verein: begrenzt Missbrauch eines w
 /** Prüft den QR-Code in der Transaktion; liefert die Verein-ID. Unbekannt, abgelaufen und widerrufen sehen gleich aus. */
 async function pruefeQr(ctx, c, token) {
   const qr = await daten.qrGueltig(c, { hash: sha256(token), jetzt: ctx.jetzt });
-  if (!qr) throw notFound('QR-Code ungültig oder abgelaufen');
-  if (await daten.offeneAnfragen(c, qr.verein_id) >= MAX_OFFEN) throw tooMany('Zu viele offene Anfragen in diesem Verein');
+  if (!qr) throw nichtGefundenFehler('QR-Code ungültig oder abgelaufen');
+  if (await daten.offeneAnfragen(c, qr.verein_id) >= MAX_OFFEN) throw zuVieleFehler('Zu viele offene Anfragen in diesem Verein');
   return qr.verein_id;
 }
 
 async function anfrageAnlegen(ctx, c, { benutzer_id, verein_id }) {
   const neu = await daten.anfragen(c, { benutzerId: benutzer_id, vereinId: verein_id });
-  if (!neu) throw conflict('Die Zugehörigkeit besteht oder ist schon angefragt', 'zugehoerigkeit_vorhanden');
+  if (!neu) throw konfliktFehler('Die Zugehörigkeit besteht oder ist schon angefragt', 'zugehoerigkeit_vorhanden');
   await beendeDirektrechte(ctx, c, { benutzer_id, verein_id });
   await daten.mitgliedsbezuegeBeenden(c, { benutzerId: benutzer_id, vereinId: verein_id, jetzt: ctx.jetzt });
   const n = await daten.benutzerName(c, benutzer_id);
@@ -36,13 +36,13 @@ export const zugehoerigkeitAnfragen = (ctx, db, { token }) => inTransaktion(db, 
 
 /** Wie zugehoerigkeitAnfragen, für Konten ohne freigegebenen Verein: mit Passwort statt Token, stellt keine Sitzung aus. */
 export async function anfragenMitPasswort(ctx, db, { token, benutzername, passwort, cfg }) {
-  const falsch = () => unauthorized('Benutzername oder Passwort falsch', 'anmeldung_fehlgeschlagen');
+  const falsch = () => nichtAngemeldetFehler('Benutzername oder Passwort falsch', 'anmeldung_fehlgeschlagen');
   await inTransaktion(db, (c) => pruefeQr(ctx, c, token));
   const konto = await daten.kontoFuerAnmeldung(db, { kennung: benutzername.trim(), jetzt: ctx.jetzt });
   // Super-Admins gehen nicht über diesen Weg: er kennt keinen zweiten Faktor und würde ihr Passwort bestätigen
-  if (!konto || konto.ist_super_admin) { await verifyDummy(passwort); throw falsch(); }
-  if (konto.gesperrt) throw tooMany('Zu viele Fehlversuche – bitte später erneut versuchen');
-  if (!await verifySecret(konto.passwort_hash, passwort)) {
+  if (!konto || konto.ist_super_admin) { await attrappePruefen(passwort); throw falsch(); }
+  if (konto.gesperrt) throw zuVieleFehler('Zu viele Fehlversuche – bitte später erneut versuchen');
+  if (!await geheimnisPruefen(konto.passwort_hash, passwort)) {
     await daten.fehlversuch(db, { id: konto.id, max: cfg.maxFehlversuche, sperreBis: new Date(ctx.jetzt.getTime() + cfg.sperreMinuten * 60_000) });
     throw falsch();
   }
@@ -61,7 +61,7 @@ export async function registrieren(ctx, db, { token, benutzername, vorname, nach
   if (nurDokume) throw fehler(410, 'Neue Konten entstehen nur über die Registrierung mit DokuMe', 'registrierung_nur_dokume');
   pruefeNeuesPasswort(passwort, benutzername);
   await inTransaktion(db, (c) => pruefeQr(ctx, c, token)); // vor dem teuren Hash
-  const hash = await hashSecret(passwort);
+  const hash = await geheimnisHashen(passwort);
   try {
     return await inTransaktion(db, async (c) => {
       const verein_id = await pruefeQr(ctx, c, token);
@@ -70,7 +70,7 @@ export async function registrieren(ctx, db, { token, benutzername, vorname, nach
       return { benutzer_id: id, verein_id, status };
     });
   } catch (e) {
-    if (e.constraint === 'benutzer_benutzername_uq') throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
+    if (e.constraint === 'benutzer_benutzername_uq') throw konfliktFehler('Benutzername schon vergeben', 'schon_vorhanden');
     throw e;
   }
 }
@@ -81,7 +81,7 @@ export async function qrCodeAnlegen(ctx, db, { verein_id, gueltig_tage = 90 }) {
     const token = neuesToken();
     const ablauf = new Date(ctx.jetzt.getTime() + gueltig_tage * 86_400_000);
     const qr = await daten.qrAnlegen(c, { vereinId: verein_id, hash: sha256(token), von: ctx.benutzer.id, jetzt: ctx.jetzt, ablauf }).catch((e) => {
-      throw e.constraint === 'qr_verein_aufgeloest' ? conflict('Der Verein ist aufgelöst', 'verein_aufgeloest') : e;
+      throw e.constraint === 'qr_verein_aufgeloest' ? konfliktFehler('Der Verein ist aufgelöst', 'verein_aufgeloest') : e;
     });
     return { ...qr, token }; // nur hier im Klartext; den QR-Code zeichnet die Oberfläche
   });
@@ -95,7 +95,7 @@ export async function qrCodesLesen(ctx, db, { verein_id }) {
 export async function qrCodeWiderrufen(ctx, db, { verein_id, id }) {
   await verlangeAuf(ctx, db, 'zugehoerigkeit:AENDERN', { vereine: [verein_id] });
   const qr = await daten.qrWiderrufen(db, { id, vereinId: verein_id, jetzt: ctx.jetzt });
-  if (!qr) throw notFound();
+  if (!qr) throw nichtGefundenFehler();
   return qr;
 }
 
@@ -116,10 +116,10 @@ export async function zugehoerigkeitEntscheiden(ctx, db, { verein_id, id, versio
   const [erlaubt, status, aktion] = ENTSCHEIDUNGEN[entscheidung];
   return inTransaktion(db, async (c) => {
     const alt = await daten.sperren(c, { id, vereinId: verein_id });
-    if (!alt) throw notFound();
-    if (alt.change_seq !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
-    if (alt.benutzer_id === ctx.benutzer.id || alt.ist_super_admin) throw conflict('Dieses Konto ist geschützt', 'konto_geschuetzt');
-    if (!erlaubt.includes(alt.status)) throw conflict('In diesem Status nicht möglich', 'status_unzulaessig');
+    if (!alt) throw nichtGefundenFehler();
+    if (alt.aenderungs_nr !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
+    if (alt.benutzer_id === ctx.benutzer.id || alt.ist_super_admin) throw konfliktFehler('Dieses Konto ist geschützt', 'konto_geschuetzt');
+    if (!erlaubt.includes(alt.status)) throw konfliktFehler('In diesem Status nicht möglich', 'status_unzulaessig');
     // Freigabe gibt immer nur Mitglied; weitere Rechte vergibt der Admin danach ausdrücklich
     await beendeDirektrechte(ctx, c, { benutzer_id: alt.benutzer_id, verein_id });
     const neu = await daten.entscheiden(c, { id, status, rolle: 'mitglied', von: ctx.benutzer.id, jetzt: ctx.jetzt });
@@ -152,20 +152,20 @@ export async function ichLesen(ctx, db) {
 // ---- Zweiter Faktor des Super-Admins (Story 2.9, NFR-16) ----
 export const mfaBenutzerLesen = (ctx, db, { id }) => daten.mfaBenutzer(db, { id, jetzt: ctx.jetzt });
 
-/** Gültiger Code (TOTP, jeder Zeitschritt nur einmal) oder unbenutzter Backup-Code, der dabei verbraucht wird. */
+/** Gültiger Code (TOTP, jeder Zeitschritt nur einmal) oder unbenutzter Ersatzcode, der dabei verbraucht wird. */
 export async function zweitenFaktorPruefen(ctx, db, { id, eingabe, entschluesseln }) {
   const roh = eingabe ? await daten.totpGeheimnisLesen(db, id) : null;
   if (!roh) return false;
   const schritt = pruefeCode(entschluesseln(roh), eingabe, ctx.jetzt);
   if (schritt !== null) return daten.totpSchrittVerbrauchen(db, { id, schritt });
-  return daten.backupCodeVerbrauchen(db, { id, hash: sha256(eingabe.trim().toLowerCase()), jetzt: ctx.jetzt });
+  return daten.ersatzCodeVerbrauchen(db, { id, hash: sha256(eingabe.trim().toLowerCase()), jetzt: ctx.jetzt });
 }
 
-/** Neue Backup-Codes; die alten verfallen sofort. Nur im Klartext in der Antwort. */
-export async function backupCodesErneuern(ctx, db, { id }) {
-  const codes = neueBackupCodes();
+/** Neue Ersatzcodes; die alten verfallen sofort. Nur im Klartext in der Antwort. */
+export async function ersatzCodesErneuern(ctx, db, { id }) {
+  const codes = neueErsatzCodes();
   await inTransaktion(db, async (c) => {
-    await daten.backupCodesErsetzen(c, { id, hashes: codes.map(sha256) });
+    await daten.ersatzCodesErsetzen(c, { id, hashes: codes.map(sha256) });
     await daten.sperreAufheben(c, id);
   });
   return codes;
@@ -177,16 +177,16 @@ export async function totpEinrichten(ctx, db, { id, benutzername, verschluesseln
   return { geheimnis, otpauth_uri: otpauthUri(geheimnis, benutzername, 'Stammdaten') };
 }
 
-/** Prüft den Bestätigungscode; bei Erfolg aktiv, mit zehn Backup-Codes (nur hier im Klartext). Sonst null (Aufrufer zählt den Fehlversuch). */
+/** Prüft den Bestätigungscode; bei Erfolg aktiv, mit zehn Ersatzcodes (nur hier im Klartext). Sonst null (Aufrufer zählt den Fehlversuch). */
 export async function totpBestaetigen(ctx, db, { id, eingabe, entschluesseln }) {
   const roh = await daten.totpGeheimnisLesen(db, id);
-  if (!roh) throw conflict('Zuerst die Einrichtung starten', 'einrichtung_nicht_gestartet');
+  if (!roh) throw konfliktFehler('Zuerst die Einrichtung starten', 'einrichtung_nicht_gestartet');
   const schritt = pruefeCode(entschluesseln(roh), eingabe, ctx.jetzt);
   if (schritt === null) return null;
-  const codes = neueBackupCodes();
+  const codes = neueErsatzCodes();
   await inTransaktion(db, async (c) => {
-    if (!await daten.totpAktivieren(c, { id, schritt, wert: roh, jetzt: ctx.jetzt })) throw conflict('Die Einrichtung wurde inzwischen geändert', 'zweiter_faktor_vorhanden');
-    await daten.backupCodesErsetzen(c, { id, hashes: codes.map(sha256) });
+    if (!await daten.totpAktivieren(c, { id, schritt, wert: roh, jetzt: ctx.jetzt })) throw konfliktFehler('Die Einrichtung wurde inzwischen geändert', 'zweiter_faktor_vorhanden');
+    await daten.ersatzCodesErsetzen(c, { id, hashes: codes.map(sha256) });
     await daten.sperreAufheben(c, id);
   });
   return codes;
@@ -197,13 +197,13 @@ export async function totpBestaetigen(ctx, db, { id, eingabe, entschluesseln }) 
 export async function kontoFuerPersonAnlegen(ctx, c, { benutzername, vorname, nachname, verein_id, mitglied_id }) {
   const start = startpasswort();
   try {
-    const { id } = await daten.kontoAnlegen(c, { benutzername, vorname, nachname, hash: await hashSecret(start), von: ctx.benutzer.id });
+    const { id } = await daten.kontoAnlegen(c, { benutzername, vorname, nachname, hash: await geheimnisHashen(start), von: ctx.benutzer.id });
     const z = await daten.zugehoerigkeitAnlegen(c, { benutzerId: id, vereinId: verein_id, mitgliedId: mitglied_id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
     await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'vereinszugehoerigkeit', objekt_id: z.id, neu: { benutzer_id: id, verein_id, rolle: 'mitglied', status: 'freigegeben' } });
     return { benutzer_id: id, benutzername, startpasswort: start };
   } catch (e) {
-    if (e.constraint === 'benutzer_benutzername_uq') throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
-    if (e.code === '23505') throw conflict('Diese Person hat schon ein Konto', 'konto_vorhanden');
+    if (e.constraint === 'benutzer_benutzername_uq') throw konfliktFehler('Benutzername schon vergeben', 'schon_vorhanden');
+    if (e.code === '23505') throw konfliktFehler('Diese Person hat schon ein Konto', 'konto_vorhanden');
     throw e;
   }
 }
@@ -221,7 +221,7 @@ export const sichereAdressen = (ctx, c, { benutzer_ids }) => daten.sichereAdress
 export async function bestaetigungAnlegen(ctx, c, { benutzer_id, person = null, adresse = null, ueber_eltern = false }) {
   const token = neuesToken();
   await daten.kontoSperren(c, benutzer_id);
-  if (await daten.bestaetigungenSeit(c, { id: benutzer_id, seit: new Date(ctx.jetzt.getTime() - 3_600_000) }) >= 3) throw tooMany('Zu viele Bestätigungslinks – bitte später erneut');
+  if (await daten.bestaetigungenSeit(c, { id: benutzer_id, seit: new Date(ctx.jetzt.getTime() - 3_600_000) }) >= 3) throw zuVieleFehler('Zu viele Bestätigungslinks – bitte später erneut');
   await daten.bestaetigungAnlegen(c, {
     id: benutzer_id, hash: sha256(token), jetzt: ctx.jetzt, ablauf: new Date(ctx.jetzt.getTime() + 48 * 3_600_000),
     personId: person?.id ?? null, personSeit: person?.seit ?? null, adresse, ueberEltern: ueber_eltern,
@@ -231,12 +231,12 @@ export async function bestaetigungAnlegen(ctx, c, { benutzer_id, person = null, 
 
 /** Öffentlich: der Link beweist den Zugang zur Adresse. Das neue Passwort löst das dem Vergebenden bekannte ab, alle Sitzungen enden. */
 export async function kontoBestaetigen(ctx, db, { token, passwort_neu, sitzungenBeenden }) {
-  const ungueltig = () => notFound('Link ungültig oder abgelaufen');
+  const ungueltig = () => nichtGefundenFehler('Link ungültig oder abgelaufen');
   const hash = sha256(token);
   const konto = await daten.bestaetigungKonto(db, { hash, jetzt: ctx.jetzt });
   if (!konto) throw ungueltig();
   pruefeNeuesPasswort(passwort_neu, konto.benutzername); // vor dem Verbrauchen: Tippfehler kosten den Link nicht
-  const passwort = await hashSecret(passwort_neu);
+  const passwort = await geheimnisHashen(passwort_neu);
   return inTransaktion(db, async (c) => {
     const b = await daten.bestaetigungVerbrauchen(c, { hash, jetzt: ctx.jetzt });
     if (!b || (b.person_id && !await daten.personEinloesen(c, { personId: b.person_id, seit: b.person_seit }))) throw ungueltig();
@@ -263,7 +263,7 @@ async function schreibeA(db, fn) {
     throw v ? fehler(...v) : e;
   }
 }
-const nurSuperAdmin = (ctx) => { if (!ctx.rechte.super_admin || ctx.rechte.geraet) throw notFound(); };
+const nurSuperAdmin = (ctx) => { if (!ctx.rechte.super_admin || ctx.rechte.geraet) throw nichtGefundenFehler(); };
 const anwendungSicht = (a) => { const { id, ...rest } = a; return rest; };
 
 export async function anwendungenLesen(ctx, db) {
@@ -275,16 +275,16 @@ export async function anwendungenLesen(ctx, db) {
 export const anwendungAnlegen = (ctx, db, { schluessel, name, scopes = [], client_scopes = [], lizenz_arten = null, redirect_uris = [], port = null, url = null }) => schreibeA(db, async (c) => {
   nurSuperAdmin(ctx);
   const secret = neuesToken();
-  await daten.anwendungAnlegen(c, { schluessel, name, secretHash: await hashSecret(secret), scopes, clientScopes: client_scopes, lizenzArten: lizenz_arten, redirectUris: redirect_uris, port, url });
+  await daten.anwendungAnlegen(c, { schluessel, name, geheimnisHash: await geheimnisHashen(secret), scopes, clientScopes: client_scopes, lizenzArten: lizenz_arten, redirectUris: redirect_uris, port, url });
   const neu = anwendungSicht(await daten.anwendungLesen(c, schluessel));
   await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'anwendung', neu });
-  return { ...neu, client_secret: secret };
+  return { ...neu, client_geheimnis: secret };
 });
 
 export const anwendungAendern = (ctx, db, { schluessel, aenderung }) => schreibeA(db, async (c) => {
   nurSuperAdmin(ctx);
   const alt = await daten.anwendungSperren(c, schluessel);
-  if (!alt) throw notFound();
+  if (!alt) throw nichtGefundenFehler();
   const n = { ...alt, ...aenderung };
   await daten.anwendungAendern(c, { schluessel, name: n.name, scopes: n.scopes, clientScopes: n.client_scopes, lizenzArten: n.lizenz_arten, redirectUris: n.redirect_uris, port: n.port, url: n.url, aktiv: n.aktiv, jetzt: ctx.jetzt });
   const neu = anwendungSicht(await daten.anwendungLesen(c, schluessel));
@@ -296,7 +296,7 @@ export const anwendungAendern = (ctx, db, { schluessel, aenderung }) => schreibe
 export const freigabeSetzen = (ctx, db, { schluessel, verein_id, freigeben }) => schreibeA(db, async (c) => {
   nurSuperAdmin(ctx);
   const a = await daten.anwendungSperren(c, schluessel);
-  if (!a) throw notFound();
+  if (!a) throw nichtGefundenFehler();
   const geaendert = freigeben ? await daten.freigabeSetzen(c, { anwendungId: a.id, vereinId: verein_id }) : await daten.freigabeEntfernen(c, { anwendungId: a.id, vereinId: verein_id });
   if (geaendert) {
     await audit.schreiben(ctx, c, { aktion: freigeben ? 'recht_vergeben' : 'recht_entzogen', objekt_art: 'anwendung_freigabe', objekt_id: a.id, [freigeben ? 'neu' : 'alt']: { anwendung: schluessel, verein_id } });
@@ -315,13 +315,13 @@ const regAufraeumen = (jetzt) => { for (const [k, r] of registrierungen) if (r.b
 export async function registrierungStarten(ctx, db, { anwendung, benutzername, passwort }) {
   const jetzt = ctx.jetzt.getTime();
   regAufraeumen(jetzt);
-  if (registrierungen.size >= REG_MAX) throw tooMany('Zu viele offene Registrierungen – bitte später erneut');
+  if (registrierungen.size >= REG_MAX) throw zuVieleFehler('Zu viele offene Registrierungen – bitte später erneut');
   pruefeNeuesPasswort(passwort, benutzername);
   const anw = await daten.anwendungLesen(db, anwendung);
-  if (!anw || anw.aktiv === false) throw notFound('Anwendung unbekannt');
-  if (await daten.kontoFuerAnmeldung(db, { kennung: benutzername.trim(), jetzt: ctx.jetzt })) throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
+  if (!anw || anw.aktiv === false) throw nichtGefundenFehler('Anwendung unbekannt');
+  if (await daten.kontoFuerAnmeldung(db, { kennung: benutzername.trim(), jetzt: ctx.jetzt })) throw konfliktFehler('Benutzername schon vergeben', 'schon_vorhanden');
   const auftrag = neuesToken();
-  registrierungen.set(sha256(auftrag), { anwendung, benutzername: benutzername.trim(), hash: await hashSecret(passwort), bis: jetzt + REG_MS });
+  registrierungen.set(sha256(auftrag), { anwendung, benutzername: benutzername.trim(), hash: await geheimnisHashen(passwort), bis: jetzt + REG_MS });
   return { auftrag, gueltig_bis: new Date(jetzt + REG_MS).toISOString() };
 }
 
@@ -359,20 +359,20 @@ export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine
   const schluessel = sha256(auftrag);
   const r = registrierungen.get(schluessel);
   if (!r || r.ergebnis) throw fehler(403, 'Registrierung ungültig oder abgelaufen – bitte in der App neu starten', 'auftrag_ungueltig');
-  if (r.art === 'passwort_reset') return dokumeResetBeantragen(ctx, db, { r, dokumeId: String(person.dokume_benutzer_id), ...umgebung });
+  if (r.art === 'passwort_zuruecksetzen') return dokumeZuruecksetzenBeantragen(ctx, db, { r, dokumeId: String(person.dokume_benutzer_id), ...umgebung });
   if (!vereine) {
-    if (!verein || administrator === undefined) throw badRequest('Vereine fehlen', 'vereine_fehlen');
+    if (!verein || administrator === undefined) throw ungueltigFehler('Vereine fehlen', 'vereine_fehlen');
     vereine = [{ ...verein, administrator }];
   }
   const profile = new Set();
   vereine = vereine.filter((v) => !profile.has(v.profil) && profile.add(v.profil));
   stammverein ??= vereine[0].profil;
-  if (!profile.has(stammverein)) throw badRequest('Der Stammverein muss einer der übernommenen Vereine sein', 'stammverein_ungueltig');
+  if (!profile.has(stammverein)) throw ungueltigFehler('Der Stammverein muss einer der übernommenen Vereine sein', 'stammverein_ungueltig');
   const imKonto = new Set(konto_vereine.map((v) => v.profil));
-  if (vereine.some((v) => !imKonto.has(v.profil))) throw conflict('Dieser DokuMe-Verein gehört nicht zu deinem DokuMe-Konto', 'dokume_verein_fremd');
+  if (vereine.some((v) => !imKonto.has(v.profil))) throw konfliktFehler('Dieser DokuMe-Verein gehört nicht zu deinem DokuMe-Konto', 'dokume_verein_fremd');
   try {
     const ergebnis = await inTransaktion(db, async (c) => {
-      if (await daten.kontoZuDokume(c, String(person.dokume_benutzer_id))) throw conflict('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
+      if (await daten.kontoZuDokume(c, String(person.dokume_benutzer_id))) throw konfliktFehler('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
       const anw = await daten.anwendungLesen(c, r.anwendung);
       const liste = [];
       for (const dv of vereine) {
@@ -413,41 +413,41 @@ export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine
       }),
     };
   } catch (e) {
-    if (e.constraint === 'benutzer_benutzername_uq') throw conflict('Benutzername schon vergeben', 'schon_vorhanden');
-    if (e.constraint === 'benutzer_dokume_benutzer_id_uq') throw conflict('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
-    if (e.constraint === 'vereine_dokume_profil_eindeutig') throw conflict('Ein Verein wurde gerade registriert – bitte erneut versuchen', 'erneut_versuchen');
+    if (e.constraint === 'benutzer_benutzername_uq') throw konfliktFehler('Benutzername schon vergeben', 'schon_vorhanden');
+    if (e.constraint === 'benutzer_dokume_benutzer_id_uq') throw konfliktFehler('Für dieses DokuMe-Konto gibt es schon ein Konto – bitte anmelden', 'konto_vorhanden');
+    if (e.constraint === 'vereine_dokume_profil_eindeutig') throw konfliktFehler('Ein Verein wurde gerade registriert – bitte erneut versuchen', 'erneut_versuchen');
     throw e;
   }
 }
 
 // ---- Passwort vergessen über DokuMe (zweiter Weg neben /auth/passwort-vergessen) ----
 // Die DokuMe-Identität stellt dieselbe Strecke fest wie die Registrierung: Auftrag → Browser-Erweiterung → POST /v2/registrierung/dokume.
-// Der Server kann sie nicht kryptografisch prüfen; deshalb wirkt das neue Passwort erst nach cfg.dokumeResetStunden, das alte gilt
+// Der Server kann sie nicht kryptografisch prüfen; deshalb wirkt das neue Passwort erst nach cfg.dokumeZuruecksetzenStunden, das alte gilt
 // bis dahin, und der Besitzer bekommt sofort eine Mail mit Abbruch-Link. Antworten sind für jede DokuMe-ID gleich (verraten kein Konto).
-const RESET_JE_TAG = 3; // Anträge je Konto in 24 h; darüber wird still nichts angelegt
+const ZURUECKSETZEN_JE_TAG = 3; // Anträge je Konto in 24 h; darüber wird still nichts angelegt
 
 /** Startet den DokuMe-Weg: prüft das neue Passwort, legt es gehasht im (Speicher-)Auftrag ab. Konto unbekannt bis zur Erweiterung. */
-export async function passwortResetStarten(ctx, db, { passwort }) {
+export async function passwortZuruecksetzenStarten(ctx, db, { passwort }) {
   const jetzt = ctx.jetzt.getTime();
   regAufraeumen(jetzt);
-  if (registrierungen.size >= REG_MAX) throw tooMany('Zu viele offene Anfragen – bitte später erneut');
+  if (registrierungen.size >= REG_MAX) throw zuVieleFehler('Zu viele offene Anfragen – bitte später erneut');
   pruefeNeuesPasswort(passwort, null);
   const auftrag = neuesToken();
-  registrierungen.set(sha256(auftrag), { art: 'passwort_reset', hash: await hashSecret(passwort), bis: jetzt + REG_MS });
+  registrierungen.set(sha256(auftrag), { art: 'passwort_zuruecksetzen', hash: await geheimnisHashen(passwort), bis: jetzt + REG_MS });
   return { auftrag, gueltig_bis: new Date(jetzt + REG_MS).toISOString() };
 }
 
 const berlin = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 export const zeitBerlin = (d) => `${berlin.format(d)} Uhr`;
 
-async function dokumeResetBeantragen(ctx, db, { r, dokumeId, cfg, konten }) {
-  const wirksamAb = new Date(ctx.jetzt.getTime() + cfg.dokumeResetStunden * 3600_000);
-  const ergebnis = { passwort_reset: true, wirksam_ab: wirksamAb.toISOString() };
+async function dokumeZuruecksetzenBeantragen(ctx, db, { r, dokumeId, cfg, konten }) {
+  const wirksamAb = new Date(ctx.jetzt.getTime() + cfg.dokumeZuruecksetzenStunden * 3600_000);
+  const ergebnis = { passwort_zuruecksetzen: true, wirksam_ab: wirksamAb.toISOString() };
   r.ergebnis = ergebnis; // Auftrag verbraucht; gleiche Antwort mit und ohne passendes Konto
   const mail = await inTransaktion(db, async (c) => {
-    const k = await daten.kontoFuerDokumeReset(c, dokumeId);
+    const k = await daten.kontoFuerDokumeZuruecksetzen(c, dokumeId);
     if (!k) return null;
-    if (await daten.dokumeAntraegeSeit(c, { id: k.id, seit: new Date(ctx.jetzt.getTime() - 24 * 3600_000) }) >= RESET_JE_TAG) return null;
+    if (await daten.dokumeAntraegeSeit(c, { id: k.id, seit: new Date(ctx.jetzt.getTime() - 24 * 3600_000) }) >= ZURUECKSETZEN_JE_TAG) return null;
     const a = await daten.dokumeAntragAnlegen(c, { id: k.id, hash: r.hash, jetzt: ctx.jetzt, wirksamAb });
     if (!k.email) return null;
     const token = neuesToken();
@@ -465,7 +465,7 @@ für das Konto „${mail.benutzername}“ wurde über DokuMe ein neues Passwort 
 
 Warst du das nicht? Dann brich die Änderung hier ab:
 
-${konten.link('dokume-reset-abbrechen', mail.token)}
+${konten.link('dokume-zuruecksetzen-abbrechen', mail.token)}
 
 `
           + 'Ändere danach am besten auch dein Passwort bei DokuMe.',
@@ -480,10 +480,10 @@ ${konten.link('dokume-reset-abbrechen', mail.token)}
 }
 
 /** Abbruch per Link aus der Mail: verwirft den offenen Antrag; das alte Passwort bleibt. */
-export async function dokumeResetAbbrechen(ctx, db, { token }) {
+export async function dokumeZuruecksetzenAbbrechen(ctx, db, { token }) {
   return inTransaktion(db, async (c) => {
     const id = await daten.abbruchLinkVerbrauchen(c, { hash: sha256(token), jetzt: ctx.jetzt });
-    if (!id) throw unauthorized('Link ungültig oder abgelaufen', 'link_ungueltig');
+    if (!id) throw nichtAngemeldetFehler('Link ungültig oder abgelaufen', 'link_ungueltig');
     return { ok: true, abgebrochen: (await daten.dokumeAntragAbbrechen(c, { id, jetzt: ctx.jetzt })) > 0 };
   });
 }
@@ -493,7 +493,7 @@ export async function dokumeResetAbbrechen(ctx, db, { token }) {
  * zurück, alle Sitzungen beenden. Liefert [{ benutzer_id, sids }] für den Back-Channel. Läuft im Web-Prozess, weil nur dort der
  * Back-Channel-Logout an die Apps verschickt wird.
  */
-export async function dokumeResetAktivieren(ctx, db, { kennung = null, sitzungenBeenden }) {
+export async function dokumeZuruecksetzenAktivieren(ctx, db, { kennung = null, sitzungenBeenden }) {
   return inTransaktion(db, async (c) => {
     const faellig = await daten.dokumeFaelligeAktivieren(c, { jetzt: ctx.jetzt, kennung });
     const aus = [];
@@ -504,3 +504,6 @@ export async function dokumeResetAktivieren(ctx, db, { kennung = null, sitzungen
     return aus;
   });
 }
+
+/** App-Umschalter (öffentlich): aktive Apps mit Startadresse → [{ schluessel, name, url, symbol }] (docs/sso-entscheidung.md 3). */
+export const umschalterLesen = (_ctx, db) => daten.umschalterLesen(db);

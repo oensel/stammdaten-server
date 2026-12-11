@@ -1,14 +1,14 @@
 const eine = async (db, sql, p) => (await db.query(sql, p)).rows[0];
 
 // ---- Schlüssel ----
-export const schluesselAktiv = (db) => eine(db, `select kid, oeffentlich, privat_enc, symmetrisch_enc from judopass_schluessel where status = 'aktiv'`);
-export const schluesselAlle = async (db) => (await db.query('select kid, oeffentlich, symmetrisch_enc, status, erstellt_am from judopass_schluessel order by erstellt_am, kid')).rows;
-export const schluesselAnlegen = (db, s) => db.query('insert into judopass_schluessel (kid, oeffentlich, privat_enc, symmetrisch_enc) values ($1,$2,$3,$4)', [s.kid, s.oeffentlich, s.privatEnc, s.symEnc]);
+export const schluesselAktiv = (db) => eine(db, `select kid, oeffentlich, privat_verschluesselt, symmetrisch_verschluesselt from judopass_schluessel where status = 'aktiv'`);
+export const schluesselAlle = async (db) => (await db.query('select kid, oeffentlich, symmetrisch_verschluesselt, status, erstellt_am from judopass_schluessel order by erstellt_am, kid')).rows;
+export const schluesselAnlegen = (db, s) => db.query('insert into judopass_schluessel (kid, oeffentlich, privat_verschluesselt, symmetrisch_verschluesselt) values ($1,$2,$3,$4)', [s.kid, s.oeffentlich, s.privatEnc, s.symEnc]);
 export const schluesselRotieren = (db) => db.query(`update judopass_schluessel set status = 'rotiert' where status = 'aktiv'`);
 export const schluesselAnzahl = async (db) => (await eine(db, 'select count(*)::int n from judopass_schluessel')).n;
 
 // ---- Anträge ----
-const ANTRAG = 'a.id, a.person_id, a.verein_id, a.art, a.status, a.daten, a.stand, a.jahr, a.grund, a.gestellt_von, a.entschieden_am, a.erstellt_am, a.change_seq';
+const ANTRAG = 'a.id, a.person_id, a.verein_id, a.art, a.status, a.daten, a.stand, a.jahr, a.grund, a.gestellt_von, a.entschieden_am, a.erstellt_am, a.aenderungs_nr';
 export const antragAnlegen = (db, a) => eine(db,
   'insert into judopass_antraege (person_id, verein_id, art, daten, stand, jahr, gestellt_von) values ($1,$2,$3,$4,$5,$6,$7) returning id', [a.personId, a.vereinId, a.art, JSON.stringify(a.daten), a.stand, a.jahr, a.von]);
 export const antragLesen = (db, id) => eine(db, `select ${ANTRAG} from judopass_antraege a where a.id = $1`, [id]);

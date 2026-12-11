@@ -13,7 +13,19 @@ const leer = (s) => ({ ...s, type: ['string', 'null'] });
 const KONTAKT = { strasse: leer(text), plz: leer(text), ort: leer(text), land: PERSON.land, email: leer(PERSON.email), telefon: leer(text) };
 const mitId = objekt({ id: uuid }, ['id']);
 
+const NEU = Symbol('neu');
+const APP_GRAD = {
+  verein_id: uuid, mitglied_id: uuid, art: { type: 'string', enum: ['kyu', 'dan'] }, stufe: { type: 'integer', minimum: 1, maximum: 10 },
+  datum, ort: { type: ['string', 'null'], maxLength: 200 }, pruefer: { type: ['string', 'null'], maxLength: 200 },
+};
+
 export default function routen(v2) {
+  // Apps (Client-Credentials) schreiben Graduierungen zurück; Änderungen kommen über /v2/abgleich zurück
+  v2({
+    method: 'POST', url: '/graduierungen', anwendung: true, status: (e) => (e[NEU] ? 201 : 200),
+    schema: { body: objekt(APP_GRAD, ['verein_id', 'mitglied_id', 'art', 'stufe', 'datum']) },
+    handler: async (ctx, db, { body }) => { const r = await dienst.appGraduierungSchreiben(ctx, db, body); return Object.assign(r.graduierung, { [NEU]: r.status === 201 }); },
+  });
   // Personendaten aus Apps (Client-Credentials, Scope mitglieder:abgleich)
   v2({
     method: 'PATCH', url: '/mitglieder/:id', anwendung: true,
@@ -149,24 +161,24 @@ export default function routen(v2) {
     });
   }
 
-  const TRANSFERS = '/vereine/:id/transfers';
-  const mitTransfer = objekt({ id: uuid, transfer_id: uuid }, ['id', 'transfer_id']);
+  const VEREINSWECHSEL_PFAD = '/vereine/:id/vereinswechsel';
+  const mitVereinswechsel = objekt({ id: uuid, vereinswechsel_id: uuid }, ['id', 'vereinswechsel_id']);
   v2({
-    method: 'POST', url: TRANSFERS, status: 201,
+    method: 'POST', url: VEREINSWECHSEL_PFAD, status: 201,
     schema: { params: mitId, body: objekt({ person_id: uuid, nach_verein_id: uuid, wirksam_ab: datum, art: { type: 'string', enum: ['vereinswechsel', 'heimatwechsel'] } }, ['person_id', 'nach_verein_id', 'wirksam_ab']) },
-    handler: (ctx, db, { params, body, konten }) => dienst.transferSenden(ctx, db, { verein_id: params.id, ...body, konten }),
+    handler: (ctx, db, { params, body, konten }) => dienst.vereinswechselSenden(ctx, db, { verein_id: params.id, ...body, konten }),
   });
   v2({
-    method: 'GET', url: TRANSFERS,
+    method: 'GET', url: VEREINSWECHSEL_PFAD,
     schema: { params: mitId, querystring: objekt({ richtung: { type: 'string', enum: ['ausgehend', 'eingehend'] }, status: { type: 'string', enum: ['gesendet', 'angenommen', 'abgelehnt', 'zurueckgezogen', 'vollzogen', 'abgebrochen'] } }, ['richtung']) },
-    handler: (ctx, db, { params, query }) => dienst.transfersLesen(ctx, db, { verein_id: params.id, richtung: query.richtung, status: query.status }),
+    handler: (ctx, db, { params, query }) => dienst.vereinswechselLesen(ctx, db, { verein_id: params.id, richtung: query.richtung, status: query.status }),
   });
   v2({
-    method: 'PATCH', url: `${TRANSFERS}/:transfer_id`, ifMatch: true,
-    schema: { params: mitTransfer, body: objekt({ entscheidung: { type: 'string', enum: ['annehmen', 'ablehnen'] }, reaktivieren: { type: 'boolean' }, grund: { type: 'string', maxLength: 500 } }, ['entscheidung']) },
-    handler: (ctx, db, { params, body, version, konten }) => dienst.transferEntscheiden(ctx, db, { verein_id: params.id, id: params.transfer_id, version, ...body, konten }),
+    method: 'PATCH', url: `${VEREINSWECHSEL_PFAD}/:vereinswechsel_id`, ifMatch: true,
+    schema: { params: mitVereinswechsel, body: objekt({ entscheidung: { type: 'string', enum: ['annehmen', 'ablehnen'] }, reaktivieren: { type: 'boolean' }, grund: { type: 'string', maxLength: 500 } }, ['entscheidung']) },
+    handler: (ctx, db, { params, body, version, konten }) => dienst.vereinswechselEntscheiden(ctx, db, { verein_id: params.id, id: params.vereinswechsel_id, version, ...body, konten }),
   });
-  v2({ method: 'DELETE', url: `${TRANSFERS}/:transfer_id`, schema: { params: mitTransfer }, handler: (ctx, db, { params }) => dienst.transferZurueckziehen(ctx, db, { verein_id: params.id, id: params.transfer_id }) });
+  v2({ method: 'DELETE', url: `${VEREINSWECHSEL_PFAD}/:vereinswechsel_id`, schema: { params: mitVereinswechsel }, handler: (ctx, db, { params }) => dienst.vereinswechselZurueckziehen(ctx, db, { verein_id: params.id, id: params.vereinswechsel_id }) });
 
   // Nur im Verbandskontext des Landesverbands (E70: kein Such-Endpunkt für Vereine)
   const such = { ...text, maxLength: 100 };
@@ -235,5 +247,6 @@ export default function routen(v2) {
     handler: (ctx, db, { params, body }) => dienst.graduierungNacherfassen(ctx, db, { id: params.id, ...body }),
   });
   v2({ method: 'GET', url: '/personen/:id/judopass', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.judopassLesen(ctx, db, { id: params.id }) });
+  v2({ method: 'GET', url: '/vereine/:id/wettkaempfer', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.wettkaempferLesen(ctx, db, { verein_id: params.id }) });
   v2({ method: 'GET', url: '/verbaende/:id/personen', schema: { params: mitId }, handler: (ctx, db, { params }) => dienst.personenImGebiet(ctx, db, { verband_id: params.id }) });
 }

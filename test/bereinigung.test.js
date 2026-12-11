@@ -37,9 +37,9 @@ describe('datenschutz_bereinigen()', () => {
   it('lässt gelöschte Benutzer bestehen und räumt nur ihre Tokens', async () => {
     const [b] = await q(`select id, benutzername, email from benutzer where geloescht_am is null order by benutzername limit 1`);
     const [app] = await q(`select id from anwendungen limit 1`);
-    await q(`insert into refresh_tokens (benutzer_id, anwendung_id, token_hash, laeuft_ab_am)
+    await q(`insert into erneuerungs_tokens (benutzer_id, anwendung_id, token_hash, laeuft_ab_am)
              values ($1, $2, repeat('a', 64), now() + interval '30 days')`, [b.id, app.id]).catch(async (e) => {
-      throw new Error(`refresh_tokens-Spalten prüfen: ${e.message}`);
+      throw new Error(`erneuerungs_tokens-Spalten prüfen: ${e.message}`);
     });
     await q(`update benutzer set geloescht_am = now() - interval '1 year' where id = $1`, [b.id]);
 
@@ -49,15 +49,15 @@ describe('datenschutz_bereinigen()', () => {
     expect(Number(bericht.find((r) => r.bereich === 'papierkorb_tokens').anzahl)).toBeGreaterThanOrEqual(1);
     const [danach] = await q(`select benutzername, email, anonymisiert_am from benutzer where id = $1`, [b.id]);
     expect(danach).toEqual({ benutzername: b.benutzername, email: b.email, anonymisiert_am: null });
-    expect(await q(`select 1 from refresh_tokens where benutzer_id = $1`, [b.id])).toHaveLength(0);
+    expect(await q(`select 1 from erneuerungs_tokens where benutzer_id = $1`, [b.id])).toHaveLength(0);
   });
 
   it('löscht Audit-Einträge nur jenseits der Frist', async () => {
-    await q(`insert into audit_log (zeitpunkt, objekt_art, aktion) values (now() - interval '3 years', 'mitglieder', 'aendern'),
+    await q(`insert into protokoll (zeitpunkt, objekt_art, aktion) values (now() - interval '3 years', 'mitglieder', 'aendern'),
              (now() - interval '1 day', 'mitglieder', 'aendern')`);
     await q('select * from datenschutz_bereinigen()');
-    const rest = await q(`select zeitpunkt from audit_log where zeitpunkt < now() - interval '2 years'`);
+    const rest = await q(`select zeitpunkt from protokoll where zeitpunkt < now() - interval '2 years'`);
     expect(rest).toHaveLength(0);
-    expect((await q(`select 1 from audit_log where zeitpunkt > now() - interval '2 days'`)).length).toBeGreaterThan(0);
+    expect((await q(`select 1 from protokoll where zeitpunkt > now() - interval '2 days'`)).length).toBeGreaterThan(0);
   });
 });

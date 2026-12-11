@@ -23,7 +23,7 @@ const ruf = async (method, url, payload, token = admin, header = {}) => {
 };
 const in_tagen = (n) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 const delegiere = (extra, token = admin) => ruf('POST', '/v2/delegationen', { empfaenger_id: id.schueler1, recht: 'mitglieder:LESEN', verein_id: verein, gueltig_bis: in_tagen(365), ...extra }, token);
-const audit = async (aktion, objekt) => (await t.pool.query('select aktion, grund, alt, neu from audit_log where aktion = $1 and objekt_id = $2', [aktion, objekt])).rows;
+const audit = async (aktion, objekt) => (await t.pool.query('select aktion, grund, alt, neu from protokoll where aktion = $1 and objekt_id = $2', [aktion, objekt])).rows;
 
 describe('Filter enger oder gleich', () => {
   const f = (x) => ({ nur_aktive: false, felder: null, ...x });
@@ -126,8 +126,8 @@ describe('Ablauf, Entzug und verwaiste Delegationen', () => {
     const eigene = async () => (await ruf('GET', `/v2/delegationen?verein_id=${verein}`)).body.delegationen.filter((d) => d.geber_id === id.trainer1);
     expect((await eigene()).length).toBeGreaterThan(0);
     expect((await ruf('GET', `/v2/delegationen?verein_id=${verein}&verwaist=true`)).body.delegationen).toEqual([]);
-    const z = (await t.pool.query('select id, change_seq from benutzer_vereine where benutzer_id = $1 and verein_id = $2', [id.trainer1, verein])).rows[0];
-    expect((await ruf('PATCH', `/v2/vereine/${verein}/zugehoerigkeiten/${z.id}`, { entscheidung: 'entziehen', grund: 'Austritt' }, admin, { 'if-match': `"${z.change_seq}"` })).status).toBe(200);
+    const z = (await t.pool.query('select id, aenderungs_nr from benutzer_vereine where benutzer_id = $1 and verein_id = $2', [id.trainer1, verein])).rows[0];
+    expect((await ruf('PATCH', `/v2/vereine/${verein}/zugehoerigkeiten/${z.id}`, { entscheidung: 'entziehen', grund: 'Austritt' }, admin, { 'if-match': `"${z.aenderungs_nr}"` })).status).toBe(200);
     const verwaist = (await ruf('GET', `/v2/delegationen?verein_id=${verein}&verwaist=true`)).body.delegationen;
     expect(verwaist.map((d) => d.geber_id)).toEqual(expect.arrayContaining([id.trainer1]));
     expect(verwaist.every((d) => d.verwaist_seit)).toBe(true);

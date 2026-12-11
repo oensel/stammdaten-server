@@ -29,8 +29,8 @@ const lesen = async (wer) => t.api('GET', url(), null, await tok(wer));
 const entziehe = async (wer, z) => t.api('DELETE', url(`/zugriffe/${z}`), null, await tok(wer));
 const kontakt = async (wer) => {
   const token = await tok(wer);
-  const [{ change_seq }] = await q('select change_seq from personen where id = $1', [lena]);
-  const r = await t.app.inject({ method: 'PATCH', url: url('/kontakt'), payload: { telefon: '0221 1' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${change_seq}"` } });
+  const [{ aenderungs_nr }] = await q('select aenderungs_nr from personen where id = $1', [lena]);
+  const r = await t.app.inject({ method: 'PATCH', url: url('/kontakt'), payload: { telefon: '0221 1' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${aenderungs_nr}"` } });
   return r.statusCode;
 };
 const elternZugriff = async () => (await q('select id from personen_zugriffe where person_id = $1 and benutzer_id = $2 and widerrufen_am is null', [lena, id.eltern1]))[0]?.id;
@@ -56,7 +56,7 @@ it('ein Benutzer in einem fremden Vereinskontext sieht die Person mit Zugriff; n
   expect((await entziehe('admin1', r.body.id)).status).toBe(200);
   expect((await t.api('GET', url(), null, token)).status).toBe(404);
   expect((await t.api('GET', '/v2/ich/personen', null, token)).body.personen).toEqual([]);
-  expect(await q(`select aktion, benutzer_id from audit_log where objekt_art = 'personen_zugriff' order by zeitpunkt, aktion desc`)).toEqual([
+  expect(await q(`select aktion, benutzer_id from protokoll where objekt_art = 'personen_zugriff' order by zeitpunkt, aktion desc`)).toEqual([
     { aktion: 'recht_vergeben', benutzer_id: id.admin1 }, { aktion: 'recht_entzogen', benutzer_id: id.admin1 }]);
 });
 

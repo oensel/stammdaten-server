@@ -10,7 +10,7 @@ beforeAll(async () => {
   await t.pool.query(`update benutzer set ist_super_admin = true where benutzername = 'eltern1'`);
   const sa = (await t.login('eltern1')).body.access_token;
   const scopes = ['mitglieder:lesen', 'mitglieder:person', 'graduierungen:lesen'];
-  const geheim = (await t.api('POST', '/v2/anwendungen', { schluessel: 'last', name: 'Last', scopes, client_scopes: scopes, port: 9300 }, sa)).body.client_secret;
+  const geheim = (await t.api('POST', '/v2/anwendungen', { schluessel: 'last', name: 'Last', scopes, client_scopes: scopes, port: 9300 }, sa)).body.client_geheimnis;
   await t.pool.query(`insert into anwendung_vereine (anwendung_id, verein_id) select (select id from anwendungen where schluessel = 'last'), unnest($1::uuid[])`, [vereinIds]);
   token = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: 'last', client_secret: geheim })).body.access_token;
 }, 120_000);
@@ -27,7 +27,7 @@ it('die synthetischen Daten haben das Mengengerüst; Seiten mit 500 Einträgen b
   expect((await t.pool.query(`select count(*)::int n from vereine where name like 'Lasttest-Verein %'`)).rows[0].n).toBe(60);
   expect((await t.pool.query(`select count(*)::int n from mitglieder where vorname like 'Vorname%'`)).rows[0].n).toBe(3000);
   expect((await t.pool.query(`select count(*)::int n from graduierungen g join mitglieder m on m.id = g.mitglied_id where m.vorname like 'Vorname%'`)).rows[0].n).toBe(3000); // 9. Kyu für alle
-  const abruf = (seit, limit) => t.api('GET', `/v2/abgleich?limit=${limit}${seit ? `&seit=${seit}` : ''}`, null, token).then((r) => r.body);
+  const abruf = (seit, limit) => t.api('GET', `/v2/abgleich?hoechstens=${limit}${seit ? `&seit=${seit}` : ''}`, null, token).then((r) => r.body);
   const m = await messeAbgleich(abruf, { seiten: 30 });
   expect(m.anzahl).toBeGreaterThanOrEqual(1); // eine Massentransaktion wird nie geteilt, die Seite kann größer als 500 sein
   expect(m.p95_ms).toBeLessThan(2000);

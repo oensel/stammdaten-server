@@ -18,7 +18,14 @@ const PRUEFUNG = {
 const mitId = objekt({ id: uuid }, ['id']);
 const person = objekt({ id: uuid, person_id: uuid }, ['id', 'person_id']);
 
+
 export default function routen(v2) {
+  // Apps (Client-Credentials) löschen eigene Graduierungen; das Schreiben liegt im Modul personen (prüft das Mitglied)
+  v2({
+    method: 'DELETE', url: '/graduierungen/:id', anwendung: true, status: 204,
+    schema: { params: mitId, querystring: objekt({ verein_id: uuid }, ['verein_id']) },
+    handler: (ctx, db, { params, query }) => dienst.appGraduierungLoeschen(ctx, db, { id: params.id, verein_id: query.verein_id }),
+  });
   v2({
     method: 'GET', url: '/pruefungen',
     schema: { querystring: objekt({ verein_id: uuid, verband_id: uuid, art: PRUEFUNG.art, status: { type: 'string', enum: ['geplant', 'durchgefuehrt', 'abgeschlossen', 'abgesagt', 'korrigiert'] } }) },

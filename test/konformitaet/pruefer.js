@@ -78,8 +78,9 @@ export function tabellenIn(sql, bekannt) {
 }
 
 /** Namen aller Tabellen und Views aus den SQL-Dateien. */
-export const bekannteTabellen = (sqlTexte) => new Set(sqlTexte.flatMap((s) =>
-  [...s.matchAll(/^\s*create (?:or replace )?(?:materialized )?(?:table|view)\s+(?:if not exists\s+)?(\w+)/gim)].map((m) => m[1].toLowerCase())));
+export const bekannteTabellen = (sqlTexte) => new Set(sqlTexte.flatMap((s) => [
+  ...[...s.matchAll(/^\s*create (?:or replace )?(?:materialized )?(?:table|view)\s+(?:if not exists\s+)?(\w+)/gim)].map((m) => m[1].toLowerCase()),
+  ...[...s.matchAll(/^\s*alter table\s+(?:if exists\s+)?\w+\s+rename to\s+(\w+)/gim)].map((m) => m[1].toLowerCase())]));
 
 /**
  * dateien: Map 'src/…' → Quelltext; eigentum: { modul: [tabellen] }; bekannt: Set aller Tabellennamen;

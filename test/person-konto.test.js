@@ -50,7 +50,7 @@ it('Konto ab 14 durch Eltern oder Heimatverein, sonst niemand; unter 14 abgewies
   expect(r.status).toBe(201);
   expect(r.body.startpasswort).toBeTruthy();
   expect(await q('select benutzer_id from personen where id = $1', [lena])).toEqual([{ benutzer_id: r.body.benutzer_id }]);
-  expect(await q(`select benutzer_id from audit_log where aktion = 'recht_vergeben' and objekt_art = 'vereinszugehoerigkeit'`)).toEqual([{ benutzer_id: id.eltern1 }]);
+  expect(await q(`select benutzer_id from protokoll where aktion = 'recht_vergeben' and objekt_art = 'vereinszugehoerigkeit'`)).toEqual([{ benutzer_id: id.eltern1 }]);
   expect((await konto('admin1')).body.code).toBe('konto_vorhanden');
 });
 
@@ -63,8 +63,8 @@ it('mit fremdem Startpasswort gibt es Personenrechte erst nach der Bestätigung'
   const docs = async () => (await t.api('GET', url('/dokumente'), null, token)).body.dokumente.length;
   expect(await docs()).toBe(0);
   const telefon = async () => {
-    const [{ change_seq }] = await q('select change_seq from personen where id = $1', [lena]);
-    return (await t.app.inject({ method: 'PATCH', url: url('/kontakt'), payload: { telefon: '1' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${change_seq}"` } })).statusCode;
+    const [{ aenderungs_nr }] = await q('select aenderungs_nr from personen where id = $1', [lena]);
+    return (await t.app.inject({ method: 'PATCH', url: url('/kontakt'), payload: { telefon: '1' }, headers: { authorization: `Bearer ${token}`, 'if-match': `"${aenderungs_nr}"` } })).statusCode;
   };
   expect(await telefon()).toBe(422);
   await q('update personen set email = null where id = $1', [lena]);
@@ -77,11 +77,11 @@ it('mit fremdem Startpasswort gibt es Personenrechte erst nach der Bestätigung'
   expect((await bestaetige(l)).status).toBe(404);
   // Passwort und Sitzung des Vergebenden gelten nicht weiter
   expect((await t.login('lena.neu', {}, 'ein-ganz-eigenes-Passwort-77')).status).toBe(401);
-  expect(await q('select 1 from refresh_tokens where benutzer_id = $1 and widerrufen_am is null', [body.benutzer_id])).toEqual([]);
+  expect(await q('select 1 from erneuerungs_tokens where benutzer_id = $1 and widerrufen_am is null', [body.benutzer_id])).toEqual([]);
   token = await tok('lena.neu', NEU);
   expect(await docs()).toBe(1);
   expect(await telefon()).toBe(200);
-  expect((await q(`select 1 from audit_log where objekt_art = 'konto' and objekt_id = $1`, [body.benutzer_id])).length).toBe(1);
+  expect((await q(`select 1 from protokoll where objekt_art = 'konto' and objekt_id = $1`, [body.benutzer_id])).length).toBe(1);
   expect((await t.api('POST', '/v2/ich/konto-bestaetigung', null, token)).body.code).toBe('schon_bestaetigt');
 });
 
@@ -230,7 +230,7 @@ it('mit 18 ruhen alle Zugriffe außer dem Vormund; die Jahresfrage schaltet frei
   uhr = new Date('2032-05-02T12:00:00Z');
   expect(await q('select benutzer_id from personen_zugriffe where ruht_seit is null')).toEqual([{ benutzer_id: id.pruefer1 }]);
   expect(await q('select 1 from personen_zugriffe where widerrufen_am is not null')).toEqual([]);
-  expect((await q(`select 1 from audit_log where grund = 'Zugriff ruht ab 18'`)).length).toBe(2);
+  expect((await q(`select 1 from protokoll where grund = 'Zugriff ruht ab 18'`)).length).toBe(2);
   expect((await q(`select 1 from erziehungsberechtigte where mitglied_id = $1 and geloescht_am is null`, [lenaM]))).toEqual([]); // /v1
   expect((await t.api('GET', url(), null, await tok('eltern1'))).status).toBe(404);
   expect((await t.api('GET', url(), null, await tok('pruefer1'))).status).toBe(200);
@@ -245,7 +245,7 @@ it('mit 18 ruhen alle Zugriffe außer dem Vormund; die Jahresfrage schaltet frei
   expect((await antwort(zugriffe.map((z) => ({ zugriff_id: z.id, behalten: z.benutzer_id === id.eltern1 })))).status).toBe(200);
   expect((await t.api('GET', url(), null, await tok('eltern1'))).status).toBe(200);
   expect(await q('select benutzer_id from personen_zugriffe where widerrufen_am is not null')).toEqual([{ benutzer_id: id.trainer1 }]);
-  expect((await q(`select aktion from audit_log where grund = 'Jahresfrage' order by aktion`)).map((r) => r.aktion)).toEqual(['recht_entzogen', 'recht_vergeben']);
+  expect((await q(`select aktion from protokoll where grund = 'Jahresfrage' order by aktion`)).map((r) => r.aktion)).toEqual(['recht_entzogen', 'recht_vergeben']);
   expect((await frage()).faellig).toBe(false);
   uhr = new Date('2033-05-02T12:00:00Z');
   expect((await frage()).faellig).toBe(true);

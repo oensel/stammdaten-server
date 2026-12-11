@@ -6,7 +6,7 @@ andere auf).
 
 ## 1. Grundsätze
 
-- **Eine Anmeldesitzung pro Person und Browser** (`sid` = `refresh_tokens.familie_id`), nicht pro App und nicht pro Verein.
+- **Eine Anmeldesitzung pro Person und Browser** (`sid` = `erneuerungs_tokens.familie_id`), nicht pro App und nicht pro Verein.
 - **Ein Access-Token für alle Apps und Vereine** der Person (JWT, EdDSA, 600 s). Es enthält nur **Rechte je Verein**
   (Trainer, Prüfer …) und die freigegebenen Apps – **keine Feinrechte**. Was ein Recht in einer App bedeutet, entscheidet
   die App selbst (Kyu: `server/src/rights.js`).

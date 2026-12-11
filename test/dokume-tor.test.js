@@ -19,7 +19,7 @@ async function fakeFetch(url, opt = {}) {
 let t; let app; let verein;
 beforeAll(async () => {
   t = await neueApp({ dokumeFetch: fakeFetch, dokumeUrl: 'https://dokume.test' });
-  app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+  app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
   verein = (await t.pool.query(`select id from vereine where name = 'JC Demo'`)).rows[0].id;
 });
 afterAll(() => t.schliessen());

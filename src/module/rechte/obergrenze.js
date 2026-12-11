@@ -12,7 +12,7 @@ const JE_RECHT = {
 };
 const LESEN_SCHREIBEN = {
   mitglieder: ['mitglieder:lesen', 'mitglieder:schreiben'],
-  transfer: ['mitglieder:lesen', 'mitglieder:schreiben'],
+  vereinswechsel: ['mitglieder:lesen', 'mitglieder:schreiben'],
   mitgliedschaftsantrag: ['mitglieder:lesen', 'mitglieder:schreiben'],
   graduierung: ['graduierungen:lesen', 'graduierungen:schreiben'],
   vereine: ['vereine:lesen', 'vereine:schreiben'],

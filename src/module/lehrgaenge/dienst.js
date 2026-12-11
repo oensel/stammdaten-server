@@ -1,5 +1,5 @@
 import { inTransaktion, verlangeTransaktion } from '../../db.js';
-import { conflict, fehler, notFound } from '../../errors.js';
+import { konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import { sha256 } from '../../passwords.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
@@ -40,7 +40,7 @@ export const UEBERGAENGE = Object.freeze({
 });
 export const uebergangErlaubt = (von, nach) => (UEBERGAENGE[von] ?? []).includes(nach);
 const wechsel = async (db, l, nach, felder) => {
-  if (!uebergangErlaubt(l.status, nach)) throw conflict(`Der Lehrgang im Status ${l.status} lässt sich nicht nach ${nach} überführen`, 'status_unzulaessig');
+  if (!uebergangErlaubt(l.status, nach)) throw konfliktFehler(`Der Lehrgang im Status ${l.status} lässt sich nicht nach ${nach} überführen`, 'status_unzulaessig');
   await daten.statusSetzen(db, { id: l.id, status: nach, felder });
   l.status = nach;
 };
@@ -58,10 +58,10 @@ async function freigebende(ctx, db, verbandId) {
 
 // ---- Typen (Story 11.1) ----
 async function pflegender(ctx, db, recht) {
-  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw notFound();
-  if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw notFound();
+  if (ctx.kontext?.art !== 'verband' || ctx.rechte.geraet) throw nichtGefundenFehler();
+  if (!darf(ctx, recht, await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }))) throw nichtGefundenFehler();
   const v = await verbandFuer(ctx, db, { id: ctx.kontext.id });
-  if (!v || !['dachverband', 'landesverband'].includes(v.typ)) throw notFound();
+  if (!v || !['dachverband', 'landesverband'].includes(v.typ)) throw nichtGefundenFehler();
   return v;
 }
 async function typTeile(ctx, c, id, verband, { voraussetzungen, ergebnis, befugnisse }) {
@@ -94,13 +94,13 @@ export const typAnlegen = (ctx, db, { schluessel, name, beschreibung = null, mit
 async function eigenerTyp(ctx, c, id) {
   const verband = await pflegender(ctx, c, 'lehrgangstyp:AENDERN');
   const t = await daten.typSperren(c, id);
-  if (!t || t.verband_id !== verband.id) throw notFound();
+  if (!t || t.verband_id !== verband.id) throw nichtGefundenFehler();
   return { t, verband };
 }
 export const typAendern = (ctx, db, { id, name, beschreibung, mit_erfolgskontrolle, lerneinheiten, aktiv, voraussetzungen, ergebnis, befugnisse }) => schreibe(db, async (c) => {
   const { t, verband } = await eigenerTyp(ctx, c, id);
   const ersetzt = voraussetzungen !== undefined || ergebnis !== undefined || befugnisse !== undefined;
-  if (ersetzt && (await daten.typHatLehrgaenge(c, id))) throw conflict('Der Typ wird schon von Lehrgängen genutzt; Voraussetzungen, Ergebnis und Befugnis sind nicht mehr änderbar', 'typ_in_benutzung');
+  if (ersetzt && (await daten.typHatLehrgaenge(c, id))) throw konfliktFehler('Der Typ wird schon von Lehrgängen genutzt; Voraussetzungen, Ergebnis und Befugnis sind nicht mehr änderbar', 'typ_in_benutzung');
   await daten.typAendern(c, { id, name, beschreibung, mitErfolgskontrolle: mit_erfolgskontrolle, lerneinheiten, aktiv });
   if (ersetzt) {
     await daten.typTeileLoeschen(c, id);
@@ -113,7 +113,7 @@ export const typAendern = (ctx, db, { id, name, beschreibung, mit_erfolgskontrol
 export const typLoeschen = (ctx, db, { id }) => schreibe(db, async (c) => {
   const verband = await pflegender(ctx, c, 'lehrgangstyp:LOESCHEN');
   const t = await daten.typSperren(c, id);
-  if (!t || t.verband_id !== verband.id) throw notFound();
+  if (!t || t.verband_id !== verband.id) throw nichtGefundenFehler();
   if (await daten.typHatLehrgaenge(c, id)) {
     await daten.typAendern(c, { id, aktiv: false });
     return { geloescht: false, aktiv: false };
@@ -123,7 +123,7 @@ export const typLoeschen = (ctx, db, { id }) => schreibe(db, async (c) => {
 });
 
 export async function typenLesen(ctx, db) {
-  if (!ctx.benutzer) throw notFound();
+  if (!ctx.benutzer) throw nichtGefundenFehler();
   const alle = await daten.typenLesen(db);
   const sieht = ctx.kontext?.art === 'verband' && darf(ctx, 'lehrgangstyp:LESEN', await ladeZiel(ctx, db, { verbaende: [ctx.kontext.id] }));
   return { lehrgangstypen: sieht ? alle : alle.filter((t) => t.aktiv) };
@@ -151,11 +151,11 @@ const sichtbar = (l, r) => OEFFENTLICH.includes(l.status) || r.antragsteller || 
 const verwaltet = (r) => r.antragsteller || r.organisator || r.bereich;
 
 async function laden(ctx, db, id, { sperren = false } = {}) {
-  if (!ctx.benutzer || ctx.rechte.geraet) throw notFound();
+  if (!ctx.benutzer || ctx.rechte.geraet) throw nichtGefundenFehler();
   const l = await (sperren ? daten.lehrgangSperren(db, id) : daten.lehrgangLesen(db, id));
-  if (!l) throw notFound();
+  if (!l) throw nichtGefundenFehler();
   const r = await rollen(ctx, db, l);
-  if (!sichtbar(l, r)) throw notFound();
+  if (!sichtbar(l, r)) throw nichtGefundenFehler();
   return { l, r };
 }
 const sicht = (l) => l;
@@ -164,17 +164,17 @@ const sicht = (l) => l;
 async function zustaendigFuer(ctx, db, { verein_id, verband_id }) {
   if (verein_id) {
     const v = await vereinFuer(ctx, db, { id: verein_id });
-    if (!v) throw notFound();
+    if (!v) throw nichtGefundenFehler();
     if (!v.verband_id) throw fehler(422, 'Der Verein hängt an keinem Kreis', 'verein_ohne_kreis');
     return v.verband_id;
   }
   const v = await verbandFuer(ctx, db, { id: verband_id });
-  if (!v) throw notFound();
+  if (!v) throw nichtGefundenFehler();
   return v.id;
 }
 
 export const lehrgangAnlegen = (ctx, db, a) => schreibe(db, async (c) => {
-  if (!ctx.benutzer || ctx.rechte.geraet || !darf(ctx, 'lehrgang:ANLEGEN')) throw notFound();
+  if (!ctx.benutzer || ctx.rechte.geraet || !darf(ctx, 'lehrgang:ANLEGEN')) throw nichtGefundenFehler();
   if (!!a.verein_id === !!a.verband_id) throw fehler(422, 'Genau ein Veranstalter: Verein oder Verband', 'veranstalter_ungueltig');
   const typ = await daten.typLesen(c, a.lehrgangstyp_id);
   if (!typ?.aktiv) throw fehler(422, 'Der Lehrgangstyp ist nicht verfügbar', 'typ_unbekannt');
@@ -183,7 +183,7 @@ export const lehrgangAnlegen = (ctx, db, a) => schreibe(db, async (c) => {
   if (new Date(a.ende) < new Date(a.beginn)) throw fehler(422, 'Das Ende liegt vor dem Beginn', 'zeitraum_ungueltig');
   if (a.anmeldeschluss && new Date(a.anmeldeschluss) > new Date(a.beginn)) throw fehler(422, 'Der Anmeldeschluss liegt nach dem Beginn', 'zeitraum_ungueltig');
   const offenFuer = a.offen_fuer_verband_id ?? zust;
-  if (!(await verbandFuer(ctx, c, { id: offenFuer }))) throw notFound();
+  if (!(await verbandFuer(ctx, c, { id: offenFuer }))) throw nichtGefundenFehler();
   const { id } = await daten.lehrgangAnlegen(c, {
     typId: typ.id, vereinId: a.verein_id ?? null, verbandId: a.verband_id ?? null, offenFuer, titel: a.titel, beschreibung: a.beschreibung ?? null, beginn: a.beginn, ende: a.ende, ort: a.ort ?? null, leitung: a.leitung ?? null,
     maxTeilnehmer: a.max_teilnehmer ?? null, anmeldeschluss: a.anmeldeschluss ?? null, mindestalter: a.mindestalter_jahre ?? null, gebuehrCent: a.gebuehr_cent ?? 0, abrechnender: zust, zustaendiger: zust, von: ctx.benutzer.id,
@@ -199,13 +199,13 @@ async function einreichenIn(ctx, c, l) {
 }
 export const lehrgangEinreichen = (ctx, db, { id }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, id, { sperren: true });
-  if (!r.antragsteller) throw notFound();
+  if (!r.antragsteller) throw nichtGefundenFehler();
   await einreichenIn(ctx, c, l);
   return sicht(await daten.lehrgangLesen(c, id));
 });
 
 export async function lehrgaengeLesen(ctx, db, { status = null } = {}) {
-  if (!ctx.benutzer || ctx.rechte.geraet) throw notFound();
+  if (!ctx.benutzer || ctx.rechte.geraet) throw nichtGefundenFehler();
   const zustaendige = ctx.rechte.quellen.filter((q) => q.rechte.includes('lehrgang_freigabe:AENDERN') && q.bereich.art === 'verband').map((q) => q.bereich.id);
   return { lehrgaenge: (await daten.lehrgaengeLesen(db, { benutzerId: ctx.benutzer.id, zustaendige, alle: !!ctx.rechte.super_admin, status })).map(sicht) };
 }
@@ -228,9 +228,9 @@ const stand = (typ, l) => ({ voraussetzungen: typ.voraussetzungen, mindestalter_
 
 export const lehrgangFreigeben = (ctx, db, { id, gebuehr_cent = null }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, id, { sperren: true });
-  if (l.status !== 'eingereicht') throw conflict('Nur ein eingereichter Lehrgang lässt sich freigeben', 'status_unzulaessig');
+  if (l.status !== 'eingereicht') throw konfliktFehler('Nur ein eingereichter Lehrgang lässt sich freigeben', 'status_unzulaessig');
   const art = await freigabeArt(ctx, c, l, r);
-  if (!art) throw notFound();
+  if (!art) throw nichtGefundenFehler();
   const typ = await daten.typLesen(c, l.lehrgangstyp_id);
   const alt = l.gebuehr_cent;
   if (gebuehr_cent !== null && gebuehr_cent !== alt) await daten.lehrgangAendern(c, id, { gebuehr_cent });
@@ -247,9 +247,9 @@ export const lehrgangFreigeben = (ctx, db, { id, gebuehr_cent = null }) => schre
 export const lehrgangAblehnen = (ctx, db, { id, grund }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, id, { sperren: true });
   if (leer(grund)) throw fehler(422, 'Eine Ablehnung braucht einen Grund', 'grund_fehlt');
-  if (l.status !== 'eingereicht') throw conflict('Nur ein eingereichter Lehrgang lässt sich ablehnen', 'status_unzulaessig');
+  if (l.status !== 'eingereicht') throw konfliktFehler('Nur ein eingereichter Lehrgang lässt sich ablehnen', 'status_unzulaessig');
   const art = await freigabeArt(ctx, c, l, r);
-  if (!art) throw notFound();
+  if (!art) throw nichtGefundenFehler();
   await wechsel(c, l, 'abgelehnt', {});
   await daten.freigabeProtokollieren(c, { lehrgangId: id, entscheidung: 'abgelehnt', art: art === 'selbst' ? 'selbst' : art, grund, gebuehrAlt: l.gebuehr_cent, gebuehrNeu: l.gebuehr_cent, von: ctx.benutzer.id, jetzt: ctx.jetzt });
   await senden(ctx, c, [l.beantragt_von], 'lehrgang_entschieden', { titel: l.titel, ergebnis: 'abgelehnt', grund });
@@ -292,11 +292,11 @@ function forderungsAnlass(l, a) {
 
 export const lehrgangAendern = (ctx, db, { id, ...felder }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, id, { sperren: true });
-  if (!r.antragsteller && !r.bereich) throw notFound();
-  if (!['entwurf', 'eingereicht', 'veroeffentlicht'].includes(l.status)) throw conflict('Der Lehrgang lässt sich in diesem Status nicht mehr ändern', 'status_unzulaessig');
+  if (!r.antragsteller && !r.bereich) throw nichtGefundenFehler();
+  if (!['entwurf', 'eingereicht', 'veroeffentlicht'].includes(l.status)) throw konfliktFehler('Der Lehrgang lässt sich in diesem Status nicht mehr ändern', 'status_unzulaessig');
   const freigegeben = l.status === 'veroeffentlicht';
-  if (felder.gebuehr_cent !== undefined && felder.gebuehr_cent !== l.gebuehr_cent && freigegeben && !r.bereich) throw notFound(); // nach der Freigabe nur die Freigabestelle
-  if (freigegeben && !r.antragsteller && !r.bereich) throw notFound();
+  if (felder.gebuehr_cent !== undefined && felder.gebuehr_cent !== l.gebuehr_cent && freigegeben && !r.bereich) throw nichtGefundenFehler(); // nach der Freigabe nur die Freigabestelle
+  if (freigegeben && !r.antragsteller && !r.bereich) throw nichtGefundenFehler();
   const neu = { ...l, ...felder };
   if (new Date(neu.ende) < new Date(neu.beginn)) throw fehler(422, 'Das Ende liegt vor dem Beginn', 'zeitraum_ungueltig');
   if (neu.anmeldeschluss && new Date(neu.anmeldeschluss) > new Date(neu.beginn)) throw fehler(422, 'Der Anmeldeschluss liegt nach dem Beginn', 'zeitraum_ungueltig');
@@ -322,9 +322,9 @@ export const lehrgangAendern = (ctx, db, { id, ...felder }) => schreibe(db, asyn
 
 export const lehrgangAbsagen = (ctx, db, { id, grund = null }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, id, { sperren: true });
-  if (!r.antragsteller && !r.bereich) throw notFound();
-  if (!['entwurf', 'eingereicht', 'freigegeben', 'veroeffentlicht'].includes(l.status)) throw conflict('Der Lehrgang lässt sich nicht mehr absagen', 'status_unzulaessig');
-  if (l.status === 'veroeffentlicht' && new Date(ctx.jetzt) >= new Date(l.beginn)) throw conflict('Der Lehrgang hat schon begonnen', 'lehrgang_begonnen');
+  if (!r.antragsteller && !r.bereich) throw nichtGefundenFehler();
+  if (!['entwurf', 'eingereicht', 'freigegeben', 'veroeffentlicht'].includes(l.status)) throw konfliktFehler('Der Lehrgang lässt sich nicht mehr absagen', 'status_unzulaessig');
+  if (l.status === 'veroeffentlicht' && new Date(ctx.jetzt) >= new Date(l.beginn)) throw konfliktFehler('Der Lehrgang hat schon begonnen', 'lehrgang_begonnen');
   const betroffene = [...await daten.aktiveAnmeldungen(c, id), ...await daten.warteliste(c, id)];
   await wechsel(c, l, 'abgesagt', {});
   await forderungenKorrigieren(ctx, c, { bezug_art: 'lehrgang_anmeldung', bezug_ids: betroffene.map((a) => a.id), grund: 'Lehrgang abgesagt' });
@@ -337,13 +337,13 @@ export const lehrgangAbsagen = (ctx, db, { id, grund = null }) => schreibe(db, a
 // ---- Organisatoren ----
 export const organisatorSetzen = (ctx, db, { id, benutzer_id }) => schreibe(db, async (c) => {
   const { r } = await laden(ctx, c, id);
-  if (!r.antragsteller && !r.bereich) throw notFound();
+  if (!r.antragsteller && !r.bereich) throw nichtGefundenFehler();
   await daten.organisatorSetzen(c, { id, benutzerId: benutzer_id });
   return { organisatoren: await daten.organisatoren(c, id) };
 });
 export const organisatorEntfernen = (ctx, db, { id, benutzer_id }) => schreibe(db, async (c) => {
   const { r } = await laden(ctx, c, id);
-  if (!r.antragsteller && !r.bereich) throw notFound();
+  if (!r.antragsteller && !r.bereich) throw nichtGefundenFehler();
   await daten.organisatorEntfernen(c, { id, benutzerId: benutzer_id });
   return { organisatoren: await daten.organisatoren(c, id) };
 });
@@ -384,9 +384,9 @@ async function gebuehrErzeugen(ctx, c, l, a) {
 
 export const anmelden = (ctx, db, { lehrgang_id, person_id, verein_id = null }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, lehrgang_id, { sperren: true });
-  if (!await darfFuerPerson(ctx, c, l, r, person_id)) throw notFound();
-  if (l.status !== 'veroeffentlicht') throw conflict('Zu diesem Lehrgang kann man sich nicht anmelden', 'nicht_veroeffentlicht');
-  if ((l.anmeldeschluss && new Date(ctx.jetzt) > new Date(l.anmeldeschluss)) || new Date(ctx.jetzt) >= new Date(l.beginn)) throw conflict('Der Anmeldeschluss ist vorbei', 'anmeldeschluss_vorbei');
+  if (!await darfFuerPerson(ctx, c, l, r, person_id)) throw nichtGefundenFehler();
+  if (l.status !== 'veroeffentlicht') throw konfliktFehler('Zu diesem Lehrgang kann man sich nicht anmelden', 'nicht_veroeffentlicht');
+  if ((l.anmeldeschluss && new Date(ctx.jetzt) > new Date(l.anmeldeschluss)) || new Date(ctx.jetzt) >= new Date(l.beginn)) throw konfliktFehler('Der Anmeldeschluss ist vorbei', 'anmeldeschluss_vorbei');
   const typ = await daten.typLesen(c, l.lehrgangstyp_id);
   const fehlt = await voraussetzungenFehlen(ctx, c, { l, typ, person_id });
   if (fehlt.length) throw fehler(422, 'Die Voraussetzungen sind nicht erfüllt', 'voraussetzung_nicht_erfuellt', { fehlend: fehlt });
@@ -394,7 +394,7 @@ export const anmelden = (ctx, db, { lehrgang_id, person_id, verein_id = null }) 
   const voll = l.max_teilnehmer !== null && await daten.belegt(c, lehrgang_id) >= l.max_teilnehmer;
   const status = voll ? 'warteliste' : 'angemeldet';
   const neu = await daten.anmeldungAnlegen(c, { lehrgangId: lehrgang_id, personId: person_id, vereinId: verein, von: ctx.benutzer.id, jetzt: ctx.jetzt, status, verbindlichAm: voll ? null : ctx.jetzt });
-  if (!neu) throw conflict('Die Person ist schon angemeldet', 'bereits_angemeldet');
+  if (!neu) throw konfliktFehler('Die Person ist schon angemeldet', 'bereits_angemeldet');
   const a = await daten.anmeldungNachId(c, neu.id);
   if (!voll) await gebuehrErzeugen(ctx, c, l, a);
   await senden(ctx, c, [await daten.personBenutzer(c, person_id)], 'lehrgang_angemeldet', { titel: l.titel, warteliste: voll });
@@ -418,10 +418,10 @@ async function nachruecken(ctx, c, l) {
 
 export const abmelden = (ctx, db, { lehrgang_id, person_id }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, lehrgang_id, { sperren: true });
-  if (!await darfFuerPerson(ctx, c, l, r, person_id)) throw notFound();
+  if (!await darfFuerPerson(ctx, c, l, r, person_id)) throw nichtGefundenFehler();
   const a = await daten.anmeldungLesen(c, { lehrgangId: lehrgang_id, personId: person_id });
-  if (!a || !['angemeldet', 'warteliste'].includes(a.status)) throw notFound();
-  if (new Date(ctx.jetzt) >= new Date(l.beginn)) throw conflict('Der Lehrgang hat schon begonnen', 'lehrgang_begonnen');
+  if (!a || !['angemeldet', 'warteliste'].includes(a.status)) throw nichtGefundenFehler();
+  if (new Date(ctx.jetzt) >= new Date(l.beginn)) throw konfliktFehler('Der Lehrgang hat schon begonnen', 'lehrgang_begonnen');
   const vorSchluss = !l.anmeldeschluss || new Date(ctx.jetzt) <= new Date(l.anmeldeschluss);
   let aenderungsfrei = false;
   if (l.aenderung_mitgeteilt_am) {
@@ -439,10 +439,10 @@ export const abmelden = (ctx, db, { lehrgang_id, person_id }) => schreibe(db, as
 export const gebuehrErlassen = (ctx, db, { lehrgang_id, person_id, grund }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, lehrgang_id, { sperren: true });
   const kassierer = ctx.kontext?.art === 'verband' && darf(ctx, 'forderungen:AENDERN', await ladeZiel(ctx, c, { verbaende: [l.zustaendiger_verband_id] }));
-  if (!r.bereich && !kassierer) throw notFound();
+  if (!r.bereich && !kassierer) throw nichtGefundenFehler();
   if (leer(grund)) throw fehler(422, 'Der Grund fehlt', 'grund_fehlt');
   const a = await daten.anmeldungLesen(c, { lehrgangId: lehrgang_id, personId: person_id });
-  if (!a) throw notFound();
+  if (!a) throw nichtGefundenFehler();
   let n = 0;
   for (const f of await forderungenVon(ctx, c, { bezug_art: 'lehrgang_anmeldung', bezug_id: a.id })) {
     if (['zurueckgestellt', 'offen', 'abgerechnet'].includes(f.status)) { await forderungStornieren(ctx, c, { id: f.id, grund }); n++; }
@@ -452,7 +452,7 @@ export const gebuehrErlassen = (ctx, db, { lehrgang_id, person_id, grund }) => s
 
 export async function anmeldungenLesen(ctx, db, { lehrgang_id }) {
   const { l, r } = await laden(ctx, db, lehrgang_id);
-  if (!verwaltet(r)) throw notFound();
+  if (!verwaltet(r)) throw nichtGefundenFehler();
   const liste = await daten.anmeldungen(db, { lehrgangId: lehrgang_id });
   // Veranstalter sehen nur Name, Verein, Grad und Geburtsjahr
   return {
@@ -466,7 +466,7 @@ export async function anmeldungenLesen(ctx, db, { lehrgang_id }) {
 
 export const teilnehmerBenachrichtigen = (ctx, db, { lehrgang_id, titel, text }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, lehrgang_id);
-  if (!verwaltet(r)) throw notFound();
+  if (!verwaltet(r)) throw nichtGefundenFehler();
   const alle = [...await daten.aktiveAnmeldungen(c, lehrgang_id), ...await daten.warteliste(c, lehrgang_id)];
   const ids = await Promise.all(alle.map((a) => daten.personBenutzer(c, a.person_id)));
   await benachrichtigung.senden(ctx, c, { empfaenger: [...new Set(ids.filter(Boolean))].map((benutzer_id) => ({ benutzer_id })), art: 'hinweis', daten: { titel: `${l.titel}: ${titel}`, text } });
@@ -485,14 +485,14 @@ async function darfErteilen(ctx, c, typ, r) {
 
 export const anwesenheitErfassen = (ctx, db, { lehrgang_id, person_id, anwesend, ergebnis }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, lehrgang_id, { sperren: true });
-  if (!verwaltet(r)) throw notFound();
-  if (l.status !== 'veroeffentlicht') throw conflict('Anwesenheit lässt sich nur bei veröffentlichten Lehrgängen erfassen', 'status_unzulaessig');
+  if (!verwaltet(r)) throw nichtGefundenFehler();
+  if (l.status !== 'veroeffentlicht') throw konfliktFehler('Anwesenheit lässt sich nur bei veröffentlichten Lehrgängen erfassen', 'status_unzulaessig');
   const a = await daten.anmeldungLesen(c, { lehrgangId: lehrgang_id, personId: person_id });
-  if (!a || a.status !== 'angemeldet') throw notFound();
+  if (!a || a.status !== 'angemeldet') throw nichtGefundenFehler();
   if (ergebnis !== undefined) {
     const typ = await daten.typLesen(c, l.lehrgangstyp_id);
     if (!typ.mit_erfolgskontrolle) throw fehler(422, 'Der Typ hat keine Erfolgskontrolle', 'keine_erfolgskontrolle');
-    if (!await darfErteilen(ctx, c, typ, r)) throw notFound();
+    if (!await darfErteilen(ctx, c, typ, r)) throw nichtGefundenFehler();
   }
   await daten.anwesenheitSetzen(c, { id: a.id, anwesend: anwesend ?? null, ergebnis: ergebnis ?? null, von: ctx.benutzer.id, jetzt: ctx.jetzt });
   return { person_id, anwesend: anwesend ?? a.anwesend, ergebnis: ergebnis ?? a.ergebnis };
@@ -517,11 +517,11 @@ async function nachweisAusstellen(ctx, c, { l, typ, a, ergebnis, lizenzText, ver
  */
 export const lehrgangAbschliessen = (ctx, db, { id, kek }) => schreibe(db, async (c) => {
   const { l, r } = await laden(ctx, c, id, { sperren: true });
-  if (!r.antragsteller && !r.bereich) throw notFound();
-  if (l.status !== 'veroeffentlicht') throw conflict('Nur ein laufender Lehrgang lässt sich abschließen', 'status_unzulaessig');
-  if (new Date(ctx.jetzt) < new Date(l.beginn)) throw conflict('Der Lehrgang hat noch nicht begonnen', 'lehrgang_nicht_begonnen');
+  if (!r.antragsteller && !r.bereich) throw nichtGefundenFehler();
+  if (l.status !== 'veroeffentlicht') throw konfliktFehler('Nur ein laufender Lehrgang lässt sich abschließen', 'status_unzulaessig');
+  if (new Date(ctx.jetzt) < new Date(l.beginn)) throw konfliktFehler('Der Lehrgang hat noch nicht begonnen', 'lehrgang_nicht_begonnen');
   const typ = await daten.typLesen(c, l.lehrgangstyp_id);
-  if (typ.ergebnis && !await darfErteilen(ctx, c, typ, r)) throw notFound();
+  if (typ.ergebnis && !await darfErteilen(ctx, c, typ, r)) throw nichtGefundenFehler();
   const veranstalter = l.veranstalter_verein_id ? (await vereinFuer(ctx, c, { id: l.veranstalter_verein_id })).name : (await verbandFuer(ctx, c, { id: l.veranstalter_verband_id })).name;
   const erteilt = []; const ohneLizenz = []; const nachweise = [];
   await wechsel(c, l, 'durchgefuehrt', {});
@@ -557,25 +557,25 @@ async function eigenOderZugriff(ctx, db, personId) {
   return ctx.rechte.super_admin || ctx.benutzer.person_id === personId || await daten.benutzerHatZugriff(db, { benutzerId: ctx.benutzer.id, personId });
 }
 export async function nachweiseLesen(ctx, db, { person_id }) {
-  if (!await eigenOderZugriff(ctx, db, person_id)) throw notFound();
+  if (!await eigenOderZugriff(ctx, db, person_id)) throw nichtGefundenFehler();
   return { nachweise: (await daten.nachweiseVon(db, person_id)).map(nachweisSicht) };
 }
 export async function nachweisPruefen(ctx, db, { pruefcode }) {
-  if (!ctx.benutzer) throw notFound();
+  if (!ctx.benutzer) throw nichtGefundenFehler();
   const n = await daten.nachweisNachCode(db, pruefcode.toUpperCase());
   if (!n) return { gueltig: false };
   const p = await daten.personKerndaten(db, n.person_id);
   return { gueltig: !n.widerrufen_am, widerrufen: !!n.widerrufen_am, titel: n.titel, datum_von: n.datum_von, datum_bis: n.datum_bis, ergebnis: n.ergebnis, veranstalter: n.veranstalter, person: { vorname: p.vorname, nachname: p.nachname } };
 }
 export const nachweisWiderrufen = (ctx, db, { id, grund }) => schreibe(db, async (c) => {
-  if (!ctx.benutzer || ctx.rechte.geraet) throw notFound();
+  if (!ctx.benutzer || ctx.rechte.geraet) throw nichtGefundenFehler();
   const n = await daten.nachweisLesen(c, id);
-  if (!n) throw notFound();
+  if (!n) throw nichtGefundenFehler();
   const l = await daten.lehrgangLesen(c, n.lehrgang_id);
   const r = await rollen(ctx, c, l);
-  if (!r.bereich) throw notFound();
+  if (!r.bereich) throw nichtGefundenFehler();
   if (leer(grund)) throw fehler(422, 'Ein Widerruf braucht einen Grund', 'grund_fehlt');
-  if (n.widerrufen_am) throw conflict('Der Nachweis ist schon widerrufen', 'status_unzulaessig');
+  if (n.widerrufen_am) throw konfliktFehler('Der Nachweis ist schon widerrufen', 'status_unzulaessig');
   await daten.nachweisWiderrufen(c, { id, jetzt: ctx.jetzt, grund });
   await audit.schreiben(ctx, c, { aktion: 'nachweis_widerrufen', objekt_art: 'lehrgang_nachweis', objekt_id: id, alt: { widerrufen: false }, neu: { widerrufen: true }, grund });
   return nachweisSicht(await daten.nachweisLesen(c, id));

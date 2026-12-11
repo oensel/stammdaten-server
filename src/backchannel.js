@@ -2,7 +2,7 @@
 // `anwendungen.backchannel_url` ein signiertes Logout-Token (Header typ `logout+jwt`, Claims iss, sub, aud = App, sid, iat, exp = +120 s, jti, events).
 // Zustellung: POST JSON { "logout_token": "<jwt>" }; bis zu 3 Versuche (Wartezeiten cfg.backchannelWartenMs), danach wird aufgegeben.
 import { randomUUID } from 'node:crypto';
-import { signJwt } from './jwt.js';
+import { jwtSignieren } from './jwt.js';
 
 const EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 const schlafen = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -12,7 +12,7 @@ export function registriereBackchannel(app) {
 
   async function senden(a, benutzerId, sid) {
     const jetzt = Math.floor(Date.now() / 1000);
-    const token = signJwt({
+    const token = jwtSignieren({
       iss: app.cfg.issuer, sub: benutzerId, aud: a.schluessel, sid, iat: jetzt, exp: jetzt + 120, jti: randomUUID(), events: { [EVENT]: {} },
     }, app.keys, 'logout+jwt');
     const waits = app.cfg.backchannelWartenMs;

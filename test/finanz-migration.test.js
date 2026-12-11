@@ -13,7 +13,7 @@ beforeEach(async () => {
   baum = await verbandsbaum(t.pool);
   jc = (await q(`select id from vereine where name = 'JC Demo'`))[0].id;
   await q('update vereine set verband_id = $2 where id = $1', [jc, baum.kreis]);
-  await q(`insert into konten (verband_id, kontoinhaber, iban_enc, iban_hash, iban_maske) values ($1, 'LV', 'x', 'h', 'm')`, [baum.lv]);
+  await q(`insert into konten (verband_id, kontoinhaber, iban_verschluesselt, iban_hash, iban_maske) values ($1, 'LV', 'x', 'h', 'm')`, [baum.lv]);
   await q(`insert into glaeubiger (verband_id, glaeubiger_id, konto_id) select $1, 'DE98ZZZ09999999999', id from konten where verband_id = $1`, [baum.lv]);
   ctx = { benutzer: null, rechte: { super_admin: true, geraet: false }, jetzt: new Date('2026-06-15T10:00:00Z') };
 });
@@ -32,8 +32,8 @@ it('übernimmt Preise als DJB-Regeln, Konten mit gleicher Mandatsreferenz und ve
   expect(await q('select art, preis_cent, ebene, setzer_verband_id from gebuehrenregeln order by art')).toEqual([
     { art: 'jahressichtmarke', preis_cent: 700, ebene: 1, setzer_verband_id: baum.djb }, { art: 'judopass', preis_cent: 1500, ebene: 1, setzer_verband_id: baum.djb }, { art: 'modulgebuehr_kyu', preis_cent: 0, ebene: 1, setzer_verband_id: baum.djb },
   ]);
-  const k = (await q('select iban_enc, iban_maske from konten where verein_id = $1', [jc]))[0];
-  expect(k.iban_enc).not.toContain('DE44');
+  const k = (await q('select iban_verschluesselt, iban_maske from konten where verein_id = $1', [jc]))[0];
+  expect(k.iban_verschluesselt).not.toContain('DE44');
   expect(k.iban_maske).toBe('DE44 **** **** **** 4931');
   expect(await q('select referenz, quelle, status from mandate')).toEqual([{ referenz: 'DOJO-MANDAT-0001', quelle: 'migration', status: 'aktiv' }]);
   expect(await q(`select art, grund from verein_zahlungsweise`)).toEqual([{ art: 'lastschrift', grund: 'Migration' }]);

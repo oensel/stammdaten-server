@@ -281,7 +281,7 @@ Voll → Warteliste wie bei Lehrgängen (E87). Abmeldung bis Melde- bzw. Anmelde
 
 **Turniermeldung über Hajime Pro (E93):** Gemeldet werden kann zentral im Stammdaten-Server **oder** direkt in Hajime
 Pro. Es gibt **eine** Meldeliste im Stammdaten-Server:
-- Hajime Pro holt die Meldungen über die API (`GET /v1/turniere/{id}/meldungen`, Delta über `change_seq`).
+- Hajime Pro holt die Meldungen über die API (`GET /v1/turniere/{id}/meldungen`, Delta über `aenderungs_nr`).
 - Meldungen, die direkt in Hajime erfasst werden, schreibt Hajime zurück (`POST /v1/turniere/{id}/meldungen`,
   `quelle = 'hajime'`, mit `hajime_meldung_ref` als Idempotenzschlüssel; eine Wiederholung erzeugt keine zweite
   Meldung). Der Server prüft dieselben Voraussetzungen und lehnt Doppelmeldungen ab. Meldungen aus Hajime nimmt er nur

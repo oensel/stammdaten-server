@@ -1,12 +1,12 @@
 // Story 8.3: Unterschiedsliste der Rechte-Migration. Aufruf: node scripts/rechte-migration.mjs
 // Liest alle Zugehörigkeiten samt alten Rechten (benutzer_vereine, benutzer_rechte), bildet sie auf Rollen und Lizenzen ab und listet jeden Rechtegewinn auf.
-import { loadConfig } from '../src/config.js';
-import { createPool } from '../src/db.js';
+import { konfigurationLaden } from '../src/config.js';
+import { poolErzeugen } from '../src/db.js';
 import { rechteVergleichen } from '../src/module/rechte/dienst.js';
 import { systemCtx } from '../src/pipeline/ctx.js';
 import { benutzerScopes } from '../src/scopes.js';
 
-const pool = createPool(loadConfig().databaseUrl);
+const pool = poolErzeugen(konfigurationLaden().databaseUrl);
 try {
   const { rows } = await pool.query(
     `select bv.benutzer_id, bv.verein_id, bv.rolle, coalesce(array_agg(r.schluessel) filter (where r.schluessel is not null), '{}') as rechte

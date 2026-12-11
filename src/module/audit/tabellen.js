@@ -1,1 +1,1 @@
-export const tabellen = ['audit_log'];
+export const tabellen = ['protokoll'];

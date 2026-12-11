@@ -21,9 +21,9 @@ describe('JWKS', () => {
   });
 
   it('privater Schlüssel liegt nur verschlüsselt in der Datenbank', async () => {
-    const r = (await t.pool.query('select private_key_verschluesselt from signaturschluessel limit 1')).rows[0];
-    expect(r.private_key_verschluesselt.startsWith('enc1:')).toBe(true);
-    expect(r.private_key_verschluesselt).not.toContain('PRIVATE KEY');
+    const r = (await t.pool.query('select privater_schluessel_verschluesselt from signaturschluessel limit 1')).rows[0];
+    expect(r.privater_schluessel_verschluesselt.startsWith('enc1:')).toBe(true);
+    expect(r.privater_schluessel_verschluesselt).not.toContain('PRIVATE KEY');
   });
 });
 
@@ -50,7 +50,7 @@ describe('Refresh-Rotation', () => {
   it('Wiederverwendung nach der Frist widerruft die ganze Familie', async () => {
     const l = (await t.login('schueler1')).body;
     const neu = (await t.refresh(l.refresh_token)).body;
-    await t.pool.query(`update refresh_tokens set widerrufen_am = now() - interval '1 minute' where ersetzt_durch is not null`);
+    await t.pool.query(`update erneuerungs_tokens set widerrufen_am = now() - interval '1 minute' where ersetzt_durch is not null`);
     const diebstahl = await t.refresh(l.refresh_token);
     expect(diebstahl.status).toBe(401);
     expect(diebstahl.body.code).toBe('token_wiederverwendet');
@@ -63,7 +63,7 @@ describe('Refresh-Rotation', () => {
     const a = (await t.login('trainer1')).body;
     const b = (await t.login('trainer1')).body;
     const a2 = (await t.refresh(a.refresh_token)).body;
-    await t.pool.query(`update refresh_tokens set widerrufen_am = now() - interval '1 minute' where ersetzt_durch is not null`);
+    await t.pool.query(`update erneuerungs_tokens set widerrufen_am = now() - interval '1 minute' where ersetzt_durch is not null`);
     await t.refresh(a.refresh_token);
     expect((await t.refresh(a2.refresh_token)).status).toBe(401);
     expect((await t.refresh(b.refresh_token)).status).toBe(200);
@@ -77,13 +77,13 @@ describe('Refresh-Rotation', () => {
 
   it('nur Hash in der Datenbank, unbekannte App / Unsinn / abgelaufen → 401', async () => {
     const l = (await t.login('admin1')).body;
-    const roh = (await t.pool.query(`select count(*)::int n from refresh_tokens where token_hash = $1`, [l.refresh_token])).rows[0].n;
+    const roh = (await t.pool.query(`select count(*)::int n from erneuerungs_tokens where token_hash = $1`, [l.refresh_token])).rows[0].n;
     expect(roh).toBe(0);
     const unbekannt = await t.refresh(l.refresh_token, 'gibts-nicht');
     expect(unbekannt.status).toBe(401);
     expect(unbekannt.body.code).toBe('unbekannte_anwendung');
     expect((await t.refresh('Unsinn')).status).toBe(401);
-    await t.pool.query(`update refresh_tokens set laeuft_ab_am = now() - interval '1 second'`);
+    await t.pool.query(`update erneuerungs_tokens set laeuft_ab_am = now() - interval '1 second'`);
     const r = await t.refresh(l.refresh_token);
     expect(r.status).toBe(401);
     expect(r.body.code).toBe('token_abgelaufen');

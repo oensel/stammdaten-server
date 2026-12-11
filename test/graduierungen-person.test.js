@@ -46,7 +46,7 @@ it('6.1: eine Graduierung je Person und Schlüssel; gleiches Datum ergänzt die 
   expect(e).toMatchObject({ status: 200, body: { status: 'uebernommen' } });
   expect((await q('select datum::text from graduierungen where id = $1', [a.graduierung.id]))[0].datum).toBe('2024-06-01');
   expect((await api('POST', `/v2/graduierungskonflikte/${liste.body.konflikte[0].id}/entscheidung`, { entscheidung: 'behalten' }, lv)).status).toBe(409);
-  expect((await q(`select count(*)::int n from audit_log where aktion = 'lv_direktaenderung' and objekt_art = 'graduierung'`))[0].n).toBe(1);
+  expect((await q(`select count(*)::int n from protokoll where aktion = 'lv_direktaenderung' and objekt_art = 'graduierung'`))[0].n).toBe(1);
 });
 
 it('6.1: direkt anlegen dürfen nur Admins; Trainer nicht; Stufe und Zukunft werden geprüft', async () => {
@@ -60,7 +60,7 @@ it('6.1: direkt anlegen dürfen nur Admins; Trainer nicht; Stufe und Zukunft wer
   expect(liste.body.graduierungen.map((g) => g.stufe)).toEqual([5]);
 });
 
-it('6.1: /v1/graduierungen bleibt unverändert und die Graduierung gilt auch für die Person', async () => {
+it('6.1: von Apps geschriebene Graduierungen die Graduierung gilt auch für die Person', async () => {
   await q(`update anwendungen set scopes = scopes || '{graduierungen:schreiben}' where schluessel = 'kyu-manager-pro'`);
   const mitglied = (await q('select 1 from mitglieder where id = $1', [lenaM])).length;
   expect(mitglied).toBe(1);

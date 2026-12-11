@@ -37,8 +37,8 @@ it('10.1: Konten gehören einem Inhaber, die IBAN ist verschlüsselt und nie im 
   const r = await konto(trainerT);
   expect(r).toMatchObject({ status: 201, body: { kontoinhaber: 'Thomas Trainer', iban_maske: 'DE89 **** **** **** 3000' } });
   expect(JSON.stringify(r.body)).not.toContain(IBAN);
-  const zeile = (await q('select iban_enc, iban_hash from konten where id = $1', [r.body.id]))[0];
-  expect(zeile.iban_enc).not.toContain(IBAN);
+  const zeile = (await q('select iban_verschluesselt, iban_hash from konten where id = $1', [r.body.id]))[0];
+  expect(zeile.iban_verschluesselt).not.toContain(IBAN);
   expect(zeile.iban_hash).toMatch(/^[0-9a-f]{64}$/);
   expect((await konto(trainerT, { iban: 'DE89 3704 0044 0532 0130 00' })).body.code).toBe('konto_vorhanden');
   expect((await konto(trainerT, { iban: 'DE00 1234 5678 9012 3456' })).body.code).toBe('iban_ungueltig');
@@ -56,7 +56,7 @@ it('10.1/10.3: der Super-Admin sieht eine IBAN nur per Notfallzugriff mit Grund 
   expect((await api('POST', `/v2/konten/${k.id}/notfallzugriff`, { grund: 'x' }, trainerT)).status).toBe(404);
   const r = await api('POST', `/v2/konten/${k.id}/notfallzugriff`, { grund: 'Rückfrage der Bank' }, sa);
   expect(r.body.iban).toBe(IBAN);
-  expect(await q(`select grund from audit_log where aktion = 'bankdaten_notfallzugriff'`)).toEqual([{ grund: 'Rückfrage der Bank' }]);
+  expect(await q(`select grund from protokoll where aktion = 'bankdaten_notfallzugriff'`)).toEqual([{ grund: 'Rückfrage der Bank' }]);
 });
 
 it('10.2: Mandate: Zustimmung, Volljährigkeit, ein aktives je Konto und Gläubiger, Gläubiger-ID; Konto mit Mandat nicht löschbar; Widerruf', async () => {

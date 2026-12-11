@@ -62,11 +62,11 @@ export default function routen(v2) {
   // Stand über GET /registrierung/stand) und Abbruch per Mail-Link. Aktivierung nach Frist: träge in /auth/login.
   v2({
     method: 'POST', url: '/passwort-vergessen/dokume', status: 201, oeffentlich: true, schema: { body: objekt({ passwort_neu: { type: 'string', maxLength: 200 } }, ['passwort_neu']) },
-    handler: (ctx, db, { body }) => dienst.passwortResetStarten(ctx, db, { passwort: body.passwort_neu }),
+    handler: (ctx, db, { body }) => dienst.passwortZuruecksetzenStarten(ctx, db, { passwort: body.passwort_neu }),
   });
   v2({
     method: 'POST', url: '/passwort-vergessen/dokume/abbrechen', oeffentlich: true, schema: { body: objekt({ token }, ['token']) },
-    handler: (ctx, db, { body }) => dienst.dokumeResetAbbrechen(ctx, db, body),
+    handler: (ctx, db, { body }) => dienst.dokumeZuruecksetzenAbbrechen(ctx, db, body),
   });
   v2({
     method: 'POST', url: '/auth/konto-bestaetigen', oeffentlich: true, schema: { body: objekt({ token, passwort_neu: { type: 'string', maxLength: 200 } }, ['token', 'passwort_neu']) },
@@ -106,6 +106,7 @@ export default function routen(v2) {
   };
   const schluessel = { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' };
   v2({ method: 'GET', url: '/anwendungen', handler: (ctx, db) => dienst.anwendungenLesen(ctx, db) });
+  v2({ method: 'GET', url: '/anwendungen/umschalter', oeffentlich: true, handler: (ctx, db) => dienst.umschalterLesen(ctx, db) });
   v2({
     method: 'POST', url: '/anwendungen', status: 201, schema: { body: objekt({ ...anwendung, schluessel }, ['schluessel', 'name']) },
     handler: (ctx, db, { body }) => dienst.anwendungAnlegen(ctx, db, body),

@@ -25,7 +25,7 @@ afterEach(() => t.schliessen());
 
 const api = (method, url, body, token) => t.api(method, url, body, token);
 const gebe = (token, art, extra = {}, person = lena) => api('POST', `/v2/personen/${person}/lizenzen`, { lizenzart_id: arten[art], ...extra }, token);
-const audit = async (aktion) => (await q('select objekt_id, grund from audit_log where aktion = $1', [aktion]));
+const audit = async (aktion) => (await q('select objekt_id, grund from protokoll where aktion = $1', [aktion]));
 
 it('der Landesverband stellt eine Prüferlizenz im eigenen Teilbaum aus; Aussteller- und Bereichsregel gelten', async () => {
   const r = await gebe(lv, 'kyu_pruefer', { gilt_in_verband_id: baum.bezirk, nummer: 'KP-1' });

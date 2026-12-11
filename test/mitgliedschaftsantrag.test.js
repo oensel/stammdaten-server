@@ -34,8 +34,8 @@ const basis = () => `/v2/vereine/${b}/mitgliedschaftsantraege`;
 const erfasse = async (person, judopass_nr) => t.api('POST', basis(), { person, ...(judopass_nr ? { judopass_nr } : {}) }, await tok('pruefer1', b));
 const liste = async () => (await t.api('GET', basis(), null, await tok('pruefer1', b))).body.antraege;
 async function entscheide(antrag, body, wer = 'pruefer1', v = b) {
-  const [{ change_seq }] = await q('select change_seq from mitgliedschaftsantraege where id = $1', [antrag]);
-  const r = await t.app.inject({ method: 'PATCH', url: `${basis()}/${antrag}`, payload: body, headers: { authorization: `Bearer ${await tok(wer, v)}`, 'if-match': `"${change_seq}"` } });
+  const [{ aenderungs_nr }] = await q('select aenderungs_nr from mitgliedschaftsantraege where id = $1', [antrag]);
+  const r = await t.app.inject({ method: 'PATCH', url: `${basis()}/${antrag}`, payload: body, headers: { authorization: `Bearer ${await tok(wer, v)}`, 'if-match': `"${aenderungs_nr}"` } });
   return { status: r.statusCode, body: r.json() };
 }
 

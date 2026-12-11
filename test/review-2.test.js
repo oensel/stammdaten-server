@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import pg from 'pg';
 import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
-import { createPool } from '../src/db.js';
+import { poolErzeugen } from '../src/db.js';
 import { verlangeAktuellesSchema } from '../src/migrate.js';
 import { versendeMails } from '../src/module/benachrichtigung/dienst.js';
 import { ladeQuellen } from '../src/module/rechte/dienst.js';
@@ -17,12 +17,12 @@ const q = async (sql, p) => (await t.pool.query(sql, p)).rows;
 const claims = (j) => JSON.parse(Buffer.from(j.split('.')[1], 'base64url').toString());
 const uid = async (n) => (await q('select id from benutzer where benutzername = $1', [n]))[0].id;
 const tok = async (n, x) => (await t.login(n, x)).body.access_token;
-const audits = () => q('select aktion, objekt_art, akteur, rolle, ebene_id, anwendung, alt, neu, grund from audit_log order by id');
+const audits = () => q('select aktion, objekt_art, akteur, rolle, ebene_id, anwendung, alt, neu, grund from protokoll order by id');
 const entscheide = async (id, entscheidung) => {
-  const [z] = await q('select change_seq from benutzer_vereine where id = $1', [id]);
+  const [z] = await q('select aenderungs_nr from benutzer_vereine where id = $1', [id]);
   return t.app.inject({
     method: 'PATCH', url: `/v2/vereine/${jc}/zugehoerigkeiten/${id}`, payload: { entscheidung },
-    headers: { authorization: `Bearer ${await tok('admin1')}`, 'if-match': `"${z.change_seq}"` },
+    headers: { authorization: `Bearer ${await tok('admin1')}`, 'if-match': `"${z.aenderungs_nr}"` },
   });
 };
 beforeEach(async () => {
@@ -120,7 +120,7 @@ it('17: Abmelden oder Wechseln parallel zur Erneuerung hinterlässt keine offene
   for (let i = 0; i < 8; i++) {
     const l = (await t.login('admin1')).body;
     await Promise.all([t.refresh(l.refresh_token), t.api('POST', '/auth/logout', i % 2 ? { refresh_token: l.refresh_token } : { alle_geraete: true }, l.access_token)]);
-    expect(await q('select 1 from refresh_tokens where familie_id = $1 and widerrufen_am is null', [claims(l.access_token).sid])).toEqual([]);
+    expect(await q('select 1 from erneuerungs_tokens where familie_id = $1 and widerrufen_am is null', [claims(l.access_token).sid])).toEqual([]);
   }
   const l = (await t.login('admin1')).body;
   const [, w] = await Promise.all([t.refresh(l.refresh_token), t.api('POST', '/auth/verein-wechseln', { verein_id: jc }, l.access_token)]);
@@ -166,7 +166,7 @@ describe('Betrieb (13, 15, 16, 18)', () => {
     expect(await lauf(16, async () => ({ ok: true }))).toEqual({ gesendet: 1 });
   });
   it('16: verlorene Verbindungen, ruhend und ausgecheckt, werfen keinen unbehandelten Fehler', async () => {
-    const pool = createPool(t.pool.options.connectionString);
+    const pool = poolErzeugen(t.pool.options.connectionString);
     const c = await pool.connect();
     const ruhend = await pool.connect();
     const pids = [];

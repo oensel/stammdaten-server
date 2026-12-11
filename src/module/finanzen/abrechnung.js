@@ -1,6 +1,6 @@
 // Monatsabrechnung, Rechnungslauf, SEPA-Dateien, Zahlungserinnerung, FinTS (Epic 10, Stories 10.5 bis 10.7)
 import { inTransaktion } from '../../db.js';
-import { conflict, fehler, notFound } from '../../errors.js';
+import { konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import { kekEntschluesseln } from '../../passwords.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { fristFuer } from '../organisation/dienst.js';
@@ -38,7 +38,7 @@ export function pain008({ msgId, jetzt, glaeubigerName, glaeubigerId, glaeubiger
 const csv = (zeilen) => zeilen.map((z) => z.map((x) => `"${String(x ?? '').replaceAll('"', '""')}"`).join(';')).join('\r\n');
 
 async function recht(ctx, db, verband_id, rechtName = 'rechnungslauf:ANLEGEN') {
-  if (ctx.rechte.geraet || ctx.kontext?.art !== 'verband' || ctx.kontext.id !== verband_id || !darf(ctx, rechtName, await ladeZiel(ctx, db, { verbaende: [verband_id] }))) throw notFound();
+  if (ctx.rechte.geraet || ctx.kontext?.art !== 'verband' || ctx.kontext.id !== verband_id || !darf(ctx, rechtName, await ladeZiel(ctx, db, { verbaende: [verband_id] }))) throw nichtGefundenFehler();
 }
 
 // ---- Monatsabrechnung (FR-48, NFR-10, NFR-12) ----
@@ -69,8 +69,8 @@ export async function monatsabrechnung(ctx, db, { kek }) {
         const m = await daten.mandatMitKonto(c, zw.mandat_id);
         if (gl && m) {
           sepa = pain008({
-            msgId: `ABR-${monat}-${vereinId.slice(0, 8)}`, jetzt: ctx.jetzt, glaeubigerName: gl.kontoinhaber, glaeubigerId: gl.glaeubiger_id, glaeubigerIban: kekEntschluesseln(gl.iban_enc, kek),
-            einzugAm: plusTage(monat, vorlauf.tage ?? 14), art: 'core', posten: [{ endToEnd: `ABR${monat.replaceAll('-', '')}${vereinId.slice(0, 8)}`, betragCent: summe, mandatId: m.referenz, unterschriebenAm: m.unterschrieben, name: m.kontoinhaber, iban: kekEntschluesseln(m.iban_enc, kek), zweck: `Abrechnung ${monat.slice(0, 7)}` }],
+            msgId: `ABR-${monat}-${vereinId.slice(0, 8)}`, jetzt: ctx.jetzt, glaeubigerName: gl.kontoinhaber, glaeubigerId: gl.glaeubiger_id, glaeubigerIban: kekEntschluesseln(gl.iban_verschluesselt, kek),
+            einzugAm: plusTage(monat, vorlauf.tage ?? 14), art: 'core', posten: [{ endToEnd: `ABR${monat.replaceAll('-', '')}${vereinId.slice(0, 8)}`, betragCent: summe, mandatId: m.referenz, unterschriebenAm: m.unterschrieben, name: m.kontoinhaber, iban: kekEntschluesseln(m.iban_verschluesselt, kek), zweck: `Abrechnung ${monat.slice(0, 7)}` }],
           });
         }
       }
@@ -93,7 +93,7 @@ export async function abrechnungenLesen(ctx, db, { verband_id, status = null }) 
 }
 export async function abrechnungBeleg(ctx, db, { id }) {
   const b = await daten.abrechnungBeleg(db, id);
-  if (!b) throw notFound();
+  if (!b) throw nichtGefundenFehler();
   await recht(ctx, db, b.verband_id, 'rechnungslauf:LESEN');
   return { beleg_csv: b.beleg_csv, sepa_datei: b.sepa_datei, positionen: await daten.positionenDerAbrechnung(db, id) };
 }
@@ -102,12 +102,12 @@ const WEG = { versendet: ['erstellt'], eingezogen: ['versendet'], bezahlt: ['ver
 /** Statusweg einer Abrechnung: erstellt → versendet → eingezogen bzw. bezahlt; Storno nur aus „erstellt“ (die Positionen werden wieder offen). */
 export const abrechnungWeiter = (ctx, db, { id, ziel }) => inTransaktion(db, async (c) => {
   const a = await daten.abrechnungSperren(c, id);
-  if (!a) throw notFound();
+  if (!a) throw nichtGefundenFehler();
   await recht(ctx, c, a.verband_id);
   if (ziel === 'storniert') {
-    if (a.status !== 'erstellt') throw conflict('Nur eine Abrechnung im Status „erstellt“ lässt sich stornieren', 'status_unzulaessig');
+    if (a.status !== 'erstellt') throw konfliktFehler('Nur eine Abrechnung im Status „erstellt“ lässt sich stornieren', 'status_unzulaessig');
     await daten.abrechnungPositionenFrei(c, id);
-  } else if (!WEG[ziel]?.includes(a.status)) throw conflict(`Aus dem Status ${a.status} geht es nicht nach ${ziel}`, 'status_unzulaessig');
+  } else if (!WEG[ziel]?.includes(a.status)) throw konfliktFehler(`Aus dem Status ${a.status} geht es nicht nach ${ziel}`, 'status_unzulaessig');
   await daten.abrechnungStatus(c, { id, status: ziel });
   return { id, status: ziel };
 });
@@ -118,9 +118,9 @@ export const abrechnungWeiter = (ctx, db, { id, ziel }) => inTransaktion(db, asy
  */
 export const abrechnungRuecklastschrift = (ctx, db, { id }) => inTransaktion(db, async (c) => {
   const a = await daten.abrechnungSperren(c, id);
-  if (!a) throw notFound();
+  if (!a) throw nichtGefundenFehler();
   await recht(ctx, c, a.verband_id);
-  if (a.status !== 'eingezogen') throw conflict('Nur eine eingezogene Abrechnung lässt sich zurückbuchen', 'status_unzulaessig');
+  if (a.status !== 'eingezogen') throw konfliktFehler('Nur eine eingezogene Abrechnung lässt sich zurückbuchen', 'status_unzulaessig');
   await daten.abrechnungStatus(c, { id, status: 'zurueckgebucht' });
   const faellig = plusTage(tagVon(ctx.jetzt), 14);
   await daten.abrechnungStatus(c, { id, status: 'versendet', faelligAm: faellig, zahlungsweise: 'ueberweisung' });
@@ -146,8 +146,8 @@ async function dateienBauen(ctx, c, { verbandId, einzugAm, forderungen, kek, msg
     }
   }
   const core = lastschrift.length ? pain008({
-    msgId: msg, jetzt: ctx.jetzt, glaeubigerName: gl.kontoinhaber, glaeubigerId: gl.glaeubiger_id, glaeubigerIban: kekEntschluesseln(gl.iban_enc, kek), einzugAm, art: 'core',
-    posten: lastschrift.map(({ f, md }) => ({ endToEnd: f.referenz, betragCent: f.betrag_cent, mandatId: md.referenz, unterschriebenAm: md.unterschrieben, name: md.kontoinhaber, iban: kekEntschluesseln(md.iban_enc, kek), zweck: f.referenz })),
+    msgId: msg, jetzt: ctx.jetzt, glaeubigerName: gl.kontoinhaber, glaeubigerId: gl.glaeubiger_id, glaeubigerIban: kekEntschluesseln(gl.iban_verschluesselt, kek), einzugAm, art: 'core',
+    posten: lastschrift.map(({ f, md }) => ({ endToEnd: f.referenz, betragCent: f.betrag_cent, mandatId: md.referenz, unterschriebenAm: md.unterschrieben, name: md.kontoinhaber, iban: kekEntschluesseln(md.iban_verschluesselt, kek), zweck: f.referenz })),
   }) : null;
   const liste = csv([['Referenz', 'Betrag EUR', 'Fällig'], ...ueberweisung.map((f) => [f.referenz, euro(f.betrag_cent), einzugAm])]);
   return { dateien: { core, b2b: null, ueberweisung_csv: liste }, fehlerliste: fehler, gewaehlt };
@@ -159,7 +159,7 @@ async function dateienBauen(ctx, c, { verbandId, einzugAm, forderungen, kek, msg
  */
 export const rechnungslaufStarten = (ctx, db, { verband_id, einzug_am, kek }) => inTransaktion(db, async (c) => {
   await recht(ctx, c, verband_id);
-  if (!await daten.laufSperre(c, verband_id)) throw conflict('Für diesen Verband läuft schon ein Rechnungslauf', 'lauf_laeuft');
+  if (!await daten.laufSperre(c, verband_id)) throw konfliktFehler('Für diesen Verband läuft schon ein Rechnungslauf', 'lauf_laeuft');
   const gl = await daten.verbandKonto(c, verband_id);
   if (!gl?.glaeubiger_id) throw fehler(422, 'Gläubiger-ID und Konto des Verbands fehlen', 'glaeubiger_unvollstaendig');
   const vorlauf = await frist(ctx, c, 'vorabankuendigung', verband_id);
@@ -178,9 +178,9 @@ export const rechnungslaufStarten = (ctx, db, { verband_id, einzug_am, kek }) =>
 /** Vor dem Einreichen: Mandate, die inzwischen ungültig sind, schicken ihre Forderungen auf Überweisung; die Datei entsteht neu. */
 export const rechnungslaufEinreichen = (ctx, db, { id, kek }) => inTransaktion(db, async (c) => {
   const l = await daten.laufSperren(c, id);
-  if (!l) throw notFound();
+  if (!l) throw nichtGefundenFehler();
   await recht(ctx, c, l.verband_id);
-  if (l.status !== 'erstellt') throw conflict('Der Lauf ist schon eingereicht oder storniert', 'status_unzulaessig');
+  if (l.status !== 'erstellt') throw konfliktFehler('Der Lauf ist schon eingereicht oder storniert', 'status_unzulaessig');
   let umgestellt = 0;
   for (const f of await daten.laufForderungen(c, id)) {
     if (f.zahlungsweise === 'lastschrift' && !await daten.mandatGueltig(c, f.mandat_id)) { await daten.forderungAufUeberweisung(c, f.id); umgestellt++; }
@@ -198,9 +198,9 @@ export const rechnungslaufEinreichen = (ctx, db, { id, kek }) => inTransaktion(d
 /** Ein eingereichter Lauf lässt sich nicht mehr stornieren. */
 export const rechnungslaufStornieren = (ctx, db, { id }) => inTransaktion(db, async (c) => {
   const l = await daten.laufSperren(c, id);
-  if (!l) throw notFound();
+  if (!l) throw nichtGefundenFehler();
   await recht(ctx, c, l.verband_id);
-  if (l.status !== 'erstellt') throw conflict('Ein eingereichter Lauf lässt sich nicht stornieren', 'status_unzulaessig');
+  if (l.status !== 'erstellt') throw konfliktFehler('Ein eingereichter Lauf lässt sich nicht stornieren', 'status_unzulaessig');
   await daten.laufFreigeben(c, id);
   await daten.laufStatus(c, { id, status: 'storniert', jetzt: ctx.jetzt });
   return { id, status: 'storniert' };
@@ -208,7 +208,7 @@ export const rechnungslaufStornieren = (ctx, db, { id }) => inTransaktion(db, as
 
 export async function rechnungslaufLesen(ctx, db, { id }) {
   const l = await daten.laufLesen(db, id);
-  if (!l) throw notFound();
+  if (!l) throw nichtGefundenFehler();
   await recht(ctx, db, l.verband_id, 'rechnungslauf:LESEN');
   return l;
 }
@@ -216,9 +216,9 @@ export async function rechnungslaufLesen(ctx, db, { id }) {
 /** Der Kassierer markiert eine Rücklastschrift einzeln; die Forderung wird wieder offen und geht auf Überweisung. */
 export const forderungRuecklastschrift = (ctx, db, { id }) => inTransaktion(db, async (c) => {
   const f = await daten.forderungMitLauf(c, id);
-  if (!f?.rechnungslauf_id) throw notFound();
+  if (!f?.rechnungslauf_id) throw nichtGefundenFehler();
   await recht(ctx, c, f.empfaenger_verband_id);
-  if (f.lauf_status !== 'eingereicht') throw conflict('Die Forderung gehört nicht zu einem eingereichten Lauf', 'status_unzulaessig');
+  if (f.lauf_status !== 'eingereicht') throw konfliktFehler('Die Forderung gehört nicht zu einem eingereichten Lauf', 'status_unzulaessig');
   await daten.forderungRuecklastschrift(c, id);
   return { id, status: 'offen' };
 });
@@ -285,7 +285,7 @@ export function camtLesen(text) {
     const betrag = Math.round(Number(get(/<Amt[^>]*>([\d.]+)<\/Amt>/)) * 100);
     const haben = get(/<CdtDbtInd>(\w+)<\/CdtDbtInd>/) === 'CRDT';
     const rueck = get(/<RvslInd>(\w+)<\/RvslInd>/) === 'true';
-    return { bank_ref: get(/<AcctSvcrRef>([^<]+)<\/AcctSvcrRef>/) ?? get(/<NtryRef>([^<]+)<\/NtryRef>/), betrag_cent: haben ? betrag : -betrag, datum: get(/<BookgDt>\s*<Dt>([^<]+)<\/Dt>/), zweck: get(/<Ustrd>([^<]*)<\/Ustrd>/), ruecklast: rueck };
+    return { bank_referenz: get(/<AcctSvcrRef>([^<]+)<\/AcctSvcrRef>/) ?? get(/<NtryRef>([^<]+)<\/NtryRef>/), betrag_cent: haben ? betrag : -betrag, datum: get(/<BookgDt>\s*<Dt>([^<]+)<\/Dt>/), zweck: get(/<Ustrd>([^<]*)<\/Ustrd>/), ruecklast: rueck };
   });
 }
 
@@ -301,7 +301,7 @@ export const umsaetzeAbrufen = (ctx, db, { verband_id, port, seit = null }) => i
     const f = ref ? await daten.forderungZuReferenz(c, ref) : null;
     const ziel = f && f.empfaenger_verband_id === verband_id ? f : null;
     const status = u.ruecklast && ziel ? 'ruecklastschrift' : ziel && u.betrag_cent > 0 ? 'zugeordnet' : 'klaerung';
-    const neu = await daten.umsatzAnlegen(c, { verbandId: verband_id, bankRef: u.bank_ref, betragCent: u.betrag_cent, datum: u.datum, zweck: u.zweck, status, forderungId: ziel?.id ?? null });
+    const neu = await daten.umsatzAnlegen(c, { verbandId: verband_id, bankReferenz: u.bank_referenz, betragCent: u.betrag_cent, datum: u.datum, zweck: u.zweck, status, forderungId: ziel?.id ?? null });
     if (!neu) { r.doppelt++; continue; }
     r.neu++;
     if (status === 'zugeordnet') { await daten.forderungBezahlt(c, ziel.id); r.zugeordnet++; }
@@ -317,10 +317,10 @@ export async function klaerlisteLesen(ctx, db, { verband_id }) {
 /** TAN-pflichtige Einreichung: ein Benutzer mit fints:ANLEGEN gibt sie frei; die TAN geht nur an den Port, die PIN speichert niemand. */
 export const sepaEinreichen = (ctx, db, { lauf_id, port, tan }) => inTransaktion(db, async (c) => {
   const l = await daten.laufSperren(c, lauf_id);
-  if (!l) throw notFound();
+  if (!l) throw nichtGefundenFehler();
   await recht(ctx, c, l.verband_id, 'fints:ANLEGEN');
   if (!tan) throw fehler(422, 'Die Freigabe braucht eine TAN', 'tan_fehlt');
-  if (l.status !== 'erstellt') throw conflict('Der Lauf ist schon eingereicht oder storniert', 'status_unzulaessig');
+  if (l.status !== 'erstellt') throw konfliktFehler('Der Lauf ist schon eingereicht oder storniert', 'status_unzulaessig');
   if (l.dateien?.core) await port.einreichen({ datei: l.dateien.core, art: 'core' }, { tan });
   await daten.laufStatus(c, { id: lauf_id, status: 'eingereicht', jetzt: ctx.jetzt });
   return { id: lauf_id, status: 'eingereicht' };
@@ -329,8 +329,8 @@ export const sepaEinreichen = (ctx, db, { lauf_id, port, tan }) => inTransaktion
 // ---- Eltern zahlen für ihr Kind (Story 10.2) ----
 /** Ein Elternteil mit wirksamem Zugriff übernimmt die offenen Forderungen seines Kindes: sie werden mit seinem Konto eingezogen. */
 export const elternZahlungUebernehmen = (ctx, db, { person_id }) => inTransaktion(db, async (c) => {
-  if (ctx.rechte.geraet || !ctx.benutzer?.person_id) throw notFound();
-  if (!await daten.benutzerHatZugriff(c, { benutzerId: ctx.benutzer.id, personId: person_id })) throw notFound();
+  if (ctx.rechte.geraet || !ctx.benutzer?.person_id) throw nichtGefundenFehler();
+  if (!await daten.benutzerHatZugriff(c, { benutzerId: ctx.benutzer.id, personId: person_id })) throw nichtGefundenFehler();
   return { forderungen: await daten.zahlungspflichtigeSetzen(c, { zahlerPersonId: person_id, zahlungspflichtigerId: ctx.benutzer.person_id }) };
 });
 

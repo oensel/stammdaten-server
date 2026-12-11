@@ -55,7 +55,7 @@ it('Apps lesen nur mit Scope mitglieder:efz; im Abgleich erscheinen Einsichten n
   await erfasse();
   await q(`update anwendungen set scopes = array_remove(scopes, 'mitglieder:efz') where schluessel = $1`, [CLIENT]);
   expect((await api('GET', `/v2/vereine/${jc}/fuehrungszeugnisse`, null, await tok('admin1'))).status).toBe(404);
-  const abgleich = await api('GET', `/v1/abgleich?verein_id=${jc}`, null, await tok('admin1'));
+  const abgleich = await api('GET', '/v2/abgleich', null, await tok('admin1'));
   expect(JSON.stringify(abgleich.body)).not.toContain('fuehrungszeugnis');
 });
 
@@ -70,7 +70,7 @@ it('Ende der Tätigkeit: nach der Frist (90 Tage) ist die Einsicht endgültig ge
   uhr = new Date('2026-08-30T10:00:00Z');
   await lauf();
   expect((await q('select count(*)::int n from lizenzen where id = $1', [r.body.id]))[0].n).toBe(0);
-  const a = await q(`select objekt_id, grund from audit_log where aktion = 'geloescht' and objekt_art = 'fuehrungszeugnis_einsicht'`);
+  const a = await q(`select objekt_id, grund from protokoll where aktion = 'geloescht' and objekt_art = 'fuehrungszeugnis_einsicht'`);
   expect(a).toEqual([{ objekt_id: r.body.id, grund: 'Löschfrist nach Ende der Tätigkeit' }]);
 });
 

@@ -56,10 +56,10 @@ erDiagram
   benutzer_vereine ||--o{ erziehungsberechtigte : ""
   mitglieder ||--o{ erziehungsberechtigte : ""
 
-  benutzer ||--o{ refresh_tokens : ""
+  benutzer ||--o{ erneuerungs_tokens : ""
   benutzer ||--o{ einmal_tokens : ""
-  benutzer ||--o{ totp_backup_codes : ""
-  geraete ||--o{ refresh_tokens : ""
+  benutzer ||--o{ totp_ersatz_codes : ""
+  geraete ||--o{ erneuerungs_tokens : ""
 ```
 
 ### 2.1 Vereine
@@ -145,8 +145,8 @@ Tabellen:
   erzwungen) das, was die App im Server-zu-Server-Abgleich **ohne Benutzer** bekommt, und `lizenz_arten` schränkt die
   ausgelieferten Lizenzarten ein (`null` = alle). Beispiel: Hajime-Pro bekommt nie Anschrift oder Bankdaten und nur
   Judopass und Wettkampflizenz.
-- **Anmeldung**: `refresh_tokens` (Rotation, Widerruf, Gerät; `familie_id` = alle Tokens einer Anmeldung, bei Wiederverwendung wird die ganze Familie widerrufen; `art = 'geraet'` = langlebiges Geräte-Token für das Offline-Entsperren am Tablet, siehe API-Entwurf 6.1.3), `einmal_tokens` (E-Mail-Bestätigung, Passwort-Reset,
-  Einladung mit vorgesehener Rolle und Rechten), `totp_backup_codes`, `geraete` (Vereins-Tablets),
+- **Anmeldung**: `erneuerungs_tokens` (Rotation, Widerruf, Gerät; `familie_id` = alle Tokens einer Anmeldung, bei Wiederverwendung wird die ganze Familie widerrufen; `art = 'geraet'` = langlebiges Geräte-Token für das Offline-Entsperren am Tablet, siehe API-Entwurf 6.1.3), `einmal_tokens` (E-Mail-Bestätigung, Passwort-Reset,
+  Einladung mit vorgesehener Rolle und Rechten), `totp_ersatz_codes`, `geraete` (Vereins-Tablets),
   `signaturschluessel` (Schlüsselrotation).
 
 **API-Scopes** regeln den Zugriff auf die REST-API des Stammdaten-Servers. Sie werden nicht gespeichert, sondern im
@@ -183,7 +183,7 @@ Feldgruppen (`kern`, `sport`, `person`, …) gehören, steht im [API-Entwurf](ap
    **Access-Token** (JWT, EdDSA, ca. 10 Minuten) und ein Refresh-Token.
 2. Das Token enthält: `sub` (Benutzer-ID), `aud` (App), `verein_id` (aktiver Verein), `rolle` (admin/mitglied),
    `super_admin`, `rechte` (z. B. `["trainer","pruefer"]`), `scope` (Leerzeichen-getrennt), `mitglied_id` (eigenes Mitglied),
-   `mitglied_ids` (eigenes Mitglied + Kinder), `sid` (Sitzung = `refresh_tokens.familie_id`). Genaue Liste: [`api-entwurf.md`](api-entwurf.md) 6.1.2.
+   `mitglied_ids` (eigenes Mitglied + Kinder), `sid` (Sitzung = `erneuerungs_tokens.familie_id`). Genaue Liste: [`api-entwurf.md`](api-entwurf.md) 6.1.2.
 3. Die Apps prüfen das Token **lokal** über den JWKS-Endpunkt (`/.well-known/jwks.json`), ohne Rückfrage beim Server.
    Ihre Fachlogik („darf Lastschriftlauf starten“) leiten sie aus `rolle` und `rechte` ab.
 4. Der Stammdaten-Server prüft bei jedem eigenen REST-Aufruf die Scopes: wirksam sind die Benutzer-Scopes ∩ die
@@ -195,15 +195,15 @@ Feldgruppen (`kern`, `sport`, `person`, …) gehören, steht im [API-Entwurf](ap
 ### 2.5 Abgleich, Protokoll, Datenschutz
 
 - **Sync-Spalten** auf allen Stammdatentabellen, auch auf `mitglied_gruppen` und `erziehungsberechtigte`:
-  `geaendert_am`, `geloescht_am` (Soft Delete), `change_seq` und `change_xid` (beide per Trigger).
+  `geaendert_am`, `geloescht_am` (Soft Delete), `aenderungs_nr` und `aenderungs_xid` (beide per Trigger).
   Verknüpfungen werden also nicht gelöscht, sondern mit `geloescht_am` markiert, damit Apps das Austragen mitbekommen.
-- **Abgleich-Cursor `change_xid`**: Apps holen Änderungen mit `GET /mitglieder?seit=<stand>` und bekommen einen neuen
+- **Abgleich-Cursor `aenderungs_xid`**: Apps holen Änderungen mit `GET /mitglieder?seit=<stand>` und bekommen einen neuen
   `stand` zurück. Der Server liefert nur Zeilen aus Transaktionen, die sicher abgeschlossen sind
-  (`change_xid < pg_snapshot_xmin(pg_current_snapshot())`). Eine reine laufende Nummer reicht nicht: ein langsamer
+  (`aenderungs_xid < pg_snapshot_xmin(pg_current_snapshot())`). Eine reine laufende Nummer reicht nicht: ein langsamer
   Schreibvorgang mit kleinerer Nummer kann später sichtbar werden als ein schneller mit größerer und würde übersprungen.
   Zeilen können doppelt kommen, nie aber fehlen; Apps übernehmen sie per Upsert. Die Abfrage steht in `schema.sql`,
   Abschnitt 8.
-- **`change_seq`** dient als Versionsnummer der Zeile: Die App schickt sie beim Speichern als `If-Match` mit; hat sich
+- **`aenderungs_nr`** dient als Versionsnummer der Zeile: Die App schickt sie beim Speichern als `If-Match` mit; hat sich
   die Zeile inzwischen geändert, lehnt der Server mit 412 ab.
 - **Vereinsgrenzen in der Datenbank**: Verweise zwischen vereinsbezogenen Tabellen laufen über `(verein_id, id)`.
   Ein Mitglied kann so nicht auf eine Gruppe oder Graduierung eines anderen Vereins zeigen, auch wenn
@@ -236,7 +236,7 @@ Feldgruppen (`kern`, `sport`, `person`, …) gehören, steht im [API-Entwurf](ap
 |---|---|
 | **Hajime-Pro** Meldung: `judopass_id`, Vor-/Nachname, Geburtsdatum, Geschlecht, Verein, Graduierung, `lizenz_ablauf` | `mitglieder` + `mitglied_judopass` + `mitglied_aktueller_grad` + `vereine` (Scopes `mitglieder:lesen` + `mitglieder:person` + `lizenzen:judopass`, ohne Kontaktdaten). Gewicht und Startgeld bleiben im Turnier. |
 | **Hajime-Pro** Benutzer, Vereine, Freigaben, Rollen admin/benutzer/helfer, Super-Admin, 2FA | `benutzer`, `benutzer_vereine` (Rolle; Helfer = Mitglied, Einsatzplanung bleibt in Hajime-Pro), `totp_*` |
-| **Kyu-Manager-Pro** `members` (nr, Name, Geburtsdatum, pass_nr, kyu, dan), `groups`, `graduations`, `users`, `user_roles`, `devices`, `refresh_tokens` | entsprechende Tabellen; `user_roles` wird zu Rolle + Rechten. Neue Graduierungen schreibt Kyu-Manager-Pro mit `quelle = 'kyu-manager-pro'` zurück. |
+| **Kyu-Manager-Pro** `members` (nr, Name, Geburtsdatum, pass_nr, kyu, dan), `groups`, `graduations`, `users`, `user_roles`, `devices`, `erneuerungs_tokens` | entsprechende Tabellen; `user_roles` wird zu Rolle + Rechten. Neue Graduierungen schreibt Kyu-Manager-Pro mit `quelle = 'kyu-manager-pro'` zurück. |
 | **Dojo-Master-Pro** `mitglieder`, `familien`, `gruppen`, `benutzer`, `aemter`, `verein`-Stammteil | `mitglieder`, `gruppen`, `benutzer` (Rolle + Rechte statt Ämter-Rollen). `forderungen`, `antraege`, `spenden` usw. verweisen künftig auf `mitglied_id` (uuid); Zahler und Mandate bleiben in Dojo-Master-Pro. |
 
 **Import aus dem DJB-Export (CSV/xlsx)**: Personen- und Kontaktfelder → `mitglieder` · „n. Kyu/Dan … Nr./Datum“ → `graduierungen` ·

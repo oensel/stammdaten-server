@@ -3,7 +3,7 @@ import pg from 'pg';
 // date bleibt "YYYY-MM-DD" (sonst Zeitzonen-Verschiebung im JSON); bigint als String (Standard)
 pg.types.setTypeParser(1082, (v) => v);
 // Ohne error-Listener beendet ein Verbindungsverlust den ganzen Prozess; laufende Abfragen melden den Fehler ohnehin selbst.
-export function createPool(url) {
+export function poolErzeugen(url) {
   const pool = new pg.Pool({ connectionString: url, max: 10 });
   const melde = (e) => console.error(`[db] Verbindung verloren: ${e.message}`);
   pool.on('error', melde);

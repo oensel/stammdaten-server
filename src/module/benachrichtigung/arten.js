@@ -24,8 +24,8 @@ export const ARTEN = Object.freeze({
   mandat_laeuft_ab: ({ bis }) => ({ titel: 'SEPA-Mandat läuft ab', text: `Dein SEPA-Mandat verfällt am ${bis}, weil es lange nicht genutzt wurde. Bitte erteile es neu, wenn es weiter gelten soll.` }),
   eltern_zahlung_beendet: () => ({ titel: 'Zahlung über das Konto der Eltern endet', text: 'Der Zugriff für die Zahlung offener Forderungen endet (Volljährigkeit). Die offenen Forderungen sind jetzt per Überweisung zu zahlen.' }),
   person_geloescht: () => ({ titel: 'Person gelöscht', text: 'Der Landesverband hat eine versehentlich angelegte, leere Person gelöscht.' }),
-  transfer_eingegangen: () => ({ titel: 'Neuer Transfer', text: 'Ein Verein hat ein Mitglied an euch gesendet. Bitte annehmen oder ablehnen.' }),
-  transfer_entschieden: ({ ergebnis }) => ({ titel: 'Transfer', text: `Der gesendete Transfer wurde ${ergebnis}.` }),
+  vereinswechsel_eingegangen: () => ({ titel: 'Neuer Vereinswechsel', text: 'Ein Verein hat ein Mitglied an euch gesendet. Bitte annehmen oder ablehnen.' }),
+  vereinswechsel_entschieden: ({ ergebnis }) => ({ titel: 'Vereinswechsel', text: `Der gesendete Vereinswechsel wurde ${ergebnis}.` }),
   verein_verbandswechsel: ({ verein, alt, neu }) => ({
     titel: `Verbandswechsel: ${verein}`,
     text: `Der Verein ${verein} ist vom Verband ${alt} zum Verband ${neu} gewechselt. Die Verbandsrechte gelten ab sofort nach der neuen Zuordnung.`,

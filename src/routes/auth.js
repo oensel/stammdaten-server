@@ -1,10 +1,10 @@
 // Anmeldung: POST /auth/login, /auth/pin, /auth/logout, /oauth/token (refresh_token)
 import { tx } from '../db.js';
-import { badRequest, conflict, forbidden, notFound, tooMany, unauthorized } from '../errors.js';
+import { ungueltigFehler, konfliktFehler, verbotenFehler, nichtGefundenFehler, zuVieleFehler, nichtAngemeldetFehler } from '../errors.js';
 import { ladeAnwendung, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, pruefeBearer, rotiere, stelleAus, widerrufeAlle, widerrufeFamilie } from '../auth.js';
-import { PIN_RE, PW_MAX, sha256, verifyDummy, verifySecret } from '../passwords.js';
-import { dokumeResetFaellig, v2Fehler, zweiterFaktor } from '../pipeline/index.js';
-import { signJwt, verifyJwt } from '../jwt.js';
+import { PIN_RE, PW_MAX, sha256, attrappePruefen, geheimnisPruefen } from '../passwords.js';
+import { dokumeZuruecksetzenFaellig, v2Fehler, zweiterFaktor } from '../pipeline/index.js';
+import { jwtSignieren, jwtPruefen } from '../jwt.js';
 import { randomUUID } from 'node:crypto';
 
 const geraetSchema = {
@@ -42,7 +42,7 @@ export default async function authRoutes(app) {
   /** Konto per Benutzername oder E-Mail finden. */
   const sucheBenutzer = async (kennung) =>
     (await pool.query(
-      `select id, benutzername, passwort_hash, pin_hash, ist_super_admin, totp_aktiv_am, totp_secret_verschluesselt, heimatverein_id, muss_passwort_aendern, fehlversuche, pin_fehlversuche, gesperrt_bis,
+      `select id, benutzername, passwort_hash, pin_hash, ist_super_admin, totp_aktiv_am, totp_geheimnis_verschluesselt, heimatverein_id, muss_passwort_aendern, fehlversuche, pin_fehlversuche, gesperrt_bis,
               gesperrt_bis > now() as gesperrt, ceil(extract(epoch from gesperrt_bis - now()) / 60)::int as min
          from benutzer
         where (lower(benutzername) = lower($1) or lower(email) = lower($1)) and aktiv and geloescht_am is null and anonymisiert_am is null
@@ -59,8 +59,8 @@ export default async function authRoutes(app) {
     return r.rows[0]; // undefined: schon gesperrt
   }
   function abweisen(b) {
-    if (!b || b.gesperrt) throw tooMany(`Zu viele Fehlversuche – Zugang für ${cfg.sperreMinuten} Min. gesperrt`, { gesperrt_minuten: cfg.sperreMinuten });
-    throw unauthorized(FALSCH, 'anmeldung_fehlgeschlagen');
+    if (!b || b.gesperrt) throw zuVieleFehler(`Zu viele Fehlversuche – Zugang für ${cfg.sperreMinuten} Min. gesperrt`, { gesperrt_minuten: cfg.sperreMinuten });
+    throw nichtAngemeldetFehler(FALSCH, 'anmeldung_fehlgeschlagen');
   }
 
   const fehlversuch = async (u) => abweisen(await buche(u));
@@ -74,13 +74,13 @@ export default async function authRoutes(app) {
   /** Gerät registrieren bzw. wiederverwenden (gehört dem Benutzer; Vereinsgeräte legt ein Admin an – später). */
   async function geraetFuer(db, { benutzer, kontext, anwendung, geraet }) {
     if (!geraet) return null;
-    if (!kontext.verein_id) throw badRequest('Geräte gibt es nur im Vereinskontext', 'geraet_ohne_verein');
+    if (!kontext.verein_id) throw ungueltigFehler('Geräte gibt es nur im Vereinskontext', 'geraet_ohne_verein');
     if (geraet.id) {
       const g = (await db.query(
         `select id, gesperrt from geraete where id = $1 and anwendung_id = $2 and verein_id = $3 and (benutzer_id = $4 or benutzer_id is null)`,
         [geraet.id, anwendung.id, kontext.verein_id, benutzer.id])).rows[0];
       if (g) {
-        if (g.gesperrt) throw forbidden('Dieses Gerät ist gesperrt', 'geraet_gesperrt');
+        if (g.gesperrt) throw verbotenFehler('Dieses Gerät ist gesperrt', 'geraet_gesperrt');
         return g.id;
       }
     }
@@ -98,28 +98,28 @@ export default async function authRoutes(app) {
       // SSO: Web-Anmeldung ohne Pflicht-Vereinswahl (die App wählt aus `vereine` im Token); Geräte bleiben an einen Verein gebunden
       const kontext = await ladeKontext(db, benutzer, vereinId, { ohneWahl: web && !geraet });
       const geraetId = await geraetFuer(db, { benutzer, kontext, anwendung, geraet });
-      if (geraetToken && !geraetId) throw badRequest('geraet_token braucht ein Gerät', 'geraet_fehlt');
+      if (geraetToken && !geraetId) throw ungueltigFehler('geraet_token braucht ein Gerät', 'geraet_fehlt');
       await db.query(
         'update benutzer set fehlversuche = 0, pin_fehlversuche = 0, gesperrt_bis = null, letzte_anmeldung_am = now() where id = $1', [benutzer.id]);
-      if (geraetId) await db.query('update geraete set letzter_sync_am = now() where id = $1', [geraetId]);
+      if (geraetId) await db.query('update geraete set letzter_abgleich_am = now() where id = $1', [geraetId]);
       return stelleAus(app, db, { benutzer, kontext, anwendung, geraetId, art: geraetToken ? 'geraet' : 'normal', mfa: !!gebucht });
     });
   }
 
   /* ---------- Zweiter Faktor des Super-Admins (Story 2.9, NFR-16) ---------- */
   const MFA_AUD = 'stammdaten-2fa';
-  const einrichtungsToken = (u) => signJwt(
+  const einrichtungsToken = (u) => jwtSignieren(
     { iss: cfg.issuer, aud: MFA_AUD, sub: u.id, pw: sha256(u.passwort_hash), exp: Math.floor(Date.now() / 1000) + 600 }, app.keys, 'mfa+jwt');
 
   const mfa = zweiterFaktor(pool, cfg);
-  const dokumeReset = dokumeResetFaellig(app);
+  const dokumeZuruecksetzen = dokumeZuruecksetzenFaellig(app);
 
   const mfaBenutzer = async (token) => {
-    const p = verifyJwt(token, app.keys, { aud: MFA_AUD, iss: cfg.issuer, typ: 'mfa+jwt' });
+    const p = jwtPruefen(token, app.keys, { aud: MFA_AUD, iss: cfg.issuer, typ: 'mfa+jwt' });
     const u = p && await mfa.benutzer(p.sub);
     // ein Passwortwechsel entwertet das Token
-    if (!u?.ist_super_admin || p.pw !== sha256(u.passwort_hash || '')) throw unauthorized('Einrichtungs-Token ungültig oder abgelaufen', 'einrichtung_abgelaufen');
-    if (u.gesperrt) throw tooMany('Zu viele Fehlversuche – bitte später erneut versuchen');
+    if (!u?.ist_super_admin || p.pw !== sha256(u.passwort_hash || '')) throw nichtAngemeldetFehler('Einrichtungs-Token ungültig oder abgelaufen', 'einrichtung_abgelaufen');
+    if (u.gesperrt) throw zuVieleFehler('Zu viele Fehlversuche – bitte später erneut versuchen');
     return u;
   };
 
@@ -127,7 +127,7 @@ export default async function authRoutes(app) {
     schema: { body: { type: 'object', additionalProperties: false, required: ['einrichtungs_token'], properties: { einrichtungs_token: { type: 'string', maxLength: 2000 } } } },
   }, async (req, reply) => {
     const u = await mfaBenutzer(req.body.einrichtungs_token);
-    if (u.totp_aktiv_am) throw conflict('Der zweite Faktor ist schon eingerichtet', 'zweiter_faktor_vorhanden');
+    if (u.totp_aktiv_am) throw konfliktFehler('Der zweite Faktor ist schon eingerichtet', 'zweiter_faktor_vorhanden');
     reply.header('Cache-Control', 'no-store');
     return mfa.einrichten(u);
   });
@@ -136,27 +136,27 @@ export default async function authRoutes(app) {
     schema: { body: { type: 'object', additionalProperties: false, required: ['einrichtungs_token', 'code'], properties: { einrichtungs_token: { type: 'string', maxLength: 2000 }, code: { type: 'string', maxLength: 10 } } } },
   }, async (req, reply) => {
     const u = await mfaBenutzer(req.body.einrichtungs_token);
-    if (u.totp_aktiv_am) throw conflict('Der zweite Faktor ist schon eingerichtet', 'zweiter_faktor_vorhanden');
-    if (!u.gestartet) throw conflict('Zuerst die Einrichtung starten', 'einrichtung_nicht_gestartet');
+    if (u.totp_aktiv_am) throw konfliktFehler('Der zweite Faktor ist schon eingerichtet', 'zweiter_faktor_vorhanden');
+    if (!u.gestartet) throw konfliktFehler('Zuerst die Einrichtung starten', 'einrichtung_nicht_gestartet');
     const b = await buchenVorPruefung(u);
     const codes = await mfa.bestaetigen(u, req.body.code);
     if (!codes) return abweisen(b); // zählt wie ein falsches Passwort, sonst ließe sich der Code durchprobieren
     reply.header('Cache-Control', 'no-store');
-    return { backup_codes: codes };
+    return { ersatz_codes: codes };
   });
 
-  // Backup-Codes erneuern: nur mit gültiger Sitzung und einem aktuellen Code; ein falscher Code zählt als Fehlversuch
-  app.post('/auth/2fa/backup-codes', {
+  // Ersatzcodes erneuern: nur mit gültiger Sitzung und einem aktuellen Code; ein falscher Code zählt als Fehlversuch
+  app.post('/auth/2fa/ersatz-codes', {
     schema: { body: { type: 'object', additionalProperties: false, required: ['code'], properties: { code: { type: 'string', minLength: 1, maxLength: 30 } } } },
   }, async (req, reply) => {
     const claims = await pruefeBearer(app, req);
     const u = await mfa.benutzer(claims.sub);
-    if (!u?.ist_super_admin || !u.totp_aktiv_am) throw forbidden('Kein zweiter Faktor eingerichtet', 'kein_zweiter_faktor');
-    if (u.gesperrt) throw tooMany('Zu viele Fehlversuche – bitte später erneut versuchen');
+    if (!u?.ist_super_admin || !u.totp_aktiv_am) throw verbotenFehler('Kein zweiter Faktor eingerichtet', 'kein_zweiter_faktor');
+    if (u.gesperrt) throw zuVieleFehler('Zu viele Fehlversuche – bitte später erneut versuchen');
     const b = await buchenVorPruefung(u);
     if (!await mfa.pruefen(u.id, req.body.code)) return abweisen(b);
     reply.header('Cache-Control', 'no-store');
-    return { backup_codes: await mfa.neueBackupCodes(u.id) };
+    return { ersatz_codes: await mfa.neueErsatzCodes(u.id) };
   });
 
   /* ---------- Login ---------- */
@@ -179,11 +179,11 @@ export default async function authRoutes(app) {
   }, async (req, reply) => {
     const { benutzername, passwort, client_id: clientId, verein_id: vereinId, geraet, geraet_token: geraetToken } = req.body;
     const anwendung = await ladeAnwendung(pool, clientId);
-    await dokumeReset(benutzername.trim()); // Passwort über DokuMe: nach Ablauf der Wartezeit sofort wirksam
+    await dokumeZuruecksetzen(benutzername.trim()); // Passwort über DokuMe: nach Ablauf der Wartezeit sofort wirksam
     const u = await sucheBenutzer(benutzername);
-    if (!u) { await verifyDummy(passwort); throw unauthorized(FALSCH, 'anmeldung_fehlgeschlagen'); }
-    if (u.gesperrt) throw tooMany(`Zu viele Fehlversuche – bitte in ${u.min} Min. erneut versuchen`, { gesperrt_minuten: u.min });
-    if (!(await verifySecret(u.passwort_hash, passwort))) return fehlversuch(u);
+    if (!u) { await attrappePruefen(passwort); throw nichtAngemeldetFehler(FALSCH, 'anmeldung_fehlgeschlagen'); }
+    if (u.gesperrt) throw zuVieleFehler(`Zu viele Fehlversuche – bitte in ${u.min} Min. erneut versuchen`, { gesperrt_minuten: u.min });
+    if (!(await geheimnisPruefen(u.passwort_hash, passwort))) return fehlversuch(u);
     let gebucht = null;
     if (cfg.zweiFaktorPflicht && u.ist_super_admin) {
       // Ohne eingerichteten zweiten Faktor gibt es keine Sitzung, nur den Weg zur Einrichtung
@@ -212,23 +212,23 @@ export default async function authRoutes(app) {
   }, async (req, reply) => {
     const { benutzername, pin, geraet_id: geraetId, client_id: clientId, geraet_token: geraetToken } = req.body;
     const anwendung = await ladeAnwendung(pool, clientId);
-    await dokumeReset(benutzername.trim()); // Passwort über DokuMe: nach Ablauf der Wartezeit sofort wirksam
+    await dokumeZuruecksetzen(benutzername.trim()); // Passwort über DokuMe: nach Ablauf der Wartezeit sofort wirksam
     const u = await sucheBenutzer(benutzername);
     const g = u && (await pool.query(
       `select id, verein_id, gesperrt from geraete where id = $1 and anwendung_id = $2 and (benutzer_id = $3 or benutzer_id is null)`,
       [geraetId, anwendung.id, u.id])).rows[0];
     // Die PIN ist kein zweiter Faktor: Super-Admins melden sich bei Pflicht nur mit Passwort und Code an
     const pinGesperrt = u?.ist_super_admin && cfg.zweiFaktorPflicht;
-    if (!u || !g || !u.pin_hash || g.gesperrt || pinGesperrt) { await verifyDummy(pin); throw unauthorized('PIN falsch oder nicht eingerichtet', 'pin_fehlgeschlagen'); }
-    if (u.gesperrt) throw tooMany(`Zu viele Fehlversuche – bitte in ${u.min} Min. erneut versuchen`, { gesperrt_minuten: u.min });
-    if (!PIN_RE.test(pin) || !(await verifySecret(u.pin_hash, pin))) {
+    if (!u || !g || !u.pin_hash || g.gesperrt || pinGesperrt) { await attrappePruefen(pin); throw nichtAngemeldetFehler('PIN falsch oder nicht eingerichtet', 'pin_fehlgeschlagen'); }
+    if (u.gesperrt) throw zuVieleFehler(`Zu viele Fehlversuche – bitte in ${u.min} Min. erneut versuchen`, { gesperrt_minuten: u.min });
+    if (!PIN_RE.test(pin) || !(await geheimnisPruefen(u.pin_hash, pin))) {
       // PIN nach maxFehlversuchen entwerten → nur noch Passwort-Anmeldung
       const r = await pool.query(
         `update benutzer set pin_fehlversuche = case when pin_fehlversuche + 1 >= $2 then 0 else pin_fehlversuche + 1 end,
                 pin_hash = case when pin_fehlversuche + 1 >= $2 then null else pin_hash end
           where id = $1 returning pin_hash is null as entwertet`, [u.id, cfg.maxFehlversuche]);
-      if (r.rows[0]?.entwertet) throw tooMany('PIN entwertet – bitte mit Passwort anmelden', { pin_entwertet: true });
-      throw unauthorized('PIN falsch oder nicht eingerichtet', 'pin_fehlgeschlagen');
+      if (r.rows[0]?.entwertet) throw zuVieleFehler('PIN entwertet – bitte mit Passwort anmelden', { pin_entwertet: true });
+      throw nichtAngemeldetFehler('PIN falsch oder nicht eingerichtet', 'pin_fehlgeschlagen');
     }
     return ausliefern(reply, await melde({ benutzer: u, vereinId: g.verein_id, anwendung, geraet: { id: geraetId }, geraetToken }), req.body.client_typ === 'web');
   });
@@ -244,14 +244,14 @@ export default async function authRoutes(app) {
       const [i, ...rest] = Buffer.from(basic[1], 'base64').toString().split(':');
       id ||= decodeURIComponent(i); secret ||= decodeURIComponent(rest.join(':'));
     }
-    if (!id || !secret) throw unauthorized('client_id und client_secret angeben', 'client_ungueltig');
-    const a = (await pool.query('select schluessel, client_secret_hash, client_scopes, lizenz_arten from anwendungen where schluessel = $1 and aktiv', [id])).rows[0];
-    if (!a?.client_secret_hash) { await verifyDummy(secret); throw unauthorized('Client-Anmeldung fehlgeschlagen', 'client_ungueltig'); }
-    if (!(await verifySecret(a.client_secret_hash, secret))) throw unauthorized('Client-Anmeldung fehlgeschlagen', 'client_ungueltig');
+    if (!id || !secret) throw nichtAngemeldetFehler('client_id und client_secret angeben', 'client_ungueltig');
+    const a = (await pool.query('select schluessel, client_geheimnis_hash, client_scopes, lizenz_arten from anwendungen where schluessel = $1 and aktiv', [id])).rows[0];
+    if (!a?.client_geheimnis_hash) { await attrappePruefen(secret); throw nichtAngemeldetFehler('Client-Anmeldung fehlgeschlagen', 'client_ungueltig'); }
+    if (!(await geheimnisPruefen(a.client_geheimnis_hash, secret))) throw nichtAngemeldetFehler('Client-Anmeldung fehlgeschlagen', 'client_ungueltig');
     const jetzt = Math.floor(Date.now() / 1000);
     reply.header('Cache-Control', 'no-store');
     return {
-      access_token: signJwt({
+      access_token: jwtSignieren({
         iss: cfg.issuer, sub: `app:${a.schluessel}`, aud: a.schluessel, iat: jetzt, exp: jetzt + cfg.accessTtlSek, jti: randomUUID(),
         client: true, scope: a.client_scopes.join(' '), lizenz_arten: a.lizenz_arten,
       }, app.keys),
@@ -274,10 +274,10 @@ export default async function authRoutes(app) {
     const { grant_type: grant, refresh_token: token, client_id: clientId } = req.body;
     if (grant === 'client_credentials') return clientCredentials(req, reply);
     if (grant !== 'refresh_token') {
-      throw badRequest('Unterstützt: refresh_token, client_credentials (authorization_code folgt)', 'nicht_unterstuetzter_grant');
+      throw ungueltigFehler('Unterstützt: refresh_token, client_credentials (authorization_code folgt)', 'nicht_unterstuetzter_grant');
     }
     const cookie = !token ? cookieLesen(req) : null;
-    if (!token && !cookie) throw badRequest('refresh_token fehlt');
+    if (!token && !cookie) throw ungueltigFehler('refresh_token fehlt');
     reply.header('Cache-Control', 'no-store');
     try {
       return ausliefern(reply, await rotiere(app, token || cookie, { clientId, vereinId: req.query.verein }), !!cookie);
@@ -292,7 +292,7 @@ export default async function authRoutes(app) {
     schema: { body: { type: 'object', additionalProperties: false, required: ['verein_id'], properties: { verein_id: { type: 'string', format: 'uuid' } } } },
   }, async (req, reply) => {
     const claims = await pruefeBearer(app, req);
-    if (claims.geraet_id) throw badRequest('Geräte-Anmeldungen sind an einen Verein gebunden – am Gerät neu anmelden', 'geraet_gebunden');
+    if (claims.geraet_id) throw ungueltigFehler('Geräte-Anmeldungen sind an einen Verein gebunden – am Gerät neu anmelden', 'geraet_gebunden');
     const anwendung = await ladeAnwendung(pool, claims.azp || claims.aud);
     const benutzer = (await pool.query(
       'select id, ist_super_admin, muss_passwort_aendern, heimatverein_id from benutzer where id = $1', [claims.sub])).rows[0];
@@ -300,7 +300,7 @@ export default async function authRoutes(app) {
     const out = await tx(pool, async (db) => {
       const kontext = await ladeKontext(db, benutzer, req.body.verein_id);
       const offen = await widerrufeFamilie(db, claims.sid);
-      if (!offen.rowCount) throw unauthorized('Abgemeldet', 'abgemeldet');
+      if (!offen.rowCount) throw nichtAngemeldetFehler('Abgemeldet', 'abgemeldet');
       return stelleAus(app, db, { benutzer, kontext, anwendung, familieId: claims.sid }); // gleiche sid: Back-Channel-Logout erreicht alle Apps
     });
     reply.header('Cache-Control', 'no-store');
@@ -309,7 +309,7 @@ export default async function authRoutes(app) {
 
   /* ---------- /v2: Kontext wechseln (Verein oder Verband, FR-15); liegt beim Altcode, weil es Tokens ausstellt ---------- */
   app.post('/v2/auth/kontext-wechseln', {
-    errorHandler: v2Fehler,
+    fehlerBehandeln: v2Fehler,
     schema: {
       body: {
         type: 'object', additionalProperties: false, required: ['art', 'id'],
@@ -318,7 +318,7 @@ export default async function authRoutes(app) {
     },
   }, async (req, reply) => {
     const claims = await pruefeBearer(app, req);
-    if (claims.geraet_id) throw badRequest('Geräte-Anmeldungen sind an einen Verein gebunden – am Gerät neu anmelden', 'geraet_gebunden');
+    if (claims.geraet_id) throw ungueltigFehler('Geräte-Anmeldungen sind an einen Verein gebunden – am Gerät neu anmelden', 'geraet_gebunden');
     const anwendung = await ladeAnwendung(pool, claims.azp);
     const benutzer = await ladeBenutzerFuerKontext(pool, claims.sub);
     const { art } = req.body; const id = req.body.id.toLowerCase();
@@ -332,10 +332,10 @@ export default async function authRoutes(app) {
           throw e;
         });
       }
-      if (!kontext) throw notFound();
+      if (!kontext) throw nichtGefundenFehler();
       // Nur eine noch offene Sitzung darf wechseln: ein abgemeldetes Token eröffnet keine neue
       const offen = await widerrufeFamilie(db, claims.sid);
-      if (!offen.rowCount) throw unauthorized('Abgemeldet', 'abgemeldet');
+      if (!offen.rowCount) throw nichtAngemeldetFehler('Abgemeldet', 'abgemeldet');
       return stelleAus(app, db, { benutzer, kontext, anwendung, familieId: claims.sid }); // gleiche sid: Back-Channel-Logout erreicht alle Apps
     });
     reply.header('Cache-Control', 'no-store');
@@ -358,13 +358,13 @@ export default async function authRoutes(app) {
       const claims = await pruefeBearer(app, req, { erlaubeMussPasswort: true });
       app.sitzungBeendet(claims.sub, await widerrufeAlle(pool, claims.sub));
     } else if (token) {
-      const rt = (await pool.query('select familie_id, benutzer_id, art from refresh_tokens where token_hash = $1', [sha256(token)])).rows[0];
+      const rt = (await pool.query('select familie_id, benutzer_id, art from erneuerungs_tokens where token_hash = $1', [sha256(token)])).rows[0];
       if (rt) {
         await widerrufeFamilie(pool, rt.familie_id);
         if (rt.art !== 'geraet') app.sitzungBeendet(rt.benutzer_id, [rt.familie_id]);
       }
     } else {
-      throw badRequest('refresh_token oder alle_geraete angeben');
+      throw ungueltigFehler('refresh_token oder alle_geraete angeben');
     }
     return reply.code(204).send();
   });

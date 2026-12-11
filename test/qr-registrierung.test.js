@@ -27,7 +27,7 @@ it('Registrierung: angefragt, keine Anmeldung, Admin wird benachrichtigt; nach F
 
   const z = (await t.api('GET', `/v2/vereine/${verein}/zugehoerigkeiten?status=angefragt`, null, admin)).body.zugehoerigkeiten;
   expect(z).toMatchObject([{ benutzername: 'nora' }]);
-  const f = await t.app.inject({ method: 'PATCH', url: `/v2/vereine/${verein}/zugehoerigkeiten/${z[0].id}`, payload: { entscheidung: 'freigeben' }, headers: { authorization: `Bearer ${admin}`, 'if-match': `"${z[0].change_seq}"` } });
+  const f = await t.app.inject({ method: 'PATCH', url: `/v2/vereine/${verein}/zugehoerigkeiten/${z[0].id}`, payload: { entscheidung: 'freigeben' }, headers: { authorization: `Bearer ${admin}`, 'if-match': `"${z[0].aenderungs_nr}"` } });
   expect(f.statusCode).toBe(200);
   expect((await t.login('nora')).body.benutzer.vereine).toMatchObject([{ id: verein, rolle: 'mitglied', rechte: [] }]);
 });

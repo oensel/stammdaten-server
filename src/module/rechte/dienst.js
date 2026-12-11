@@ -1,5 +1,5 @@
 import { inTransaktion } from '../../db.js';
-import { fehler, notFound } from '../../errors.js';
+import { fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as daten from './daten.js';
 import { darf, darfFelder, imKontext, listenbereich, projiziere, quellenImBereich } from './entscheidung.js';
@@ -84,7 +84,7 @@ export async function ladeZiel(_ctx, db, ziel) {
 
 /** Wirft 404 (nie 403), wenn darf() nein sagt. */
 export function verlange(ctx, recht, ziel) {
-  if (!darf(ctx, recht, ziel)) throw notFound();
+  if (!darf(ctx, recht, ziel)) throw nichtGefundenFehler();
 }
 
 /** Schreiben bestimmter Felder: kein Zugriff → 404, Zugriff aber unerlaubtes Feld → 422. */
@@ -98,7 +98,7 @@ export const verlangeAuf = async (ctx, db, recht, ziel) => verlange(ctx, recht, 
 
 /** Katalog der Rechte mit Operationen und Systemrollen (Super-Admin, Verbandsrollen, Vereins-Admins). */
 export async function katalogLesen(ctx, db) {
-  if (!ctx.rechte.super_admin && !ctx.rechte.verbandsrollen.length && ctx.rechte.rolle !== 'admin') throw notFound();
+  if (!ctx.rechte.super_admin && !ctx.rechte.verbandsrollen.length && ctx.rechte.rolle !== 'admin') throw nichtGefundenFehler();
   return { rechte: KATALOG, rollen: await daten.systemrollen(db) };
 }
 
@@ -154,7 +154,7 @@ export async function verbandsrolleEntziehen(ctx, db, { verband_id, id, grund = 
   await verlangeAuf(ctx, db, 'verbandsrolle:LOESCHEN', { verbaende: [verband_id] });
   return schreibe(db, async (c) => {
     const alt = await daten.rolleSperren(c, { id, verbandId: verband_id });
-    if (!alt || alt.stellvertreter_von) throw notFound();
+    if (!alt || alt.stellvertreter_von) throw nichtGefundenFehler();
     verlangeRolle(ctx, alt.rolle);
     const stv = await daten.stellvertreterAktiv(c, id);
     const ende = await daten.rolleBeenden(c, { id, von: ctx.benutzer.id, grund, jetzt: ctx.jetzt });
@@ -175,7 +175,7 @@ async function verlangeAmtsverwaltung(ctx, db, verband_id, amtId) {
   const eigene = ctx.kontext?.art === 'verband' && ctx.kontext.id === verband_id ? ctx.rechte.verbandsrollen : [];
   if (ctx.rechte.app_scopes.includes(scopeFuer('verbandsrolle:ANLEGEN')) && eigene.some((r) => r.id === amtId && !r.stellvertreter_von)) return;
   if (eigene.some((r) => r.stellvertreter_von === amtId) || darf(ctx, 'verbandsrolle:ANLEGEN', ziel)) throw fehler(422, 'Stellvertreter dürfen keine Stellvertreter ernennen', 'stellvertreter_darf_nicht_ernennen');
-  throw notFound();
+  throw nichtGefundenFehler();
 }
 
 export async function stellvertreterErnennen(ctx, db, { verband_id, id, benutzer_id, grund }) {
@@ -184,7 +184,7 @@ export async function stellvertreterErnennen(ctx, db, { verband_id, id, benutzer
   try {
     return await schreibe(db, async (c) => {
       const amt = await daten.rolleSperren(c, { id, verbandId: verband_id });
-      if (!amt || amt.stellvertreter_von) throw notFound();
+      if (!amt || amt.stellvertreter_von) throw nichtGefundenFehler();
       verlangeRolle(ctx, amt.rolle); // ein Stellvertreter hat die vollen Rechte des Amts
       const neu = await daten.rolleEinfuegen(c, { benutzerId: benutzer_id, verbandId: verband_id, rolle: amt.rolle, stellvertreterVon: id, von: ctx.benutzer.id, grund, jetzt: ctx.jetzt });
       await audit.schreiben(ctx, c, { aktion: 'stellvertreter_ernannt', objekt_art: 'verbandsrolle', objekt_id: neu.id, neu, grund });
@@ -203,7 +203,7 @@ export async function stellvertreterEntziehen(ctx, db, { verband_id, id, stellve
   await verlangeAmtsverwaltung(ctx, db, verband_id, id);
   return schreibe(db, async (c) => {
     const alt = await daten.rolleSperren(c, { id: stellvertreter_id, verbandId: verband_id });
-    if (!alt || alt.stellvertreter_von !== id) throw notFound();
+    if (!alt || alt.stellvertreter_von !== id) throw nichtGefundenFehler();
     if (!ctx.rechte.verbandsrollen.some((r) => r.id === id)) verlangeRolle(ctx, alt.rolle);
     const ende = await daten.rolleBeenden(c, { id: stellvertreter_id, von: ctx.benutzer.id, grund, jetzt: ctx.jetzt });
     await audit.schreiben(ctx, c, { aktion: 'stellvertreter_entzogen', objekt_art: 'verbandsrolle', objekt_id: stellvertreter_id, alt: ende, grund });
@@ -255,7 +255,7 @@ export async function vereinsrolleAendern(ctx, db, { verein_id, id, name, berech
   await verlangeAuf(ctx, db, 'rolle:AENDERN', { vereine: [verein_id] });
   if (berechtigungen) await pruefeBerechtigungen(ctx, db, verein_id, berechtigungen);
   return schreibe(db, async (c) => {
-    if (!await daten.vereinsrolleSperren(c, { id, vereinId: verein_id })) throw notFound();
+    if (!await daten.vereinsrolleSperren(c, { id, vereinId: verein_id })) throw nichtGefundenFehler();
     if (name) await daten.vereinsrolleUmbenennen(c, { id, name });
     if (berechtigungen) await daten.berechtigungenErsetzen(c, { rolleId: id, berechtigungen });
     return (await daten.vereinsrollenLesen(c, verein_id)).find((r) => r.id === id);
@@ -265,7 +265,7 @@ export async function vereinsrolleAendern(ctx, db, { verein_id, id, name, berech
 export async function vereinsrolleLoeschen(ctx, db, { verein_id, id }) {
   await verlangeAuf(ctx, db, 'rolle:LOESCHEN', { vereine: [verein_id] });
   return schreibe(db, async (c) => {
-    if (!await daten.vereinsrolleSperren(c, { id, vereinId: verein_id })) throw notFound();
+    if (!await daten.vereinsrolleSperren(c, { id, vereinId: verein_id })) throw nichtGefundenFehler();
     if (await daten.vereinsrolleVergeben(c, { rolleId: id, vereinId: verein_id })) throw fehler(409, 'Die Rolle ist vergeben und lässt sich nicht löschen', 'rolle_vergeben');
     await daten.vereinsrolleLoeschen(c, id);
     return { id, geloescht: true };
@@ -276,7 +276,7 @@ export async function vereinsrolleZuweisen(ctx, db, { verein_id, id, benutzer_id
   await verlangeAuf(ctx, db, 'rolle:AENDERN', { vereine: [verein_id] });
   if (benutzer_id === ctx.benutzer.id) throw fehler(422, 'Dir selbst kannst du keine Rolle geben', 'selbstvergabe');
   return schreibe(db, async (c) => {
-    if (!await daten.vereinsrolleSperren(c, { id, vereinId: verein_id })) throw notFound();
+    if (!await daten.vereinsrolleSperren(c, { id, vereinId: verein_id })) throw nichtGefundenFehler();
     await pruefeBerechtigungen(ctx, c, verein_id, (await daten.vereinsrollenLesen(c, verein_id)).find((r) => r.id === id).berechtigungen);
     const neu = await daten.vereinsrolleZuweisen(c, { benutzerId: benutzer_id, vereinId: verein_id, rolleId: id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
     await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'vereinsrolle', objekt_id: neu.id, neu });
@@ -288,7 +288,7 @@ export async function vereinsrolleEntziehen(ctx, db, { verein_id, id, benutzer_i
   await verlangeAuf(ctx, db, 'rolle:AENDERN', { vereine: [verein_id] });
   return schreibe(db, async (c) => {
     const alt = await daten.vereinsrolleEntziehen(c, { benutzerId: benutzer_id, vereinId: verein_id, rolleId: id, von: ctx.benutzer.id, jetzt: ctx.jetzt });
-    if (!alt) throw notFound();
+    if (!alt) throw nichtGefundenFehler();
     await audit.schreiben(ctx, c, { aktion: 'recht_entzogen', objekt_art: 'vereinsrolle', objekt_id: alt.id, alt });
     return alt;
   });
@@ -328,15 +328,15 @@ export async function delegationAnlegen(ctx, db, { empfaenger_id, recht, verein_
   let quelle = null;
   if (operation === 'DELEGIEREN') {
     if (!ctx.rechte.super_admin) throw fehler(422, 'DELEGIEREN vergibt nur der Super-Admin', 'delegieren_nur_super_admin');
-    if (!darf(ctx, recht, ziel)) throw notFound();
+    if (!darf(ctx, recht, ziel)) throw nichtGefundenFehler();
   } else if (ctx.rechte.super_admin) {
-    if (!darf(ctx, recht, ziel)) throw notFound();
+    if (!darf(ctx, recht, ziel)) throw nichtGefundenFehler();
   } else {
     const delegieren = `${name}:DELEGIEREN`;
     if (!kennt(delegieren)) throw fehler(422, `${recht} lässt sich nicht delegieren`, 'recht_nicht_delegierbar');
     // Delegierte Rechte gelten nicht als Quelle (nur eine Ebene)
     const eigene = ctx.rechte.quellen.filter((q) => q.art !== 'direkt');
-    if (!ctx.rechte.app_scopes.includes(scopeFuer(delegieren)) || !eigene.some((q) => q.rechte.includes(delegieren))) throw notFound();
+    if (!ctx.rechte.app_scopes.includes(scopeFuer(delegieren)) || !eigene.some((q) => q.rechte.includes(delegieren))) throw nichtGefundenFehler();
     if (!darf(ctx, delegieren, ziel)) throw fehler(422, 'Der Bereich liegt außerhalb deines Bereichs', 'bereich_zu_weit');
     const quellen = quellenImBereich({ rechte: { quellen: eigene } }, recht, ziel);
     if (!quellen.length) throw fehler(422, `Du hast ${recht} in diesem Bereich nicht`, 'recht_nicht_delegierbar');
@@ -360,7 +360,7 @@ const darfAlsAdmin = async (ctx, db, bereich) => darf(ctx, adminRecht(bereich), 
 
 export async function delegationenLesen(ctx, db, { verein_id = null, verband_id = null, verwaist = false }) {
   if (!verein_id === !verband_id) throw fehler(400, 'Genau einen Bereich angeben: verein_id oder verband_id', 'ungueltige_anfrage');
-  if (!await darfAlsAdmin(ctx, db, { verein_id, verband_id })) throw notFound();
+  if (!await darfAlsAdmin(ctx, db, { verein_id, verband_id })) throw nichtGefundenFehler();
   return { delegationen: await daten.delegationenLesen(db, { vereinId: verein_id, verbandId: verband_id, nurVerwaist: verwaist }) };
 }
 
@@ -372,9 +372,9 @@ const entzugAuditieren = async (ctx, c, ds, grund) => {
 export async function delegationEntziehen(ctx, db, { id, grund = null }) {
   return schreibe(db, async (c) => {
     const alt = await daten.delegationSperren(c, id);
-    if (!alt) throw notFound();
+    if (!alt) throw nichtGefundenFehler();
     const alsGeber = alt.geber_id === ctx.benutzer.id && ctx.rechte.app_scopes.includes(scopeFuer('rolle:AENDERN'));
-    if (!alsGeber && !await darfAlsAdmin(ctx, c, alt)) throw notFound();
+    if (!alsGeber && !await darfAlsAdmin(ctx, c, alt)) throw nichtGefundenFehler();
     const [ende] = await entzugAuditieren(ctx, c, await daten.delegationenBeenden(c, { id, von: ctx.benutzer.id, jetzt: ctx.jetzt }), grund);
     return ende;
   });
@@ -383,7 +383,7 @@ export async function delegationEntziehen(ctx, db, { id, grund = null }) {
 /** Alle verwaisten Delegationen eines Bereichs oder alle eines Gebers (z. B. bei Missbrauch) in einem Schritt entziehen. */
 export async function delegationenEntziehen(ctx, db, { verein_id = null, verband_id = null, geber_id = null, verwaist = false, grund }) {
   if (!verein_id === !verband_id || (!geber_id && !verwaist)) throw fehler(400, 'Einen Bereich und geber_id oder verwaist angeben', 'ungueltige_anfrage');
-  if (!await darfAlsAdmin(ctx, db, { verein_id, verband_id })) throw notFound();
+  if (!await darfAlsAdmin(ctx, db, { verein_id, verband_id })) throw nichtGefundenFehler();
   return schreibe(db, async (c) => {
     const ds = await daten.delegationenBeenden(c, { ...bereichsFelder({ verein_id, verband_id }), geberId: geber_id, nurVerwaist: verwaist, von: ctx.benutzer.id, jetzt: ctx.jetzt });
     await entzugAuditieren(ctx, c, ds, grund);
