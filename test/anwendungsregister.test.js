@@ -54,12 +54,6 @@ it('7.1: Freigabe und Entzug je Verein wirken sofort auf den Abgleich und sind a
   expect((await api('PUT', `/v2/anwendungen/gibt-es-nicht/vereine/${jc}`)).status).toBe(404);
 });
 
-it('7.1: GET /v1/anwendungen bleibt vertragsgleich', async () => {
-  const r = await t.api('GET', '/v1/anwendungen');
-  expect(r.status).toBe(200);
-  for (const a of r.body) expect(Object.keys(a).sort()).toEqual(['icon', 'name', 'schluessel', 'url']);
-});
-
 it('fuer_alle: Hajime-Pro steht nur im eigenen Token in jedem Verein der Person; Tokens anderer Apps bleiben unverändert', async () => {
   await q(`delete from anwendung_vereine av using anwendungen a where a.id = av.anwendung_id and a.schluessel = 'hajime-pro'`);
   expect((await q(`select schluessel from anwendungen where fuer_alle`)).map((x) => x.schluessel)).toEqual(['hajime-pro']);
@@ -72,4 +66,11 @@ it('fuer_alle: Hajime-Pro steht nur im eigenen Token in jedem Verein der Person;
   const kyu = (await t.pruefe((await t.login('trainer1')).body.access_token)).payload;
   expect([kyu.aud].flat()).not.toContain('hajime-pro');
   for (const v of Object.values(kyu.vereine)) expect(Object.keys(v.apps)).not.toContain('hajime-pro');
+});
+
+it('GET /v2/anwendungen/umschalter ist öffentlich und liefert schluessel, name, url, symbol', async () => {
+  const r = await t.api('GET', '/v2/anwendungen/umschalter');
+  expect(r.status).toBe(200);
+  expect(r.body.length).toBeGreaterThan(0);
+  for (const a of r.body) expect(Object.keys(a).sort()).toEqual(['name', 'schluessel', 'symbol', 'url']);
 });

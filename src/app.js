@@ -10,10 +10,7 @@ import ichRoutes from './routes/ich.js';
 import geraeteRoutes from './routes/geraete.js';
 import einmalRoutes from './routes/einmal.js';
 import mitgliederRoutes from './routes/mitglieder.js';
-import abgleichRoutes from './routes/abgleich.js';
-import graduierungenRoutes from './routes/graduierungen.js';
 import rechteRoutes from './routes/rechte.js';
-import anwendungenRoutes from './routes/anwendungen.js';
 import judopassRouten from './module/judopass/routen.js';
 import dokumeRouten, { bruecke as dokume } from './module/dokume/routen.js';
 import graduierungRouten from './module/graduierung/routen.js';
@@ -71,14 +68,11 @@ export async function appBauen(overrides = {}) {
 
   registriereBackchannel(app);
   await app.register(authRoutes);
-  await app.register(anwendungenRoutes);
   await app.register(ichRoutes);
   await app.register(benutzerRoutes);
   await app.register(geraeteRoutes);
   await app.register(einmalRoutes);
   await app.register(mitgliederRoutes);
-  await app.register(abgleichRoutes);
-  await app.register(graduierungenRoutes);
   await app.register(rechteRoutes);
   await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, judopassRouten, dokumeRouten, abgleichRouten, finanzenRouten, graduierungRouten, lehrgaengeRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, ...(overrides.v2Routen || [])]) definiere(v2); });
 

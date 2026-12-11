@@ -55,7 +55,7 @@ it('Apps lesen nur mit Scope mitglieder:efz; im Abgleich erscheinen Einsichten n
   await erfasse();
   await q(`update anwendungen set scopes = array_remove(scopes, 'mitglieder:efz') where schluessel = $1`, [CLIENT]);
   expect((await api('GET', `/v2/vereine/${jc}/fuehrungszeugnisse`, null, await tok('admin1'))).status).toBe(404);
-  const abgleich = await api('GET', `/v1/abgleich?verein_id=${jc}`, null, await tok('admin1'));
+  const abgleich = await api('GET', '/v2/abgleich', null, await tok('admin1'));
   expect(JSON.stringify(abgleich.body)).not.toContain('fuehrungszeugnis');
 });
 

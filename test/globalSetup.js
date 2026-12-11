@@ -28,7 +28,7 @@ export async function setup({ provide }) {
   await ladeSchluessel(pool, cfg.schluesselKek);
   await demoAnlegen(pool, cfg.demoPasswort);
   await clientGeheimnisSetzen(pool, cfg.demoClientGeheimnis);
-  await anwendungVereineAnlegen(pool);
+  await anwendungVereineAnlegen(pool, ['kyu-manager-pro']);
   await pool.end();
   provide('pgBase', base);
 }

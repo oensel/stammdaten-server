@@ -59,13 +59,10 @@ it('Antworten und Claims entsprechen dem Vertrag', async () => {
     { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis }));
   claims('Client-Token', cc.body.access_token);
   const app = cc.body.access_token;
-  halte('POST /v1/graduierungen', await t.api('POST', '/v1/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 5, datum: '2025-03-01' }, app));
   await t.pool.query(`insert into lizenzen (verein_id, mitglied_id, art, nummer) values ($1,$2,'judopass','J-1')`, [verein, mitglied]);
-  halte('GET /v1/abgleich', await t.api('GET', `/v1/abgleich?verein_id=${verein}`, null, app));
-  halte('GET /v1/anwendungen', await t.api('GET', '/v1/anwendungen'));
 
   halte('Fehler 401', await t.api('GET', '/ich'));
-  halte('Fehler 403', await t.api('GET', `/v1/abgleich?verein_id=${verein}`, null, admin));
+  halte('Fehler 403', await t.api('GET', '/v2/abgleich', null, admin));
 
   const web = await t.login('admin1', { client_typ: 'web' });
   halte('POST /auth/login web', web);
@@ -92,17 +89,16 @@ it('Fehlercodes, Werte und DELETE entsprechen dem Vertrag', async () => {
   expect(teil(l.access_token, 0)).toMatchObject({ alg: 'EdDSA' });
 
   const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
-  const post = (x) => t.api('POST', '/v1/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 7, datum: '2025-03-01', ...x }, app);
+  const post = (x) => t.api('POST', '/v2/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 7, datum: '2025-03-01', ...x }, app);
   const code = async (r, status, erwartet) => expect({ status: (await r).status, code: (await r).body.code }).toEqual({ status, code: erwartet });
   const { id } = (await post()).body;
   expect((await post()).status).toBe(200);
   await code(post({ stufe: 10 }), 400, 'stufe_ungueltig');
   await code(post({ mitglied_id: verein }), 404, 'mitglied_unbekannt');
-  expect((await t.api('DELETE', `/v1/graduierungen/${id}?verein_id=${verein}`, null, app)).status).toBe(204);
-  await code(t.api('DELETE', `/v1/graduierungen/${verein}?verein_id=${verein}`, null, app), 404, 'graduierung_unbekannt');
-  await code(t.api('GET', `/v1/abgleich?verein_id=${verein}&seit=kaputt`, null, app), 409, 'abgleich_neu_starten');
-  await code(t.api('GET', `/v1/abgleich?verein_id=${mitglied}`, null, app), 403, 'verein_nicht_freigegeben');
-  await code(t.api('GET', `/v1/abgleich?verein_id=${verein}`, null, l.access_token), 403, 'nur_anwendung');
+  expect((await t.api('DELETE', `/v2/graduierungen/${id}?verein_id=${verein}`, null, app)).status).toBe(204);
+  await code(t.api('DELETE', `/v2/graduierungen/${verein}?verein_id=${verein}`, null, app), 404, 'graduierung_unbekannt');
+  await code(t.api('GET', '/v2/abgleich?seit=kaputt', null, app), 409, 'abgleich_neu_starten');
+  await code(t.api('GET', '/v2/abgleich', null, l.access_token), 403, 'nur_anwendung');
   await code(t.login('trainer1', {}, 'falsch-falsch'), 401, 'anmeldung_fehlgeschlagen');
   await code(t.refresh('x'.repeat(43)), 401, 'ungueltiges_token');
 });

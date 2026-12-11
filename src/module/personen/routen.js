@@ -13,7 +13,19 @@ const leer = (s) => ({ ...s, type: ['string', 'null'] });
 const KONTAKT = { strasse: leer(text), plz: leer(text), ort: leer(text), land: PERSON.land, email: leer(PERSON.email), telefon: leer(text) };
 const mitId = objekt({ id: uuid }, ['id']);
 
+const NEU = Symbol('neu');
+const APP_GRAD = {
+  verein_id: uuid, mitglied_id: uuid, art: { type: 'string', enum: ['kyu', 'dan'] }, stufe: { type: 'integer', minimum: 1, maximum: 10 },
+  datum, ort: { type: ['string', 'null'], maxLength: 200 }, pruefer: { type: ['string', 'null'], maxLength: 200 },
+};
+
 export default function routen(v2) {
+  // Apps (Client-Credentials) schreiben Graduierungen zurück; Änderungen kommen über /v2/abgleich zurück
+  v2({
+    method: 'POST', url: '/graduierungen', anwendung: true, status: (e) => (e[NEU] ? 201 : 200),
+    schema: { body: objekt(APP_GRAD, ['verein_id', 'mitglied_id', 'art', 'stufe', 'datum']) },
+    handler: async (ctx, db, { body }) => { const r = await dienst.appGraduierungSchreiben(ctx, db, body); return Object.assign(r.graduierung, { [NEU]: r.status === 201 }); },
+  });
   // Personendaten aus Apps (Client-Credentials, Scope mitglieder:abgleich)
   v2({
     method: 'PATCH', url: '/mitglieder/:id', anwendung: true,

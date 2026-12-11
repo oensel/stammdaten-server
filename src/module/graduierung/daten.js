@@ -170,3 +170,15 @@ export const abgleichGraduierungen = async (db, { vereine, von, bis, limit }) =>
 export const anzahlAktive = async (db) => (await eine(db, 'select count(*)::int n from graduierungen where geloescht_am is null and zurueckgenommen_am is null')).n;
 
 export const hatZugriff = async (db, { benutzerId, personId }) => (await eine(db, 'select benutzer_hat_zugriff($1, $2) as z', [benutzerId, personId])).z;
+
+// ---- Schreiben durch Apps (Client-Credentials): Schlüssel Mitglied + Gradart + Stufe ----
+const APP_GRAD = 'id, mitglied_id, art, stufe, datum::text as datum, ort, pruefer, quelle, geloescht_am';
+export const appGradSperren = (db, { mitgliedId, art, stufe }) => eine(db, `select ${APP_GRAD} from graduierungen where mitglied_id = $1 and art = $2 and stufe = $3 for update`, [mitgliedId, art, stufe]);
+export const appGradAnlegen = (db, g) => eine(db,
+  `insert into graduierungen (verein_id, mitglied_id, art, stufe, datum, ort, pruefer, quelle) values ($1,$2,$3,$4,$5,$6,$7,$8) returning ${APP_GRAD}`,
+  [g.verein_id, g.mitglied_id, g.art, g.stufe, g.datum, g.ort, g.pruefer, g.quelle]);
+export const appGradErneuern = (db, id, g, jetzt) => eine(db,
+  `update graduierungen set datum = $2, ort = $3, pruefer = $4, quelle = $5, geloescht_am = null, geaendert_am = $6, geaendert_von = null where id = $1 returning ${APP_GRAD}`,
+  [id, g.datum, g.ort, g.pruefer, g.quelle, jetzt]);
+export const appGradImVerein = (db, { id, vereinId }) => eine(db, 'select id, quelle, geloescht_am from graduierungen where id = $1 and verein_id = $2', [id, vereinId]);
+export const appGradLoeschen = (db, id, jetzt) => db.query('update graduierungen set geloescht_am = $2, geaendert_am = $2, geaendert_von = null where id = $1', [id, jetzt]);

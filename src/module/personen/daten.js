@@ -323,7 +323,7 @@ export const abgleichPersonen = async (db, { vereine, von, bis, limit, geburtsda
         or exists (select 1 from mitglieder m where m.person_id = pe.zusammengefuehrt_in and ${IM_BEREICH}))
       and ${X('pe.aenderungs_xid')} >= $2::bigint and ${X('pe.aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 export const abgleichMitgliedschaften = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select m.id, m.person_id, m.verein_id, m.mitgliedsnr, m.status, m.eintritt::text as eintritt, m.austritt::text as austritt, m.geloescht_am, m.anonymisiert_am, ${X('m.aenderungs_xid')} as _x
+  `select m.id, m.person_id, m.verein_id, m.mitgliedsnr, m.djb_id, m.status, m.eintritt::text as eintritt, m.austritt::text as austritt, m.geloescht_am, m.anonymisiert_am, ${X('m.aenderungs_xid')} as _x
      from mitglieder m where m.verein_id = any($1::uuid[]) and ${X('m.aenderungs_xid')} >= $2::bigint and ${X('m.aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 export const abgleichGruppen = async (db, { vereine, von, bis, limit }) => (await db.query(
   `select id, verein_id, name, sortierung, trainingszeiten, geloescht_am, ${X('aenderungs_xid')} as _x from gruppen
@@ -366,3 +366,7 @@ export const mitgliedAusAppSetzen = (db, { id, f, jetzt }) => db.query(
   `update mitglieder set vorname = coalesce($2, vorname), nachname = coalesce($3, nachname), geburtsdatum = coalesce($4::date, geburtsdatum),
      djb_id = coalesce($5, djb_id), geaendert_am = $6, geaendert_von = null where id = $1`,
   [id, f.vorname ?? null, f.nachname ?? null, f.geburtsdatum ?? null, f.djb_id ?? null, jetzt]);
+
+/** Aktives (nicht gelöschtes, nicht anonymisiertes) Mitglied im Verein? */
+export const mitgliedAktivImVerein = async (db, { mitgliedId, vereinId }) => !!(await db.query(
+  'select 1 from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null', [mitgliedId, vereinId])).rows[0];

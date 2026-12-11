@@ -22,12 +22,14 @@ export async function clientGeheimnisSetzen(pool, secret) {
   await pool.query(`update anwendungen set client_geheimnis_hash = $1 where client_geheimnis_hash is null`, [await geheimnisHashen(secret)]);
 }
 
-/** Demo-Zuordnung für den Abgleich: JC Demo darf von kyu-manager-pro abgeglichen werden (idempotent). */
-export async function anwendungVereineAnlegen(pool) {
+export const DEMO_ANWENDUNGEN = ['kyu-manager-pro', 'dojo-master-pro', 'hajime-pro'];
+
+/** Demo-Zuordnung für den Abgleich: JC Demo darf von den genannten Apps abgeglichen werden (idempotent). Die Tests geben nur kyu-manager-pro frei. */
+export async function anwendungVereineAnlegen(pool, schluessel = DEMO_ANWENDUNGEN) {
   await pool.query(
     `insert into anwendung_vereine (anwendung_id, verein_id)
-     select a.id, v.id from anwendungen a, vereine v where a.schluessel = 'kyu-manager-pro' and v.name = 'JC Demo'
-     on conflict do nothing`);
+     select a.id, v.id from anwendungen a, vereine v where a.schluessel = any($1::text[]) and v.name = 'JC Demo'
+     on conflict do nothing`, [schluessel]);
 }
 
 /** Demo-Adressen für den App-Umschalter und den Back-Channel-Logout (nur wo noch nichts gesetzt ist). */

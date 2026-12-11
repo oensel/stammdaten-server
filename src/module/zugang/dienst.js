@@ -504,3 +504,6 @@ export async function dokumeZuruecksetzenAktivieren(ctx, db, { kennung = null, s
     return aus;
   });
 }
+
+/** App-Umschalter (öffentlich): aktive Apps mit Startadresse → [{ schluessel, name, url, symbol }] (docs/sso-entscheidung.md 3). */
+export const umschalterLesen = (_ctx, db) => daten.umschalterLesen(db);

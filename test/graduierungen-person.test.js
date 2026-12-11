@@ -60,7 +60,7 @@ it('6.1: direkt anlegen dürfen nur Admins; Trainer nicht; Stufe und Zukunft wer
   expect(liste.body.graduierungen.map((g) => g.stufe)).toEqual([5]);
 });
 
-it('6.1: /v1/graduierungen bleibt unverändert und die Graduierung gilt auch für die Person', async () => {
+it('6.1: von Apps geschriebene Graduierungen die Graduierung gilt auch für die Person', async () => {
   await q(`update anwendungen set scopes = scopes || '{graduierungen:schreiben}' where schluessel = 'kyu-manager-pro'`);
   const mitglied = (await q('select 1 from mitglieder where id = $1', [lenaM])).length;
   expect(mitglied).toBe(1);

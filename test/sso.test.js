@@ -201,18 +201,18 @@ describe('Logout und Back-Channel', () => {
   });
 });
 
-describe('GET /v1/anwendungen', () => {
-  it('öffentlich: nur aktive Apps mit Startadresse (schluessel, name, url, icon)', async () => {
+describe('GET /v2/anwendungen/umschalter', () => {
+  it('öffentlich: nur aktive Apps mit Startadresse (schluessel, name, url, symbol)', async () => {
     await t.pool.query(`update anwendungen set url = null where schluessel not in ('kyu-manager-pro', 'dojo-master-pro')`); // Migration 007 setzt Entwicklungsadressen
     await t.pool.query(`update anwendungen set url = 'https://kyu.example.org', symbol = 'kyu' where schluessel = 'kyu-manager-pro'`);
     await t.pool.query(`update anwendungen set url = 'https://dojo.example.org' where schluessel = 'dojo-master-pro'`);
-    const r = await t.api('GET', '/v1/anwendungen');
+    const r = await t.api('GET', '/v2/anwendungen/umschalter');
     expect(r.status).toBe(200);
     expect(r.body).toEqual([
-      { schluessel: 'dojo-master-pro', name: 'Dojo-Master-Pro', url: 'https://dojo.example.org', icon: null },
-      { schluessel: 'kyu-manager-pro', name: 'Kyu-Manager-Pro', url: 'https://kyu.example.org', icon: 'kyu' },
+      { schluessel: 'dojo-master-pro', name: 'Dojo-Master-Pro', url: 'https://dojo.example.org', symbol: null },
+      { schluessel: 'kyu-manager-pro', name: 'Kyu-Manager-Pro', url: 'https://kyu.example.org', symbol: 'kyu' },
     ]);
     await t.pool.query(`update anwendungen set aktiv = false where schluessel = 'dojo-master-pro'`);
-    expect((await t.api('GET', '/v1/anwendungen')).body.map((a) => a.schluessel)).toEqual(['kyu-manager-pro']);
+    expect((await t.api('GET', '/v2/anwendungen/umschalter')).body.map((a) => a.schluessel)).toEqual(['kyu-manager-pro']);
   });
 });

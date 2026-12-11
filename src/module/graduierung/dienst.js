@@ -542,3 +542,52 @@ export async function aenderungenSeit(_ctx, db, { cursor, grenze, limit, vereine
 
 /** Anzahl der gültigen Graduierungen (Zählungsabgleich der Migration). */
 export const anzahlAktive = (_ctx, db) => daten.anzahlAktive(db);
+
+// ---- Schreiben durch Apps (Client-Credentials, POST/DELETE /v2/graduierungen): quelle = Schlüssel der App, geaendert_von bleibt leer ----
+const APP_QUELLEN = ['dojo-master-pro', 'kyu-manager-pro', 'dan-manager-pro']; // check-Constraint graduierungen.quelle
+const appAusgabe = (g) => ({ id: g.id, mitglied_id: g.mitglied_id, art: g.art, stufe: g.stufe, datum: g.datum, quelle: g.quelle });
+function pruefeApp(ctx, vereinId) {
+  if (ctx.benutzer || !ctx.rechte.app_scopes) throw nichtGefundenFehler();
+  if (!ctx.rechte.app_scopes.includes('graduierungen:schreiben')) throw fehler(403, 'Dafür fehlt die Berechtigung', 'scope_fehlt');
+  if (!ctx.rechte.anwendung_vereine.includes(vereinId)) throw fehler(403, 'Dieser Verein ist der Anwendung nicht freigegeben', 'verein_nicht_freigegeben');
+  if (!APP_QUELLEN.includes(ctx.anwendung)) throw fehler(403, 'Diese Anwendung darf keine Graduierungen schreiben', 'quelle_nicht_erlaubt');
+}
+
+/** Rechte der App prüfen (vor jeder weiteren Prüfung, auch der des Mitglieds durch das Modul personen). */
+export function appSchreibrechtPruefen(ctx, { verein_id, art, stufe }) {
+  pruefeApp(ctx, verein_id);
+  if (art === 'kyu' && stufe > 9) throw fehler(400, 'Kyu-Stufen gehen von 1 bis 9', 'stufe_ungueltig');
+}
+
+/** Anlegen oder bestätigen (idempotent); das Mitglied hat der Aufrufer geprüft. → { status: 201|200, graduierung }; anderes Datum aus fremder Quelle → 409 graduierung_vorhanden mit id. */
+export async function appGraduierungSchreiben(ctx, db, { verein_id, mitglied_id, art, stufe, datum, ort = null, pruefer = null }) {
+  appSchreibrechtPruefen(ctx, { verein_id, art, stufe });
+  const neu = { verein_id, mitglied_id, art, stufe, datum, ort, pruefer, quelle: ctx.anwendung };
+  // zwei Versuche: bei gleichzeitigem Anlegen derselben Stufe greift der Unique-Constraint, dann gilt der Bestand
+  for (let versuch = 0; ; versuch++) {
+    try {
+      return await inTransaktion(db, async (c) => {
+        const alt = await daten.appGradSperren(c, { mitgliedId: mitglied_id, art, stufe });
+        if (!alt) return { status: 201, graduierung: appAusgabe(await daten.appGradAnlegen(c, neu)) };
+        if (alt.geloescht_am || alt.quelle === ctx.anwendung) {
+          if (!alt.geloescht_am && alt.datum === datum && alt.ort === ort && alt.pruefer === pruefer) return { status: 200, graduierung: appAusgabe(alt) };
+          return { status: 200, graduierung: appAusgabe(await daten.appGradErneuern(c, alt.id, neu, ctx.jetzt)) };
+        }
+        if (alt.datum === datum) return { status: 200, graduierung: appAusgabe(alt) }; // andere Quelle, gleiches Datum
+        throw konfliktFehler('Diese Graduierung gibt es schon (andere Quelle, anderes Datum)', 'graduierung_vorhanden', { id: alt.id, datum: alt.datum });
+      });
+    } catch (e) {
+      if (e.code === '23505' && versuch === 0) continue;
+      throw e;
+    }
+  }
+}
+
+/** Weich löschen; nur Graduierungen der eigenen Quelle. Wiederholbar. */
+export async function appGraduierungLoeschen(ctx, db, { id, verein_id }) {
+  pruefeApp(ctx, verein_id);
+  const g = await daten.appGradImVerein(db, { id, vereinId: verein_id });
+  if (!g) throw fehler(404, 'Graduierung unbekannt', 'graduierung_unbekannt');
+  if (g.quelle !== ctx.anwendung) throw fehler(403, 'Diese Graduierung stammt aus einer anderen Quelle', 'fremde_quelle');
+  if (!g.geloescht_am) await daten.appGradLoeschen(db, g.id, ctx.jetzt);
+}

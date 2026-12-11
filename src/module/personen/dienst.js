@@ -1311,3 +1311,10 @@ export function mitgliedAusAppAendern(ctx, db, { id, verein_id, ...b }) {
     return { id, geaendert };
   });
 }
+
+/** POST /v2/graduierungen (Apps): Rechte der App, dann das Mitglied, dann schreibt das Modul graduierung. */
+export async function appGraduierungSchreiben(ctx, db, b) {
+  graduierung.appSchreibrechtPruefen(ctx, b);
+  if (!await daten.mitgliedAktivImVerein(db, { mitgliedId: b.mitglied_id, vereinId: b.verein_id })) throw fehler(404, 'Mitglied nicht im Verein', 'mitglied_unbekannt');
+  return graduierung.appGraduierungSchreiben(ctx, db, b);
+}

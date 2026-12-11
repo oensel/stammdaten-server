@@ -131,15 +131,15 @@ it('7: Verband verschieben und Verein darunter anlegen verklemmen sich nicht', a
 
 it('8: abgleich_neu_beginnen() macht Bestandsdaten wieder sichtbar, alte Stände ungültig und lässt aenderungs_nr stehen', async () => {
   const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
-  const hole = (seit = '') => t.api('GET', `/v1/abgleich?verein_id=${jc}${seit && `&seit=${seit}`}`, null, app);
-  const { stand, mitglieder } = (await hole()).body;
+  const hole = (seit = '') => t.api('GET', `/v2/abgleich?hoechstens=1000${seit && `&seit=${seit}`}`, null, app);
+  const { stand, mitgliedschaften: mitglieder } = (await hole()).body;
   const vorher = await q('select id, aenderungs_nr, geaendert_am from mitglieder order by id');
   const c = await t.pool.connect();
   await c.query(`begin; set local session_replication_role = replica; update mitglieder set aenderungs_xid = '900000000000'::xid8; commit`);
   c.release();
-  expect((await hole()).body.mitglieder).toEqual([]);
+  expect((await hole()).body.mitgliedschaften).toEqual([]);
   expect((await q('select abgleich_neu_beginnen() n'))[0].n).toBe(1);
-  expect((await hole()).body.mitglieder).toHaveLength(mitglieder.length);
+  expect((await hole()).body.mitgliedschaften).toHaveLength(mitglieder.length);
   expect((await hole(stand)).body).toMatchObject({ status: 409, code: 'abgleich_neu_starten' });
   expect(await q('select id, aenderungs_nr, geaendert_am from mitglieder order by id')).toEqual(vorher);
 });

@@ -85,7 +85,7 @@ function leseIfMatch(req) {
 /**
  * Registriert /v2-Routen: `registriereV2(app, (v2) => v2({ method, url, schema, status, ifMatch, handler }))`.
  * `handler(ctx, db, { params, query, body, version })` ruft genau einen Dienst auf; `db` ist der Pool.
- * `oeffentlich`: ohne Anmeldung, ctx ist dann system:oeffentlich ohne Rechte. Mit `ifMatch` ist der Header Pflicht (428), `version` ist dann die aenderungs_nr daraus. Ein Ergebnis mit aenderungs_nr bekommt ein ETag.
+ * `status` darf eine Funktion des Ergebnisses sein. `oeffentlich`: ohne Anmeldung, ctx ist dann system:oeffentlich ohne Rechte. Mit `ifMatch` ist der Header Pflicht (428), `version` ist dann die aenderungs_nr daraus. Ein Ergebnis mit aenderungs_nr bekommt ein ETag.
  */
 export async function registriereV2(app, definiere) {
   await app.register(async (scope) => {
@@ -118,7 +118,7 @@ export async function registriereV2(app, definiere) {
             .header('Content-Disposition', `attachment; filename="${name.replace(/[^\w.-]/g, '_')}"`).send(inhalt);
         }
         if (ergebnis?.aenderungs_nr) reply.header('ETag', `"${ergebnis.aenderungs_nr}"`);
-        reply.status(status);
+        reply.status(typeof status === 'function' ? status(ergebnis) : status);
         return ergebnis;
       },
     }));

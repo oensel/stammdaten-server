@@ -106,6 +106,7 @@ export default function routen(v2) {
   };
   const schluessel = { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' };
   v2({ method: 'GET', url: '/anwendungen', handler: (ctx, db) => dienst.anwendungenLesen(ctx, db) });
+  v2({ method: 'GET', url: '/anwendungen/umschalter', oeffentlich: true, handler: (ctx, db) => dienst.umschalterLesen(ctx, db) });
   v2({
     method: 'POST', url: '/anwendungen', status: 201, schema: { body: objekt({ ...anwendung, schluessel }, ['schluessel', 'name']) },
     handler: (ctx, db, { body }) => dienst.anwendungAnlegen(ctx, db, body),

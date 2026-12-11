@@ -29,6 +29,7 @@ it('7.2: Erstabruf liefert Personen, Mitgliedschaften und Gruppen des freigegebe
   expect(r.body.personen.map((p) => p.id)).toContain(lena);
   expect(r.body.personen.find((p) => p.id === lena)).toMatchObject({ vorname: 'Lena', zusammengefuehrt_in: null });
   expect(r.body.mitgliedschaften.map((m) => m.id)).toContain(lenaM);
+  expect(r.body.mitgliedschaften.find((m) => m.id === lenaM)).toHaveProperty('djb_id');
   expect(JSON.stringify(r.body)).not.toContain('email');
   const leer = await abgleich(r.body.stand);
   expect(leer.body.personen).toEqual([]);

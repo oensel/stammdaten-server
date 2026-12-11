@@ -83,11 +83,11 @@ it('ohne Gruppen-Scope der App kein Zugriff', async () => {
   expect((await ruf('GET', basis())).status).toBe(200);
 });
 
-it('Abgleich v1 liefert Gruppen, Zuordnungen, Austragen und Löschen; Wiederholung liefert nichts Neues', async () => {
+it('Abgleich liefert Gruppen, Zuordnungen, Austragen und Löschen; Wiederholung liefert nichts Neues', async () => {
   const app = (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
   let stand = '';
   const hole = async () => {
-    const r = (await t.api('GET', `/v1/abgleich?verein_id=${jc}&limit=1000${stand ? `&seit=${stand}` : ''}`, null, app)).body;
+    const r = (await t.api('GET', `/v2/abgleich?hoechstens=1000${stand ? `&seit=${stand}` : ''}`, null, app)).body;
     stand = r.stand;
     return r;
   };

@@ -13,7 +13,7 @@ beforeAll(async () => {
 afterAll(() => t.schliessen());
 
 const patch = (body, id = mitglied, tok = token) => t.api('PATCH', `/v2/mitglieder/${id}`, { verein_id: verein, ...body }, tok);
-const abgleich = (seit = '') => t.api('GET', `/v1/abgleich?verein_id=${verein}${seit ? `&seit=${seit}` : ''}`, null, token);
+const abgleich = (seit = '') => t.api('GET', `/v2/abgleich?hoechstens=1000${seit ? `&seit=${seit}` : ''}`, null, token);
 const zeile = async (id = mitglied) => (await t.pool.query('select m.*, p.vorname as p_vorname, p.geburtsdatum as p_geb from mitglieder m join personen p on p.id = m.person_id where m.id = $1', [id])).rows[0];
 const pass = async (id = mitglied) => (await t.pool.query(`select nummer from lizenzen where mitglied_id = $1 and art = 'judopass' and geloescht_am is null`, [id])).rows.map((r) => r.nummer);
 
@@ -27,7 +27,8 @@ describe('Personendaten aus Apps', () => {
     expect([z.vorname, z.p_vorname, z.geburtsdatum, z.p_geb, z.djb_id, z.geaendert_von]).toEqual(['Lena-Marie', 'Lena-Marie', '2015-01-02', '2015-01-02', '1450165', null]);
     expect(await pass()).toEqual(['J-0004782']);
     const d = (await abgleich(vorher)).body;
-    expect(d.mitglieder.map((m) => m.id)).toContain(mitglied);
+    expect(d.mitgliedschaften.map((m) => m.id)).toContain(mitglied);
+    expect(d.mitgliedschaften.find((m) => m.id === mitglied).djb_id).toBe('1450165');
   });
 
   it('unverändert → nichts geändert', async () => {

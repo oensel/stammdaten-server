@@ -13,10 +13,10 @@ afterAll(() => t.schliessen());
 async function clientToken(clientId = CLIENT) {
   return (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: clientId, client_secret: cfgDefault.demoClientGeheimnis })).body.access_token;
 }
-const post = (body, tok = token) => t.api('POST', '/v1/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 5, datum: '2025-03-01', ...body }, tok);
-const loesche = (id, tok = token, v = verein) => t.api('DELETE', `/v1/graduierungen/${id}?verein_id=${v}`, null, tok);
+const post = (body, tok = token) => t.api('POST', '/v2/graduierungen', { verein_id: verein, mitglied_id: mitglied, art: 'kyu', stufe: 5, datum: '2025-03-01', ...body }, tok);
+const loesche = (id, tok = token, v = verein) => t.api('DELETE', `/v2/graduierungen/${id}?verein_id=${v}`, null, tok);
 const zeile = async (id) => (await t.pool.query('select * from graduierungen where id = $1', [id])).rows[0];
-const abgleich = (seit = '') => t.api('GET', `/v1/abgleich?verein_id=${verein}${seit ? `&seit=${seit}` : ''}`, null, token);
+const abgleich = (seit = '') => t.api('GET', `/v2/abgleich?hoechstens=1000${seit ? `&seit=${seit}` : ''}`, null, token);
 
 describe('Graduierungen zurückschreiben', () => {
   it('neu → 201 mit quelle der App; erscheint im Abgleich', async () => {
@@ -106,7 +106,7 @@ describe('Graduierungen zurückschreiben', () => {
     expect((await post({}, 'x')).status).toBe(401);
 
     // Hajime-Pro: kein Scope graduierungen:schreiben (und kein Verein zugeordnet)
-    await t.pool.query(`insert into anwendung_vereine (anwendung_id, verein_id) select id, $1 from anwendungen where schluessel = 'hajime-pro'`, [verein]);
+    await t.pool.query(`insert into anwendung_vereine (anwendung_id, verein_id) select id, $1 from anwendungen where schluessel = 'hajime-pro' on conflict do nothing`, [verein]);
     const h = await post({}, await clientToken('hajime-pro'));
     expect(h.status).toBe(403);
     expect(h.body.code).toBe('scope_fehlt');

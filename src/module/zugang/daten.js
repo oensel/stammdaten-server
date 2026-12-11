@@ -198,3 +198,7 @@ export const abbruchLinkVerbrauchen = async (db, { hash, jetzt }) => (await eine
    returning benutzer_id`, [hash, jetzt]))?.benutzer_id;
 export const dokumeAntragVerwerfen = (db, { antrag, jetzt }) => db.query(
   `update dokume_passwort_antraege set status = 'verworfen', erledigt_am = $2 where id = $1 and status = 'offen'`, [antrag, jetzt]);
+
+/** App-Umschalter: aktive Apps mit Startadresse. */
+export const umschalterLesen = async (db) => (await db.query(
+  'select schluessel, name, url, symbol from anwendungen where aktiv and url is not null order by name')).rows;

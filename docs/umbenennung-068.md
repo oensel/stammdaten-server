@@ -78,3 +78,11 @@ Fehler-Helfer `HttpError`/`badRequest`/`unauthorized`/`forbidden`/`notFound`/`co
 `migrate` → `schemaMigrieren`, `signJwt`/`verifyJwt` → `jwtSignieren`/`jwtPruefen`, `hashSecret`/`verifySecret` → `geheimnisHashen`/`geheimnisPruefen`,
 `seed*` → `…Anlegen`, `transfer*` → `vereinswechsel*`, `*Backup*` → `*Ersatz*`.
 Umgebungsvariablen (`RESET_STUNDEN`, `DOKUME_RESET_STUNDEN`) bleiben, damit bestehende `.env` gültig bleiben.
+
+## Abschaltung von /v1
+
+`/v1/abgleich`, `/v1/anwendungen` und `/v1/graduierungen` sind entfernt. Ersatz:
+- `GET /v2/abgleich` (Personen und Mitgliedschaften getrennt; `mitgliedschaften[].djb_id` wie früher an den Mitgliedern)
+- `GET /v2/anwendungen/umschalter` → `[{ schluessel, name, url, symbol }]` (öffentlich; `symbol` statt `icon`)
+- `POST /v2/graduierungen`, `DELETE /v2/graduierungen/:id?verein_id=` (Verhalten wie bisher)
+Die Einträge zu `/v1` in `test/vertrag/form.json` sind entfernt.

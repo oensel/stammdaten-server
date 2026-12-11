@@ -10,7 +10,7 @@ Zentraler Dienst des Judo-Software-Verbunds für Anmeldung (SSO, JWKS), Verbands
 - Nie direkt auf `main` arbeiten; je Story ein Branch `story/<nr>-<kurzname>`, Abschluss per PR.
 - Nie Geheimnisse committen: `.env`, `.env.prod`, Schlüssel, Client-Secrets. Neue Konfiguration bekommt einen Platzhalter in `.env.example`.
 - Nie einen Abzug aus Hajime Pro oder anderen Produktivdaten ins Repo legen, auch nicht anonymisiert. Er liegt nur lokal bzw. in der CI-Umgebung.
-- `/v1`-Endpunkte sind eingefroren: Antworten bleiben vertragsgleich. Neue Endpunkte nur unter `/v2`.
+- `/v1` ist abgeschaltet (docs/umbenennung-068.md). Neue Endpunkte nur unter `/v2`. Eingefroren bleiben `/auth/*`, `/oauth/token`, `/ich` und die übrigen Altrouten ohne Versionspräfix.
 - Der Vertrag in `../judo-common` ändert sich nur additiv, mit erhöhter `stammdaten/contract/VERSION`; der Server wird vor dem Paket ausgerollt.
 - Eine Entscheidung aus dem Spine (AD-1 bis AD-14) weicht nicht stillschweigend ab: Widerspruch melden statt umgehen.
 
@@ -27,7 +27,7 @@ Zentraler Dienst des Judo-Software-Verbunds für Anmeldung (SSO, JWKS), Verbands
 - Die Suite dauert ca. 1 Minute; beim Iterieren einzelne Dateien laufen lassen: `npx vitest run test/<datei>.test.js`.
 - Dev-Server: zuerst `npm run db` (Port 5440, läuft im Vordergrund), einmalig `npm run db:setup`, dann `npm start` (Port 4000).
 - Eine Story ist erst fertig, wenn `npm test` vollständig grün ist; CI (`.github/workflows/ci.yml`) prüft zusätzlich, dass keine `.env`-, Dump- oder Abzugsdateien getrackt sind.
-- `test/vertrag.test.js` hält Form und Claims von `/v1`, `/auth`, `/oauth/token`, `/ich` fest (`test/vertrag/form.json`, aufgezeichnet vor Story 1.2). `form.json` nie ändern, um einen Test grün zu bekommen.
+- `test/vertrag.test.js` hält Form und Claims von `/auth`, `/oauth/token`, `/ich` fest (`test/vertrag/form.json`, aufgezeichnet vor Story 1.2). `form.json` nie ändern, um einen Test grün zu bekommen.
 
 ## Conventions that differ from defaults
 
