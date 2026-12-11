@@ -178,3 +178,25 @@ describe('DokuMe-Vereinsnummer am Verein (vereine.dokume_profil)', () => {
     expect((await t.api('GET', `/v2/dokume/verein?verein_id=${verein}`, undefined, admin)).status).toBeGreaterThanOrEqual(400);
   });
 });
+
+describe('Zahlerdaten für die Abrechnung (Scope zahler:dokume)', () => {
+  const appToken = async () => (await t.api('POST', '/oauth/token', { grant_type: 'client_credentials', client_id: CLIENT, client_secret: cfgDefault.demoClientSecret })).body.access_token;
+  const EXPORT = 'ID;Vorname;Nachname;Geburtsdatum;Email;Kontoinhaber;IBAN (SEPA);Anmelde-Datum;Beitragsart;Judopass Nr.\n'
+    + '901;Mia;Becker;12.04.2016;eltern@example.de;Eva Becker;DE89 3704 0044 0532 0130 00;15.08.2020;1. Kind;J-0151281\n';
+  it('ohne Scope: keine Zahlerdaten; mit Scope: nur Zahler- und Zuordnungsspalten, nichts davon gespeichert', async () => {
+    exportAntwort = EXPORT;
+    let r = await imp({ token: 'tok-dokume-1', verein_id: verein }, await appToken());
+    expect(r.status).toBe(200);
+    expect(r.body.zahler).toBeUndefined();
+    await t.pool.query(`update anwendungen set scopes = array_append(scopes, 'zahler:dokume'), client_scopes = array_append(client_scopes, 'zahler:dokume') where schluessel = $1`, [CLIENT]);
+    r = await imp({ token: 'tok-dokume-1', verein_id: verein }, await appToken());
+    expect(r.body.zahler).toEqual([{ ID: '901', Vorname: 'Mia', Nachname: 'Becker', Geburtsdatum: '12.04.2016', Email: 'eltern@example.de', Kontoinhaber: 'Eva Becker', 'IBAN (SEPA)': 'DE89 3704 0044 0532 0130 00', 'Anmelde-Datum': '15.08.2020', Beitragsart: '1. Kind' }]);
+    const iban = (await t.pool.query(`select count(*)::int n from konten where iban_maske like '%3000'`)).rows[0].n;
+    expect(iban).toBe(0);
+    exportAntwort = null; // nur Mitgliederliste → keine Zahlerdaten verfügbar
+    r = await imp({ token: 'tok-dokume-1', verein_id: verein }, await appToken());
+    expect(r.body.quelle).toBe('liste');
+    expect(r.body.zahler).toBeNull();
+    await t.pool.query(`update anwendungen set scopes = array_remove(scopes, 'zahler:dokume'), client_scopes = array_remove(client_scopes, 'zahler:dokume') where schluessel = $1`, [CLIENT]);
+  });
+});

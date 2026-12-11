@@ -5,6 +5,7 @@ export const ALLE_SCOPES = [
   'lizenzen:judopass', 'lizenzen:lesen', 'lizenzen:schreiben', 'mitglieder:efz', 'vereine:lesen', 'vereine:kontakt', 'vereine:finanzen',
   'vereine:schreiben', 'gruppen:lesen', 'gruppen:schreiben',
   'benutzer:verwalten', 'benutzer:schueler', 'rechte:verwalten', 'mitglieder:import', 'mitglieder:eintritt', 'forderungen:verein', 'zahlungen:mandate',
+  'zahler:dokume', // nur Apps: Zahlerdaten aus dem DokuMe-Export beim Import durchreichen (Abrechnung)
 ];
 
 const MITGLIED = ['mitglieder:selbst', 'vereine:lesen', 'gruppen:lesen'];

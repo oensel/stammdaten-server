@@ -9,7 +9,7 @@ import multipart from '@fastify/multipart';
 import { badRequest, conflict, forbidden, notFound } from '../errors.js';
 import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, parseCsv, prueferAusLizenz, parseXlsx, vereinsname, zahlerAusExport } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -85,7 +85,7 @@ export default async function mitgliederRoutes(app) {
     const regImport = req.headers['x-dokume-import'] ? app.zugang.importAuftragEinloesen(req.headers['x-dokume-import']) : undefined;
     if (regImport === null) throw forbidden('Import-Auftrag ungültig oder abgelaufen', 'auftrag_ungueltig');
     const claims = regImport ? null : await pruefeBearer(app, req).catch(() => null);
-    let vereinId; let benutzerId = null;
+    let vereinId; let benutzerId = null; let anwScopes = [];
     if (regImport) {
       if (!b.daten || b.profil !== regImport.profil || b.pruefen) throw badRequest('Import nach der Registrierung nur mit den Daten des registrierten Vereins', 'import_ungueltig');
       vereinId = regImport.verein_id;
@@ -97,7 +97,7 @@ export default async function mitgliederRoutes(app) {
     } else {
       if (!b.verein_id) throw badRequest('verein_id fehlt', 'verein_fehlt');
       const { anw } = await pruefeAnwendungsToken(app, req, { vereinId: b.verein_id, scope: 'mitglieder:abgleich' });
-      vereinId = b.verein_id;
+      vereinId = b.verein_id; anwScopes = anw.client_scopes || [];
       if (b.sitzung) b.token = app.dokume.token(b.sitzung, anw.schluessel, vereinId); // DokuMe-Sitzung des Tors (module/dokume)
     }
     let export_ = null; let daten;
@@ -149,7 +149,10 @@ export default async function mitgliederRoutes(app) {
       }
       catch (e) { guthaben = { fehler: e.message }; }
     }
-    return { trockenlauf: !!b.pruefen, profil, dokume_profil: b.pruefen ? fest : profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht };
+    // Zahlerdaten (Kontoinhaber, IBAN, Anmelde-Datum …) nur an Apps mit zahler:dokume (Abrechnung, z. B. Dojo Master Pro) –
+    // durchgereicht, nie gespeichert; sie stehen nur im Export, nicht in der Mitgliederliste
+    const zahler = anwScopes.includes('zahler:dokume') ? (export_ ? zahlerAusExport(export_) : null) : undefined;
+    return { trockenlauf: !!b.pruefen, profil, dokume_profil: b.pruefen ? fest : profil, quelle: export_ ? 'export' : 'liste', guthaben, ...bericht, ...(zahler !== undefined ? { zahler } : {}) };
   });
 
   /* ---------- Lesen ---------- */

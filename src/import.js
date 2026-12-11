@@ -390,3 +390,13 @@ export async function prueferAusLizenz(db, vereinId) {
         and br.benutzer_id not in (${lizenziert})`, [vereinId]);
   return { erteilt: erteilt.rowCount, entzogen: entzogen.rowCount };
 }
+
+/* ---------- Zahlerdaten für die Abrechnung (nur durchgereicht, nie gespeichert) ---------- */
+// Spalten des DJB-/DokuMe-Exports, die der Import oben bewusst nicht übernimmt, plus Schlüssel und Kontakt zur Zuordnung
+export const ZAHLER_SPALTEN = ['ID', 'Vorname', 'Nachname', 'Geburtsdatum', 'Geschlecht', 'Nationalität', 'Email', 'Straße', 'PLZ', 'Ort', 'Land', 'Telefon',
+  'Kontoinhaber', 'IBAN', 'IBAN (SEPA)', 'BIC', 'Abbuchungsintervall', 'Anmelde-Datum', 'Beitragsart', 'führender Verein', 'Bemerkung'];
+/** Export ({ kopf, zeilen }) → je Zeile nur die Zahler- und Zuordnungsspalten (Datumswerte als Text). */
+export function zahlerAusExport({ kopf, zeilen }) {
+  const spalten = kopf.filter((k) => ZAHLER_SPALTEN.some((z) => z.toLowerCase() === k.toLowerCase()));
+  return zeilen.map((o) => Object.fromEntries(spalten.map((k) => [k, o[k] instanceof Date ? o[k].toISOString().slice(0, 10) : text(o[k])])));
+}
