@@ -322,8 +322,8 @@ export const abgleichPersonen = async (db, { vereine, von, bis, limit, geburtsda
     where (exists (select 1 from mitglieder m where m.person_id = pe.id and ${IM_BEREICH})
         or exists (select 1 from mitglieder m where m.person_id = pe.zusammengefuehrt_in and ${IM_BEREICH}))
       and ${X('pe.aenderungs_xid')} >= $2::bigint and ${X('pe.aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
-export const abgleichMitgliedschaften = async (db, { vereine, von, bis, limit }) => (await db.query(
-  `select m.id, m.person_id, m.verein_id, m.mitgliedsnr, m.djb_id, m.status, m.eintritt::text as eintritt, m.austritt::text as austritt, m.geloescht_am, m.anonymisiert_am, ${X('m.aenderungs_xid')} as _x
+export const abgleichMitgliedschaften = async (db, { vereine, von, bis, limit, email = false }) => (await db.query(
+  `select m.id, m.person_id, m.verein_id, m.mitgliedsnr, m.djb_id, ${email ? 'm.email,' : ''} m.status, m.eintritt::text as eintritt, m.austritt::text as austritt, m.geloescht_am, m.anonymisiert_am, ${X('m.aenderungs_xid')} as _x
      from mitglieder m where m.verein_id = any($1::uuid[]) and ${X('m.aenderungs_xid')} >= $2::bigint and ${X('m.aenderungs_xid')} <= $3::bigint order by _x${limit ? ` limit ${limit}` : ''}`, [vereine, von, bis])).rows;
 export const abgleichGruppen = async (db, { vereine, von, bis, limit }) => (await db.query(
   `select id, verein_id, name, sortierung, trainingszeiten, geloescht_am, ${X('aenderungs_xid')} as _x from gruppen

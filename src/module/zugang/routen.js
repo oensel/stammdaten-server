@@ -1,4 +1,5 @@
 import * as dienst from './dienst.js';
+import * as lernzugang from './lernzugang.js';
 
 const uuid = { type: 'string', format: 'uuid' };
 const objekt = (properties, required = []) => ({ type: 'object', additionalProperties: false, required, properties });
@@ -122,4 +123,27 @@ export default function routen(v2) {
       handler: (ctx, db, { params }) => dienst.freigabeSetzen(ctx, db, { schluessel: params.schluessel, verein_id: params.verein_id, freigeben }),
     });
   }
+  // Lernzugang (lernzugang.js): Einladung durch eine Anwendung, Einlösen öffentlich (der Link ist der Nachweis)
+  v2({
+    method: 'POST', url: '/lernzugang/einladungen', status: 202, anwendung: true,
+    schema: {
+      body: objekt({
+        verein_id: uuid, email: { type: 'string', format: 'email', maxLength: 200 }, anrede: { type: 'string', enum: ['direkt', 'eltern'] },
+        empfaenger_id: { anyOf: [uuid, { type: 'null' }] }, elternteil_id: { anyOf: [uuid, { type: 'null' }] },
+        kinder_ids: { type: 'array', maxItems: 10, uniqueItems: true, items: uuid },
+        versand: { type: 'string', enum: ['mail', 'link'] },
+      }, ['verein_id', 'email', 'anrede', 'kinder_ids']),
+    },
+    handler: (ctx, db, { body, cfg, fremd }) => lernzugang.einladen(ctx, db, body, { cfg, fremd }),
+  });
+  v2({
+    method: 'POST', url: '/auth/lernzugang-einloesen', oeffentlich: true,
+    schema: {
+      body: objekt({
+        token: { type: 'string', minLength: 10, maxLength: 200 }, client_id: { type: 'string', maxLength: 100 }, client_typ: { type: 'string', enum: ['web', 'app'] },
+        geraet: objekt({ id: uuid, name: { type: 'string', maxLength: 100 }, typ: { type: 'string', enum: ['pc', 'phone', 'tablet'] } }),
+      }, ['token', 'client_id']),
+    },
+    handler: (ctx, db, { body, cfg, fremd }) => lernzugang.einloesen(ctx, db, body, { cfg, fremd }),
+  });
 }

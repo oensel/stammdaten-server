@@ -16,7 +16,7 @@ create index dokume_passwort_antraege_benutzer_idx on dokume_passwort_antraege (
 
 alter table einmal_tokens drop constraint einmal_tokens_zweck_check;
 alter table einmal_tokens add constraint einmal_tokens_zweck_check
-  check (zweck in ('email_bestaetigung', 'passwort_reset', 'einladung', 'dokume_reset_abbrechen'));
+  check (zweck in ('email_bestaetigung', 'passwort_reset', 'einladung', 'dokume_reset_abbrechen', 'lernzugang'));
 
 -- Jede andere Passwortänderung (Mail-Reset, Passwortwechsel, Startpasswort durch den Verein) verwirft einen offenen Antrag.
 -- Die Aktivierung setzt den Antrag vor dem Passwort auf 'aktiviert' und ist davon nicht betroffen.
