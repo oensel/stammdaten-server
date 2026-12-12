@@ -34,7 +34,7 @@ export function konfigurationLaden(overrides = {}) {
     // Passwort vergessen über DokuMe: Wartezeit, bis das neue Passwort gilt (der Besitzer kann per Mail-Link abbrechen)
     dokumeZuruecksetzenStunden: Number(process.env.DOKUME_RESET_STUNDEN || 24),
     einladungTage: Number(env('EINLADUNG_TAGE', '7')),
-    lernzugangTage: Number(env('LERNZUGANG_TAGE', '0')), // 0 = Lernzugangs-Link ohne Ablauf (wiederverwendbar)
+    lernzugangTage: Number(process.env.LERNZUGANG_TAGE || 0), // 0 = Lernzugangs-Link ohne Ablauf (wiederverwendbar)
     // Neue Konten nur über die Registrierung mit DokuMe (/v2/registrierung, Entscheidung 2026-12-04); QR-Selbstregistrierung und
     // Einladungen für noch nicht vorhandene Konten → 410. Bestehende Konten können weiter eingeladen werden / per QR beitreten.
     nurDokumeRegistrierung: process.env.NUR_DOKUME_REGISTRIERUNG !== 'false',
