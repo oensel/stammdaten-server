@@ -25,7 +25,7 @@ Drei Stufen, jede kann nur einschränken, nie erweitern:
 1. **Benutzer-Scopes** werden wie im Datenbankentwurf aus Rolle und Rechten abgeleitet (Abschnitt 3 präzisiert sie).
 2. **App-Obergrenze**: Jede App hat eine feste Höchstmenge an Scopes. Sie gilt für Benutzer-Tokens **und** für den
    Server-zu-Server-Abgleich. Ein Trainer hat in Dojo-Master-Pro `mitglieder:kontakt`, im Kyu-Manager-Pro nicht,
-   weil Kyu-Manager-Pro keine Anschriften braucht.
+   weil Kyu-Manager-Pro keine Anschriften braucht. Nur der Abgleich liefert Kyu seit 2026-12-07 die E-Mail (eigener Scope `mitglieder:email`).
 3. **`?felder=`**: Die App kann weniger anfordern, als sie dürfte (z. B. nur `kern` für eine Auswahlliste).
 
 Daraus ergeben sich zwei unabhängige Einschränkungen:
@@ -199,7 +199,7 @@ Anschrift, E-Mail usw.
 - **Antwort:** `{ stand, mehr, mitglieder[] (mit djb_id = DokuMe-ID), gruppen[], mitglied_gruppen[], graduierungen[], lizenzen[] }`. Felder nur innerhalb der
   `client_scopes` der App (Kyu-Manager-Pro: keine Kontakt-/Adressdaten), Lizenzen nur aus `lizenz_arten`. Fehlt der Scope für eine
   Tabelle (z. B. `gruppen:lesen`), kommt sie als leeres Array.
-  - `mitglieder`: `id`, `mitgliedsnr`, `vorname`, `nachname`, `geburtsdatum` (mit `mitglieder:person`), `status`, `geloescht_am`, `anonymisiert_am`.
+  - `mitglieder`: `id`, `mitgliedsnr`, `vorname`, `nachname`, `geburtsdatum` (mit `mitglieder:person`), `email` (mit `mitglieder:email`), `status`, `geloescht_am`, `anonymisiert_am`.
     Ausgetretene Mitglieder ohne Scope `mitglieder:ausgetretene` kommen nur als Hinweis (`status: ausgetreten`, Namen/Geburtsdatum `null`).
   - `gruppen`: `id`, `name`, `sortierung`, `trainingszeiten`, `geloescht_am` · `mitglied_gruppen`: `mitglied_id`, `gruppe_id`, `geloescht_am`
   - `graduierungen`: `id`, `mitglied_id`, `art`, `stufe`, `datum`, `quelle`, `geloescht_am` · `lizenzen`: `id`, `mitglied_id`, `art`, `nummer`, `gueltig_bis`, `geloescht_am`
@@ -384,6 +384,22 @@ gilt **Authorization Code + PKCE** (`GET /oauth/authorize`, Anmeldeseite des Sta
 `refresh_token` im Body liest das Cookie, `POST /auth/logout` löscht es. Entscheidung: Alle Apps laufen als eigene
 Docker-Instanzen auf einem Server unter einer Domain → Cookie genügt. **Nicht umgesetzt:** `/oauth/authorize` (PKCE), nur
 nötig, falls eine Web-App auf einer fremden Domain läuft.
+
+#### 6.1.7 Lernzugang (Eltern und Kinder ohne DokuMe, seit 2026-12-07)
+
+Ein Trainer lädt in Kyu-Manager-Pro per E-Mail ein; Kyu prüft Recht, Adresse und Anrede und ruft den Stammdaten-Server mit seinem App-Token auf.
+- `POST /v2/lernzugang/einladungen` `{verein_id, email, anrede: 'direkt'|'eltern', empfaenger_id?, kinder_ids[], elternteil_id?}` → `202`.
+  Nur App-Token mit Scope `lernzugang:einladen` (Migration 064, nur Kyu-Manager-Pro; Benutzer bekommen ihn nie) und freigegebenem Verein.
+  Alle genannten Mitglieder müssen die Adresse tragen (`422 email_abweichend`). Zur Adresse wird ein Konto ohne Passwort angelegt (auch bei
+  `NUR_DOKUME_REGISTRIERUNG`: es ist kein Registrierungsweg, sondern ein Lernzugang) oder das vorhandene genutzt; ein Konto **mit Passwort und unbestätigter
+  Adresse** wird abgelehnt (`409 konto_unbestaetigt`). Zugangslink (`einmal_tokens.zweck = 'lernzugang'`, `nutzlast`, `LERNZUGANG_TAGE`, 0 = dauerhaft, neue Einladung widerruft) per Mail an die Adresse,
+  Anrede nur mit Vornamen; der Link zeigt auf die App (`anwendungen.url` + `/#lernzugang=<token>`).
+- `POST /v2/auth/lernzugang-einloesen` `{token, client_id, client_typ?, geraet?}` (öffentlich; Link einmal gültig): verknüpft das Konto mit dem Verein (Rolle `mitglied`,
+  bestehende Rolle bleibt), bei „direkt“ mit dem eigenen Mitglied (nur wenn frei) und mit den Kindern (`erziehungsberechtigte` für die Claims `mitglied_ids`
+  plus `personen_zugriffe` Art `erziehungsberechtigt`, Umfang `lesen`). Konto **ohne Passwort** → Sitzung wie `/auth/login` (Web: Cookie, kein Refresh-Token im Body);
+  Konto mit Passwort → `{ok: true, angemeldet: false}` und normale Anmeldung. Der Link beweist das Postfach (`email_bestaetigt_am`).
+- Kein Passwort-Login für diese Konten; Verlust des Geräts → neue Einladung. Entzug wie bei Eltern: `personen_zugriffe` widerrufen.
+- **Rolle `lernzugang`:** Jedes Token eines Kontos ohne Passwort (kein Super-Admin) trägt den Claim `lernzugang: true`; `GET /ich` und die Anmeldeantwort liefern `benutzer.lernzugang`. Wer später ein Passwort setzt, ist ein normales Konto (Claim entfällt). Die Anwendung entscheidet, was das bedeutet (Kyu: nur Lernansicht, kein Passwort ändern).
 
 #### 6.1.6 Einmal-Links (Passwort vergessen, Einladung, E-Mail bestätigen)
 

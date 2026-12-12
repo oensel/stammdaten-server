@@ -96,7 +96,7 @@ alter table einmal_tokens drop constraint einmal_tokens_zweck_check;
 update einmal_tokens set zweck = 'passwort_zuruecksetzen' where zweck = 'passwort_reset';
 update einmal_tokens set zweck = 'dokume_zuruecksetzen_abbrechen' where zweck = 'dokume_reset_abbrechen';
 alter table einmal_tokens add constraint einmal_tokens_zweck_check
-  check (zweck in ('email_bestaetigung', 'passwort_zuruecksetzen', 'einladung', 'dokume_zuruecksetzen_abbrechen'));
+  check (zweck in ('email_bestaetigung', 'passwort_zuruecksetzen', 'einladung', 'dokume_zuruecksetzen_abbrechen', 'lernzugang'));
 
 -- 7. Funktionen und Trigger
 alter function dokume_reset_verwerfen() rename to dokume_zuruecksetzen_verwerfen;
