@@ -1,6 +1,6 @@
 import { inTransaktion } from '../../db.js';
-import { ungueltigFehler, konfliktFehler, fehler, nichtGefundenFehler, zuVieleFehler, nichtAngemeldetFehler } from '../../errors.js';
-import { geheimnisHashen, neueErsatzCodes, neuesGeheimnis, neuesToken, otpauthUri, pruefeCode, pruefeNeuesPasswort, sha256, startpasswort, attrappePruefen, geheimnisPruefen } from '../../passwords.js';
+import { ungueltigFehler, konfliktFehler, verbotenFehler, fehler, nichtGefundenFehler, zuVieleFehler, nichtAngemeldetFehler } from '../../errors.js';
+import { geheimnisHashen, pkceS256, neueErsatzCodes, neuesGeheimnis, neuesToken, otpauthUri, pruefeCode, pruefeNeuesPasswort, sha256, startpasswort, attrappePruefen, geheimnisPruefen } from '../../passwords.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { beendeDirektrechte, ladeVerbandsrollen, verlangeAuf, wirksameBerechtigungen } from '../rechte/dienst.js';
@@ -507,3 +507,78 @@ export async function dokumeZuruecksetzenAktivieren(ctx, db, { kennung = null, s
 
 /** App-Umschalter (öffentlich): aktive Apps mit Startadresse → [{ schluessel, name, url, symbol }] (docs/sso-entscheidung.md 3). */
 export const umschalterLesen = (_ctx, db) => daten.umschalterLesen(db);
+
+/* ---------- Zentrale Anmeldung und Prüfer-PIN (docs/zentrale-anmeldung.md) ---------- */
+export const PRUEFER_PIN_RE = /^\d{4,8}$/;
+const CODE_MS = 60_000;
+
+/** Rücksprung-Adresse: genau eine der eingetragenen `redirect_uris` der App (kein Präfix, keine Muster). */
+async function appFuerRuecksprung(db, { client, redirect_uri }) {
+  const a = await daten.anwendungFuerAnmeldung(db, client);
+  if (!a) throw ungueltigFehler('Unbekannte oder deaktivierte Anwendung', 'unbekannte_anwendung');
+  if (!a.redirect_uris.includes(redirect_uri)) throw ungueltigFehler('Rücksprung-Adresse ist für diese Anwendung nicht eingetragen', 'redirect_uri_ungueltig');
+  return a;
+}
+
+/** Öffentlich: Name und Symbol der App für die Anmeldeseite; prüft die Rücksprung-Adresse vorab. */
+export async function anmeldeClientLesen(ctx, db, { client, redirect_uri }) {
+  const a = await appFuerRuecksprung(db, { client, redirect_uri });
+  return { schluessel: a.schluessel, name: a.name, symbol: a.symbol, url: a.url };
+}
+
+/**
+ * Einmal-Code für den Rücksprung (60 s, einmal einlösbar). Nur aus einer normalen Sitzung (kein Gerät), und erst wenn eine
+ * fällige Prüfer-PIN gesetzt ist. Ohne client_secret der App ist PKCE (S256) Pflicht beim Einlösen; die Challenge kommt hier mit.
+ */
+export async function anmeldeCodeErzeugen(ctx, db, { client, redirect_uri, code_challenge = null }, konten) {
+  if (!ctx.benutzer.sid || ctx.rechte.geraet) throw verbotenFehler('Nur aus einer Anmeldung mit Passwort', 'nur_sitzung');
+  const a = await appFuerRuecksprung(db, { client, redirect_uri });
+  const konto = await konten.kontoLizenzen(db, ctx.benutzer.id, ctx.jetzt);
+  if (konto.lizenzen.includes('kyu_pruefer') && !konto.pinGesetzt) throw konfliktFehler('Bitte zuerst eine Prüfer-PIN festlegen', 'pin_pflicht');
+  const code = neuesToken();
+  await daten.codesAufraeumen(db, ctx.jetzt);
+  await daten.codeAnlegen(db, {
+    codeHash: sha256(code), benutzerId: ctx.benutzer.id, familieId: ctx.benutzer.sid, anwendungId: a.id, redirectUri: redirect_uri,
+    codeChallenge: code_challenge, laeuftAbAm: new Date(ctx.jetzt.getTime() + CODE_MS), jetzt: ctx.jetzt,
+  });
+  return { code, laeuft_ab_in: CODE_MS / 1000 };
+}
+
+/** Öffentlich: Code gegen Tokens der App tauschen (Antwort wie POST /auth/login mit client_typ app). */
+export async function anmeldeCodeEinloesen(ctx, db, { client, code, redirect_uri, code_verifier = null, client_secret = null }, konten) {
+  const ungueltig = () => ungueltigFehler('Code ungültig, abgelaufen oder schon eingelöst', 'code_ungueltig');
+  const a = await daten.anwendungFuerAnmeldung(db, client);
+  if (!a) throw ungueltig();
+  // Erst verbrauchen (eigene Anweisung, sofort wirksam): auch ein gescheiterter Versuch entwertet den Code
+  const z = await daten.codeEinloesen(db, { codeHash: sha256(code), jetzt: ctx.jetzt });
+  if (!z || z.anwendung_id !== a.id || z.redirect_uri !== redirect_uri) throw ungueltig();
+  if (z.code_challenge && (!code_verifier || pkceS256(code_verifier) !== z.code_challenge)) throw ungueltig();
+  if (client_secret) {
+    if (!a.client_geheimnis_hash || !(await geheimnisPruefen(a.client_geheimnis_hash, client_secret))) throw nichtAngemeldetFehler('Client-Anmeldung fehlgeschlagen', 'client_ungueltig');
+  } else if (!z.code_challenge) throw ungueltig();
+  return inTransaktion(db, (c) => konten.ausstellen(c, { benutzerId: z.benutzer_id, familieId: z.familie_id, anwendung: a.schluessel }));
+}
+
+/** Eigener PIN-Stand: Lizenz, Pflicht, Hash (argon2id, PHC-Format) für die Offline-Prüfung in der App. */
+export async function prueferPinLesen(ctx, db, _args, konten) {
+  const konto = await konten.kontoLizenzen(db, ctx.benutzer.id, ctx.jetzt);
+  const b = await daten.prueferPinLesen(db, ctx.benutzer.id);
+  const lizenz = konto.lizenzen.includes('kyu_pruefer');
+  return { kyu_pruefer: lizenz, pin_pflicht: lizenz && !b.pruefer_pin_hash, gesetzt: !!b.pruefer_pin_hash, pin_hash: b.pruefer_pin_hash, geaendert_am: b.pruefer_pin_geaendert_am };
+}
+
+/** PIN festlegen oder ändern: 4–8 Ziffern, nur mit dem Passwort des Kontos; gespeichert wird nur der Hash. */
+export async function prueferPinSetzen(ctx, db, { pin, passwort }) {
+  if (!ctx.benutzer.sid || ctx.rechte.geraet) throw verbotenFehler('Nur aus einer Anmeldung mit Passwort', 'nur_sitzung');
+  if (!PRUEFER_PIN_RE.test(pin)) throw ungueltigFehler('Die PIN besteht aus 4 bis 8 Ziffern', 'pin_ungueltig');
+  const b = await daten.prueferPinLesen(db, ctx.benutzer.id);
+  if (!b || !(await geheimnisPruefen(b.passwort_hash, passwort))) throw nichtAngemeldetFehler('Passwort falsch', 'passwort_falsch');
+  await daten.prueferPinSetzen(db, { id: ctx.benutzer.id, hash: await geheimnisHashen(pin), jetzt: ctx.jetzt });
+  return { gesetzt: true, geaendert_am: ctx.jetzt };
+}
+
+/** Prüfer des Vereins mit PIN-Hash für den Offline-Betrieb des Kyu-Managers (wer die Mitglieder des Vereins lesen darf). */
+export async function prueferDesVereins(ctx, db, { verein_id }, konten) {
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', { vereine: [verein_id], person: { aktiv: true, rang: null, lizenzen: [] } });
+  return { pruefer: await konten.prueferImVerein(db, verein_id, ctx.jetzt) };
+}

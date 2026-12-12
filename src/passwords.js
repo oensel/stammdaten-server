@@ -33,6 +33,8 @@ export const startpasswort = (n = 10) => Array.from({ length: n }, () => ALPHA[r
 
 export const neuesToken = () => randomBytes(32).toString('base64url');
 export const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+/** PKCE S256 (RFC 7636): base64url(sha256(code_verifier)). */
+export const pkceS256 = (s) => createHash('sha256').update(s).digest('base64url');
 
 // ---- TOTP nach RFC 6238 (HMAC-SHA1, 6 Stellen, 30 s) für den zweiten Faktor des Super-Admins ----
 const B32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

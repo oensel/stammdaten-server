@@ -202,3 +202,19 @@ export const dokumeAntragVerwerfen = (db, { antrag, jetzt }) => db.query(
 /** App-Umschalter: aktive Apps mit Startadresse. */
 export const umschalterLesen = async (db) => (await db.query(
   'select schluessel, name, url, symbol from anwendungen where aktiv and url is not null order by name')).rows;
+
+/* ---- Zentrale Anmeldung (docs/zentrale-anmeldung.md) ---- */
+export const anwendungFuerAnmeldung = (db, schluessel) => eine(db,
+  'select id, schluessel, name, url, symbol, redirect_uris, client_geheimnis_hash from anwendungen where schluessel = $1 and aktiv', [schluessel]);
+export const codeAnlegen = (db, c) => db.query(
+  `insert into anmelde_codes (code_hash, benutzer_id, familie_id, anwendung_id, redirect_uri, code_challenge, laeuft_ab_am, erstellt_am) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
+  [c.codeHash, c.benutzerId, c.familieId, c.anwendungId, c.redirectUri, c.codeChallenge, c.laeuftAbAm, c.jetzt]);
+export const codesAufraeumen = (db, jetzt) => db.query('delete from anmelde_codes where laeuft_ab_am < $1', [jetzt]);
+/** Code genau einmal einlösen: das UPDATE markiert ihn; ein zweiter Versuch findet nichts mehr. */
+export const codeEinloesen = (db, { codeHash, jetzt }) => eine(db,
+  `update anmelde_codes set eingeloest_am = $2 where code_hash = $1 and eingeloest_am is null and laeuft_ab_am >= $2
+   returning benutzer_id, familie_id, anwendung_id, redirect_uri, code_challenge`, [codeHash, jetzt]);
+export const prueferPinLesen = (db, id) => eine(db,
+  'select passwort_hash, pruefer_pin_hash, pruefer_pin_geaendert_am from benutzer where id = $1 and aktiv and geloescht_am is null', [id]);
+export const prueferPinSetzen = (db, { id, hash, jetzt }) => db.query(
+  'update benutzer set pruefer_pin_hash = $2, pruefer_pin_geaendert_am = $3 where id = $1', [id, hash, jetzt]);
