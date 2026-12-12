@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
 import Fastify from 'fastify';
 import cors from '@fastify/cors';
 import { konfigurationLaden } from './config.js';
@@ -25,6 +27,8 @@ import zugangV2Routen, { anmeldeseite, bruecke as zugang } from './module/zugang
 import { registriereV2 } from './pipeline/index.js';
 import { registriereBackchannel } from './backchannel.js';
 import { mailVersandErzeugen } from './mailer.js';
+
+const LOGO_ORDNER = path.resolve(import.meta.dirname, '..', 'public', 'anmeldung');
 
 /** Baut die App. pool/keys können für Tests übergeben werden. */
 export async function appBauen(overrides = {}) {
@@ -71,6 +75,14 @@ export async function appBauen(overrides = {}) {
     reply.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     reply.header('X-Frame-Options', 'DENY');
     return anmeldeseite;
+  });
+  // Logos der Apps für die Anmeldeseite (hell/dunkel), aus public/anmeldung; nur die bekannten Dateinamen
+  const LOGOS = new Set(['hajime-pro', 'dojo-master-pro', 'kyu-manager-pro'].flatMap((n) => [`${n}.png`, `${n}-dunkel.png`]));
+  app.get('/anmelden/logo/:datei', async (req, reply) => {
+    if (!LOGOS.has(req.params.datei)) throw nichtGefundenFehler();
+    reply.header('Content-Type', 'image/png');
+    reply.header('Cache-Control', 'public, max-age=86400');
+    return readFile(path.join(LOGO_ORDNER, req.params.datei));
   });
 
   registriereBackchannel(app);

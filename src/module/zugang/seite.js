@@ -9,36 +9,55 @@ export const anmeldeseite = `<!DOCTYPE html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>Anmelden – Judo-Verbund</title>
+<meta name="color-scheme" content="light dark">
 <style>
-  :root { --rot: #b3261e; --text: #1d1b20; --grau: #605d66; --rand: #cac4d0; --flaeche: #ffffff; }
+  /* Farben wie Hajime Pro / Dojo Master Pro / Kyu-Manager Pro: Dojo-Blau, Reispapier mit Gewebemuster; dunkel nach dem Betriebssystem */
+  :root {
+    color-scheme: light;
+    --bg: #fcf9f2; --karte: #ffffff; --primaer: #1e3a8a; --primaer-hover: #172554; --text: #1e293b; --grau: #64748b; --rand: #d9d4c7;
+    --feld: #ffffff; --fehler: #b91c1c; --marke: #14234f; --schatten: 0 10px 30px rgba(30, 58, 138, .06); --zeichen: rgba(30, 58, 138, .05);
+    --gewebe: rgba(217, 212, 199, .15); --verlauf: linear-gradient(90deg, #fcf9f2, #fbf7ed);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --bg: #0b0f19; --karte: #111827; --primaer: #3b82f6; --primaer-hover: #60a5fa; --text: #f3f4f6; --grau: #9ca3af; --rand: #1f2937;
+      --feld: #0b1220; --fehler: #f87171; --marke: #ffffff; --schatten: 0 12px 40px rgba(0, 0, 0, .5); --zeichen: rgba(255, 255, 255, .035);
+      --gewebe: rgba(31, 41, 55, .4); --verlauf: linear-gradient(90deg, #0b0f19, #090c14);
+    }
+  }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-         color: var(--text); background: #f4f1ec; }
-  body::before { content: "柔道"; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 42vmin; color: rgba(0,0,0,.04); z-index: -1; }
-  .karte { width: min(420px, 94vw); background: var(--flaeche); border-radius: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.12); padding: 28px; }
-  .kopf { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
-  .kopf img { width: 44px; height: 44px; object-fit: contain; }
-  .kopf h1 { font-size: 1.25rem; margin: 0; }
-  .kopf p { margin: 2px 0 0; color: var(--grau); font-size: .9rem; }
-  .reiter { display: flex; border-bottom: 1px solid var(--rand); margin-bottom: 18px; }
-  .reiter button { flex: 1; background: none; border: 0; padding: 10px; font: inherit; cursor: pointer; color: var(--grau); border-bottom: 3px solid transparent; }
-  .reiter button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--rot); font-weight: 600; }
-  label { display: block; font-size: .9rem; margin: 12px 0 4px; }
-  input { width: 100%; padding: 10px 12px; font: inherit; border: 1px solid var(--rand); border-radius: 8px; }
-  input:focus { outline: 2px solid var(--rot); outline-offset: 1px; }
-  button.haupt { width: 100%; margin-top: 18px; padding: 12px; font: inherit; font-weight: 600; color: #fff; background: var(--rot); border: 0; border-radius: 8px; cursor: pointer; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: Roboto, "Segoe UI", system-ui, sans-serif; color: var(--text);
+         background: repeating-linear-gradient(45deg, var(--gewebe) 0, var(--gewebe) 2px, transparent 2px, transparent 10px),
+                     repeating-linear-gradient(-45deg, var(--gewebe) 0, var(--gewebe) 2px, transparent 2px, transparent 10px), var(--verlauf); }
+  body::before { content: "柔道"; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 42vmin; color: var(--zeichen); z-index: -1; pointer-events: none; }
+  .karte { width: min(420px, 94vw); background: var(--karte); border: 2px solid var(--rand); border-radius: 4px; box-shadow: var(--schatten); padding: 28px; }
+  /* Wortbildmarke wie in den Apps: Symbol, Name, gesperrter Untertitel */
+  .marke { display: flex; align-items: center; justify-content: center; gap: .8em; font-size: 17.4px; margin: 0 0 22px; }
+  .marke img { flex: none; width: 3.2em; height: 3.3em; object-fit: contain; }
+  .marke div { width: max-content; }
+  .marke b { display: block; font-size: 1em; font-weight: 900; text-transform: uppercase; color: var(--marke); line-height: 1; white-space: nowrap; }
+  .marke small { display: block; margin-top: .45em; font-size: .52em; letter-spacing: .3em; text-transform: uppercase; color: var(--grau); font-weight: 700; line-height: 1; white-space: nowrap; }
+  .reiter { display: flex; border-bottom: 2px solid var(--rand); margin-bottom: 18px; }
+  .reiter button { flex: 1; background: none; border: 0; padding: 10px; font: inherit; cursor: pointer; color: var(--grau); border-bottom: 3px solid transparent; margin-bottom: -2px; }
+  .reiter button[aria-selected="true"] { color: var(--primaer); border-bottom-color: var(--primaer); font-weight: 700; }
+  label { display: block; font-size: .85rem; font-weight: 700; color: var(--grau); margin: 12px 0 4px; }
+  input { width: 100%; padding: 10px 12px; font: inherit; color: var(--text); background: var(--feld); border: 2px solid var(--rand); border-radius: 4px; }
+  input:focus { outline: none; border-color: var(--primaer); }
+  button.haupt { width: 100%; margin-top: 18px; padding: 12px; font: inherit; font-weight: 700; color: #fff; background: var(--primaer); border: 0; border-radius: 4px; cursor: pointer; }
+  button.haupt:hover { background: var(--primaer-hover); }
   button.haupt:disabled { opacity: .6; cursor: wait; }
-  button.neben { width: 100%; margin-top: 10px; padding: 10px; font: inherit; background: none; border: 1px solid var(--rand); border-radius: 8px; cursor: pointer; }
-  .hinweis { color: var(--grau); font-size: .85rem; margin-top: 10px; }
-  .fehler { color: var(--rot); font-size: .9rem; margin-top: 12px; min-height: 1.2em; }
+  button.neben { width: 100%; margin-top: 10px; padding: 10px; font: inherit; color: var(--text); background: none; border: 2px solid var(--rand); border-radius: 4px; cursor: pointer; }
+  .hinweis, p { color: var(--grau); font-size: .9rem; }
+  .fehler { color: var(--fehler); font-size: .9rem; font-weight: 700; margin-top: 12px; min-height: 1.2em; }
   .links { display: flex; justify-content: space-between; margin-top: 14px; font-size: .85rem; }
-  a { color: var(--rot); }
+  a { color: var(--primaer); }
   [hidden] { display: none !important; }
 </style>
 </head>
 <body>
 <main class="karte">
-  <div class="kopf"><img id="symbol" alt="" hidden><div><h1 id="titel">Anmelden</h1><p id="untertitel">Judo-Verbund</p></div></div>
+  <h1 class="marke"><picture id="logo" hidden><source id="logoDunkel" media="(prefers-color-scheme: dark)"><img id="logoHell" alt=""></picture><div><b id="titel">Judo-Verbund</b><small id="untertitel">Anmeldung</small></div></h1>
 
   <div class="reiter" role="tablist" id="reiter">
     <button type="button" role="tab" id="tabAnmelden" aria-selected="true">Anmelden</button>
@@ -111,6 +130,17 @@ export const anmeldeseite = `<!DOCTYPE html>
   const challenge = p.get('code_challenge') || '';
   const modus = p.get('modus') || 'anmelden'; // anmelden | registrieren | pin
   const qrToken = p.get('token') || '';
+  // Wortbildmarke je App; Logos liefert der Stammdaten-Server selbst (/anmelden/logo/<app>[-dunkel].png). Unbekannt: neutraler Kopf.
+  const MARKEN = {
+    'hajime-pro': ['Hajime Pro', 'Judo Tournament Manager'],
+    'dojo-master-pro': ['Dojo Master Pro', 'Judo Club Manager'],
+    'kyu-manager-pro': ['Kyu-Manager Pro', 'Kyu-Ausbildung'],
+  };
+  if (Object.prototype.hasOwnProperty.call(MARKEN, client)) {
+    $('titel').textContent = MARKEN[client][0]; $('untertitel').textContent = MARKEN[client][1];
+    $('logoHell').src = '/anmelden/logo/' + client + '.png'; $('logoDunkel').srcset = '/anmelden/logo/' + client + '-dunkel.png';
+    $('logo').hidden = false; document.title = 'Anmelden – ' + MARKEN[client][0];
+  }
   let accessToken = null; let passwortImSpeicher = null; let dokume = null;
 
   const fehler = (t) => { $('fehler').textContent = t || ''; };
@@ -249,8 +279,7 @@ export const anmeldeseite = `<!DOCTYPE html>
     {
       try {
         const a = await rufe('/v2/anmeldung/client?client=' + encodeURIComponent(client) + '&redirect_uri=' + encodeURIComponent(ruecksprung), { methode: 'GET' });
-        $('untertitel').textContent = 'weiter zu ' + a.name; document.title = 'Anmelden – ' + a.name;
-        if (a.symbol && /^(https:|\\/)/.test(a.symbol)) { $('symbol').src = a.symbol; $('symbol').hidden = false; }
+        if (!Object.prototype.hasOwnProperty.call(MARKEN, client)) document.title = 'Anmelden – ' + a.name;
       } catch (e) { $('formAnmelden').hidden = true; $('reiter').hidden = true; fehler(e.message); return; }
     }
     if (modus === 'registrieren' || qrToken) tab(true);

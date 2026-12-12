@@ -175,3 +175,24 @@ describe('Passwort vergessen auf der Anmeldeseite', () => {
     expect(r.body).toContain("art: 'passwort'");
   });
 });
+
+describe('Logos und dunkle Darstellung', () => {
+  it('liefert je App ein helles und ein dunkles Logo, sonst 404', async () => {
+    for (const app of ['hajime-pro', 'dojo-master-pro', 'kyu-manager-pro']) {
+      for (const datei of [`${app}.png`, `${app}-dunkel.png`]) {
+        const r = await t.app.inject({ method: 'GET', url: `/anmelden/logo/${datei}` });
+        expect(r.statusCode, datei).toBe(200);
+        expect(r.headers['content-type']).toBe('image/png');
+        expect(r.rawPayload.subarray(1, 4).toString()).toBe('PNG');
+      }
+    }
+    for (const falsch of ['unbekannt.png', '..%2Fpackage.json', 'hajime-pro.svg']) expect((await t.app.inject({ method: 'GET', url: `/anmelden/logo/${falsch}` })).statusCode).toBe(404);
+  });
+
+  it('die Seite folgt dem Betriebssystem (hell/dunkel) und kennt die drei Marken', async () => {
+    const r = await t.app.inject({ method: 'GET', url: '/anmelden' });
+    expect(r.body).toContain('@media (prefers-color-scheme: dark)');
+    expect(r.body).toContain('media="(prefers-color-scheme: dark)"');
+    for (const name of ['Hajime Pro', 'Dojo Master Pro', 'Kyu-Manager Pro']) expect(r.body).toContain(name);
+  });
+});
