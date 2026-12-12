@@ -33,8 +33,15 @@ App                                  Stammdaten-Server (sd)
 | `token` | nein | QR-Code-Token eines Vereins: Registrierung direkt mit Name/Benutzername statt über DokuMe |
 
 - Besteht im Browser schon eine Sitzung (`sd_refresh`-Cookie), springt die Seite ohne Eingabe sofort zurück (Single Sign-on).
-- Die Rücksprung-Adressen trägt der Super-Admin ein: `PATCH /v2/anwendungen/<schluessel>` mit `redirect_uris`
-  (z. B. `https://hajime-pro.de/auth/zurueck`, `https://kyu.hajime-pro.de/auth/zurueck`, für Android `https://localhost/auth/zurueck`).
+- Rücksprung-Route jeder App ist **`/auth/zurueck`**. Eingetragen (Migration 070):
+
+  | App | Produktion | lokal |
+  |---|---|---|
+  | `hajime-pro` | `https://hajime-pro.de/auth/zurueck` | `http://localhost:3000/auth/zurueck`, Android `https://localhost/auth/zurueck` |
+  | `dojo-master-pro` | `https://dojo.hajime-pro.de/auth/zurueck` | `http://localhost:3001/auth/zurueck` |
+  | `kyu-manager-pro` | `https://kyu.hajime-pro.de/auth/zurueck` | `http://localhost:5173/auth/zurueck` |
+
+  Weitere Adressen trägt der Super-Admin ein: `PATCH /v2/anwendungen/<schluessel>` mit `redirect_uris`.
 - Vorab prüfen (optional, öffentlich): `GET /v2/anmeldung/client?client=&redirect_uri=` → `{ schluessel, name, symbol, url }` oder `400 redirect_uri_ungueltig`.
 - Android (Hajime): Anmeldung im System-Browser/Custom Tab mit PKCE statt eigener Maske.
 
@@ -94,12 +101,14 @@ oder selbst `PUT /v2/pruefer-pin` mit dem Access-Token aufrufen und das Passwort
 3. Rücksprung-Adressen für Produktion und lokale Entwicklung beim Super-Admin eintragen lassen (`redirect_uris`).
 4. Kyu-Manager: `GET /v2/vereine/<verein>/pruefer` beim Abgleich in die Offline-Daten übernehmen; vor jedem Prüfungsstart die
    PIN des gewählten Prüfers gegen `pin_hash` prüfen; Trainer ohne `kyu_pruefer` dürfen vorbereiten, aber keine Prüfung starten.
-5. Registrierung über DokuMe: Die Seite spricht die Browser-Erweiterung wie bisher per `postMessage` an
-   (`kmp-dokume-hallo`, `kmp-dokume-auftrag` mit `ziel = https://sd…/v2/registrierung/dokume`). Die Erweiterung muss dafür
-   zusätzlich auf `https://sd.hajime-pro.de/anmelden` laufen (Manifest `matches`).
+5. Registrierung und „Passwort vergessen“ über DokuMe macht nur noch die zentrale Seite. Sie spricht die Browser-Erweiterung
+   per `postMessage` an (`kmp-dokume-hallo`, `kmp-dokume-auftrag` mit `art: registrierung | passwort` und
+   `ziel = https://sd…/v2/registrierung/dokume`). `sd.hajime-pro.de` deckt das Manifest über `*.hajime-pro.de` schon ab;
+   die Auftragsart `passwort` kommt mit Erweiterung 0.6.0 (Kyu-Manager Pro, PR #7).
+6. Passwort vergessen: Das neue Passwort gilt erst nach 24 Stunden (`DOKUME_RESET_STUNDEN`); bis dahin gilt das alte, und der
+   Kontoinhaber bekommt eine Mail mit Abbruch-Link. Die Apps brauchen dafür nichts zu tun.
 
 ## 7. Offene Punkte
 
-- AGB-/Kostenhinweis der Hajime-Registrierung ist auf der zentralen Seite noch nicht abgebildet.
-- „Passwort vergessen“ zeigt nur einen Hinweis; der DokuMe-Rücksetzweg (`/v2/passwort-vergessen/dokume`) kann später in die Seite.
+- Der AGB-/Kostenhinweis der Hajime-Registrierung gehört nicht auf die Anmeldeseite; er kommt später an anderer Stelle (Entscheidung des Nutzers).
 - `/anmelden` ist eine Oberfläche, keine API, und liegt darum ohne `/v2`-Präfix.

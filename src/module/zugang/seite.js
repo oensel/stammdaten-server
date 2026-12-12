@@ -73,8 +73,17 @@ export const anmeldeseite = `<!DOCTYPE html>
     <button class="haupt" type="submit" id="regKnopf">Registrieren</button>
   </form>
 
+  <form id="formVergessen" hidden>
+    <p>Neues Passwort über dein DokuMe-Konto: Du bestätigst dich in DokuMe (Browser-Erweiterung des Verbunds). Das neue Passwort gilt erst nach <span id="vgStunden">24</span> Stunden;
+       bis dahin bleibt das alte gültig, und du bekommst eine Mail, mit der du die Änderung abbrechen kannst.</p>
+    <label for="vgPasswort">Neues Passwort (mindestens 8 Zeichen)</label><input id="vgPasswort" type="password" autocomplete="new-password">
+    <label for="vgPasswort2">Neues Passwort wiederholen</label><input id="vgPasswort2" type="password" autocomplete="new-password">
+    <button class="haupt" type="submit">Weiter zu DokuMe</button>
+    <button class="neben" type="button" id="vgZurueck">Zurück zur Anmeldung</button>
+  </form>
+
   <div id="warten" hidden>
-    <p>Bitte schließe die Registrierung im DokuMe-Fenster ab. Diese Seite wartet und meldet dich danach an.</p>
+    <p id="wartenText">Bitte schließe die Registrierung im DokuMe-Fenster ab. Diese Seite wartet und meldet dich danach an.</p>
     <button class="neben" type="button" id="wartenAbbrechen">Abbrechen</button>
   </div>
 
@@ -105,7 +114,7 @@ export const anmeldeseite = `<!DOCTYPE html>
   let accessToken = null; let passwortImSpeicher = null; let dokume = null;
 
   const fehler = (t) => { $('fehler').textContent = t || ''; };
-  const zeige = (id) => { for (const x of ['formAnmelden', 'formRegistrieren', 'warten', 'formPin', 'fertig']) $(x).hidden = x !== id; $('reiter').hidden = !['formAnmelden', 'formRegistrieren'].includes(id); fehler(''); };
+  const zeige = (id) => { for (const x of ['formAnmelden', 'formRegistrieren', 'formVergessen', 'warten', 'formPin', 'fertig']) $(x).hidden = x !== id; $('reiter').hidden = !['formAnmelden', 'formRegistrieren'].includes(id); fehler(''); };
   const tab = (reg) => { $('tabAnmelden').setAttribute('aria-selected', String(!reg)); $('tabRegistrieren').setAttribute('aria-selected', String(reg)); zeige(reg ? 'formRegistrieren' : 'formAnmelden'); };
   $('tabAnmelden').onclick = () => tab(false);
   $('tabRegistrieren').onclick = () => tab(true);
@@ -197,6 +206,7 @@ export const anmeldeseite = `<!DOCTYPE html>
       window.postMessage({ typ: 'kmp-dokume-auftrag', art: 'registrierung', auftrag: a.auftrag, gueltig_bis: a.gueltig_bis, ziel: new URL('/v2/registrierung/dokume', location.href).href }, location.origin);
       if (fenster) fenster.location.href = 'https://djb.dokume.app/'; else window.open('https://djb.dokume.app/', '_blank');
       dokume = { email, pw, auftrag: a.auftrag, timer: setInterval(warte, 2000) };
+      $('wartenText').textContent = 'Bitte schließe die Registrierung im DokuMe-Fenster ab. Diese Seite wartet und meldet dich danach an.';
       zeige('warten');
     } catch (e) { fehler(e.message); }
   };
@@ -206,12 +216,33 @@ export const anmeldeseite = `<!DOCTYPE html>
       const s = await rufe('/v2/registrierung/stand?auftrag=' + encodeURIComponent(dokume.auftrag), { methode: 'GET' });
       if (s.status === 'offen') return;
       const d = dokume; clearInterval(d.timer); dokume = null;
-      if (s.status === 'fertig') await nachRegistrierungAnmelden(d.email, d.pw);
-      else { tab(true); fehler('Die Registrierung ist abgelaufen. Bitte erneut starten.'); }
+      if (s.status === 'fertig' && d.vergessen) {
+        zeige('fertig');
+        const ab = s.wirksam_ab ? new Date(s.wirksam_ab).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : 'in 24 Stunden';
+        $('fertigText').textContent = 'Dein neues Passwort gilt ab ' + ab + ' Uhr. Bis dahin gilt dein bisheriges Passwort. Wenn zum Konto eine E-Mail-Adresse hinterlegt ist, bekommst du eine Mail mit einem Link zum Abbrechen.';
+      } else if (s.status === 'fertig') await nachRegistrierungAnmelden(d.email, d.pw);
+      else { tab(!d.vergessen); fehler('Die Anfrage ist abgelaufen. Bitte erneut starten.'); }
     } catch (e) { fehler(e.message); }
   }
   $('wartenAbbrechen').onclick = () => { if (dokume) clearInterval(dokume.timer); dokume = null; tab(true); };
-  $('vergessen').onclick = (ev) => { ev.preventDefault(); fehler('Passwort vergessen: Bitte über DokuMe zurücksetzen (Erweiterung) oder den Vereins-Admin fragen.'); };
+  /* Passwort vergessen: über DokuMe, wirksam erst nach der Wartezeit (Server: dokumeZuruecksetzenStunden, Standard 24 h) */
+  $('vergessen').onclick = (ev) => { ev.preventDefault(); zeige('formVergessen'); $('reiter').hidden = true; };
+  $('vgZurueck').onclick = () => tab(false);
+  $('formVergessen').onsubmit = async (ev) => {
+    ev.preventDefault(); fehler('');
+    const pw = $('vgPasswort').value;
+    if (pw.length < 8) return fehler('Das Passwort braucht mindestens 8 Zeichen.');
+    if (pw !== $('vgPasswort2').value) return fehler('Die Passwörter stimmen nicht überein.');
+    try {
+      const fenster = window.open('about:blank', '_blank');
+      const a = await rufe('/v2/passwort-vergessen/dokume', { daten: { passwort_neu: pw } });
+      window.postMessage({ typ: 'kmp-dokume-auftrag', art: 'passwort', auftrag: a.auftrag, gueltig_bis: a.gueltig_bis, ziel: new URL('/v2/registrierung/dokume', location.href).href }, location.origin);
+      if (fenster) fenster.location.href = 'https://djb.dokume.app/'; else window.open('https://djb.dokume.app/', '_blank');
+      dokume = { vergessen: true, auftrag: a.auftrag, timer: setInterval(warte, 2000) };
+      $('wartenText').textContent = 'Bitte bestätige im DokuMe-Fenster, dass du das neue Passwort willst. Diese Seite wartet.';
+      zeige('warten');
+    } catch (e) { fehler(e.message); }
+  };
 
   async function start() {
     if (!client || !ruecksprung) { $('formAnmelden').hidden = true; $('reiter').hidden = true; fehler('Bitte die Anmeldung aus einer App heraus öffnen.'); return; }

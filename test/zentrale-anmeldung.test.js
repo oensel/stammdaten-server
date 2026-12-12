@@ -158,3 +158,20 @@ describe('Kyu-Prüfer: Lizenz und PIN', () => {
     expect(r.body.pruefer.find((p) => p.benutzer_id === adminId)).toBeUndefined();
   });
 });
+
+describe('Rücksprung-Adressen (Migration 070)', () => {
+  it('sind für die drei Apps eingetragen', async () => {
+    const r = await t.api('GET', `/v2/anmeldung/client?client=dojo-master-pro&redirect_uri=${encodeURIComponent('https://dojo.hajime-pro.de/auth/zurueck')}`);
+    expect(r.status).toBe(200);
+    expect((await t.api('GET', `/v2/anmeldung/client?client=hajime-pro&redirect_uri=${encodeURIComponent('https://hajime-pro.de/auth/zurueck')}`)).status).toBe(200);
+    expect((await t.api('GET', `/v2/anmeldung/client?client=hajime-pro&redirect_uri=${encodeURIComponent('https://hajime-pro.de/auth/zurueck/x')}`)).status).toBe(400);
+  });
+});
+
+describe('Passwort vergessen auf der Anmeldeseite', () => {
+  it('die Seite nutzt den DokuMe-Weg mit Wartezeit', async () => {
+    const r = await t.app.inject({ method: 'GET', url: '/anmelden' });
+    expect(r.body).toContain('/v2/passwort-vergessen/dokume');
+    expect(r.body).toContain("art: 'passwort'");
+  });
+});
