@@ -33,7 +33,7 @@ App                                  Stammdaten-Server (sd)
 | `token` | nein | QR-Code-Token eines Vereins: Registrierung direkt mit Name/Benutzername statt über DokuMe |
 
 - Besteht im Browser schon eine Sitzung (`sd_refresh`-Cookie), springt die Seite ohne Eingabe sofort zurück (Single Sign-on).
-- Rücksprung-Route jeder App ist **`/auth/zurueck`**. Eingetragen (Migration 070):
+- Rücksprung-Route jeder App ist **`/auth/zurueck`**. Eingetragen (Migration 071):
 
   | App | Produktion | lokal |
   |---|---|---|

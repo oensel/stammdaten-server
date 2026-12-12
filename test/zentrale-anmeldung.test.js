@@ -159,7 +159,7 @@ describe('Kyu-Prüfer: Lizenz und PIN', () => {
   });
 });
 
-describe('Rücksprung-Adressen (Migration 070)', () => {
+describe('Rücksprung-Adressen (Migration 071)', () => {
   it('sind für die drei Apps eingetragen', async () => {
     const r = await t.api('GET', `/v2/anmeldung/client?client=dojo-master-pro&redirect_uri=${encodeURIComponent('https://dojo.hajime-pro.de/auth/zurueck')}`);
     expect(r.status).toBe(200);
