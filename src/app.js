@@ -21,7 +21,7 @@ import lizenzRouten from './module/lizenzen/routen.js';
 import organisationRouten, { bruecke as organisation } from './module/organisation/routen.js';
 import personenRouten from './module/personen/routen.js';
 import rechteV2Routen from './module/rechte/routen.js';
-import zugangV2Routen, { bruecke as zugang } from './module/zugang/routen.js';
+import zugangV2Routen, { anmeldeseite, bruecke as zugang } from './module/zugang/routen.js';
 import { registriereV2 } from './pipeline/index.js';
 import { registriereBackchannel } from './backchannel.js';
 import { mailVersandErzeugen } from './mailer.js';
@@ -65,6 +65,13 @@ export async function appBauen(overrides = {}) {
     };
   });
   app.get('/health', async () => ({ ok: true }));
+  // Zentrale Anmelde- und Registrierseite (docs/zentrale-anmeldung.md); Oberfläche, keine API – darum ohne /v2
+  app.get('/anmelden', async (req, reply) => {
+    reply.header('Content-Type', 'text/html; charset=utf-8');
+    reply.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    reply.header('X-Frame-Options', 'DENY');
+    return anmeldeseite;
+  });
 
   registriereBackchannel(app);
   await app.register(authRoutes);

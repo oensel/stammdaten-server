@@ -166,7 +166,7 @@ export async function ladeVereineMap(db, benutzer, anfragendeApp = null) {
  * Geräte-Tokens (geraetId) bleiben an eine App und einen Verein gebunden: `aud` ist ein String, `vereine` enthält nur diesen Verein.
  * Bei Passwortwechsel-Pflicht: keine Vereine, leerer Scope, nur /ich nutzbar.
  */
-export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, lernzugang = false }) {
+export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, lernzugang = false, konto = { lizenzen: [], pinGesetzt: false } }) {
   const cfg = app.cfg;
   const jetzt = Math.floor(Date.now() / 1000);
   const muss = benutzer.muss_passwort_aendern;
@@ -189,8 +189,52 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
     scope: scope.join(' '), mitglied_id: kontext.mitglied_id, mitglied_ids: kontext.mitglied_ids,
     ...(kontext.verband_id ? { kontext: { art: 'verband', id: kontext.verband_id }, verbandsrollen: kontext.verbandsrollen } : {}),
     ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}), ...(lernzugang ? { lernzugang: true } : {}),
+    // Zentrale Anmeldung (docs/zentrale-anmeldung.md): nur gesetzt, wenn vorhanden (Form der alten Tokens bleibt gleich)
+    ...(konto.lizenzen.length ? { lizenzen: konto.lizenzen } : {}), ...(konto.lizenzen.includes('kyu_pruefer') && !konto.pinGesetzt ? { pin_pflicht: true } : {}),
   };
   return { token: jwtSignieren(claims, app.keys), claims };
+}
+
+/** Lizenzen, die das Konto für die Apps trägt (Claim `lizenzen`); die PIN-Pflicht folgt aus kyu_pruefer. */
+export const KONTO_LIZENZEN = ['kyu_pruefer'];
+const WIRKSAM_AM = `l.geloescht_am is null and l.widerrufen_am is null and (l.gueltig_von is null or l.gueltig_von <= $2::date)
+  and (l.gueltig_bis is null or l.gueltig_bis >= $2::date) and not exists (select 1 from lizenz_aussetzungen s where s.lizenz_id = l.id and s.von <= $2::date and (s.bis is null or s.bis >= $2::date))`;
+const tagVon = (d) => d.toISOString().slice(0, 10);
+
+/** Wirksame Konto-Lizenzen (über die verknüpfte Person) und ob eine Prüfer-PIN gesetzt ist. */
+export async function ladeKontoLizenzen(db, benutzerId, jetzt) {
+  const r = (await db.query(
+    `select coalesce((select array_agg(distinct a.schluessel order by a.schluessel) from personen p join lizenzen l on l.person_id = p.id join lizenzarten a on a.id = l.lizenzart_id
+              where p.benutzer_id = b.id and a.schluessel = any($3) and ${WIRKSAM_AM}), '{}') as lizenzen,
+            b.pruefer_pin_hash is not null as pin_gesetzt
+       from benutzer b where b.id = $1`, [benutzerId, tagVon(jetzt), KONTO_LIZENZEN])).rows[0];
+  return { lizenzen: r?.lizenzen ?? [], pinGesetzt: !!r?.pin_gesetzt };
+}
+
+/** Konten mit wirksamer Kyu-Prüfer-Lizenz und freigegebener Zugehörigkeit zum Verein, mit PIN-Hash (Offline-Prüferauswahl im Kyu-Manager). */
+export const ladePrueferImVerein = async (db, vereinId, jetzt) => (await db.query(
+  `select b.id as benutzer_id, b.vorname, b.nachname, bv.mitglied_id, b.pruefer_pin_hash as pin_hash, b.pruefer_pin_geaendert_am as pin_geaendert_am
+     from benutzer_vereine bv join benutzer b on b.id = bv.benutzer_id
+    where bv.verein_id = $1 and bv.status = 'freigegeben' and bv.geloescht_am is null and b.aktiv and b.geloescht_am is null
+      and exists (select 1 from personen p join lizenzen l on l.person_id = p.id join lizenzarten a on a.id = l.lizenzart_id
+                   where p.benutzer_id = b.id and a.schluessel = 'kyu_pruefer' and ${WIRKSAM_AM})
+    order by b.nachname, b.vorname, b.id`, [vereinId, tagVon(jetzt)])).rows;
+
+/**
+ * Rücksprung der zentralen Anmeldung: Tokens für eine App in derselben Anmeldesitzung (sid) wie die zentrale Seite ausstellen,
+ * damit Abmelden und Back-Channel für alle Apps gelten. Eine widerrufene oder abgelaufene Sitzung gibt keinen Code mehr her.
+ */
+export async function ausstellenFuerCode(app, db, { benutzerId, familieId, anwendung: schluessel }) {
+  const lebt = (await db.query(
+    `select 1 from erneuerungs_tokens where familie_id = $1 and benutzer_id = $2 and art = 'normal' and widerrufen_am is null and laeuft_ab_am > now() limit 1`,
+    [familieId, benutzerId])).rows[0];
+  if (!lebt) throw nichtAngemeldetFehler('Anmeldung abgelaufen – bitte neu anmelden', 'sitzung_beendet');
+  const benutzer = (await db.query(
+    `select id, benutzername, ist_super_admin, heimatverein_id, muss_passwort_aendern from benutzer where id = $1 and aktiv and geloescht_am is null`, [benutzerId])).rows[0];
+  if (!benutzer) throw nichtAngemeldetFehler('Anmeldung abgelaufen – bitte neu anmelden', 'sitzung_beendet');
+  const anwendung = await ladeAnwendung(db, schluessel);
+  const kontext = await ladeKontext(db, benutzer, null, { ohneWahl: true });
+  return stelleAus(app, db, { benutzer, kontext, anwendung, familieId });
 }
 
 /** Refresh-Token speichern + Antwort bauen. prev = bisheriges Token derselben Familie (Rotation). */
@@ -207,7 +251,8 @@ export async function stelleAus(app, db, { benutzer, kontext, anwendung, sitzung
   if (prevId) await db.query('update erneuerungs_tokens set ersetzt_durch = $2 where id = $1', [prevId, ins.rows[0].id]);
   const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer, anwendung.schluessel);
   const lernzugang = await istLernzugang(db, benutzer);
-  const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo, lernzugang });
+  const konto = await ladeKontoLizenzen(db, benutzer.id, new Date(cfg.uhr()));
+  const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo, lernzugang, konto });
   const benutzerObjekt = await ladeBenutzerObjekt(db, benutzer.id, anwendung, kontext.verein_id);
   return {
     benutzer: benutzerObjekt,

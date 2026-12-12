@@ -11,6 +11,7 @@ const name = { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' };
 
 /** Brücke für den DokuMe-Import (routes/mitglieder.js, Altcode): Import-Auftrag der Registrierung einlösen */
 export const bruecke = { importAuftragEinloesen: dienst.importAuftragEinloesen };
+export { anmeldeseite } from './seite.js';
 
 export default function routen(v2) {
   v2({ method: 'GET', url: '/ich', handler: (ctx, db) => dienst.ichLesen(ctx, db) });
@@ -98,6 +99,33 @@ export default function routen(v2) {
       body: objekt({ entscheidung: { type: 'string', enum: ['freigeben', 'ablehnen', 'entziehen'] }, grund: { type: 'string', maxLength: 500 } }, ['entscheidung']),
     },
     handler: (ctx, db, { params, body, version }) => dienst.zugehoerigkeitEntscheiden(ctx, db, { ...params, ...body, version }),
+  });
+  // Zentrale Anmeldung (docs/zentrale-anmeldung.md)
+  const client = { type: 'string', pattern: '^[a-z][a-z0-9-]{1,59}$' };
+  const redirectUri = { type: 'string', minLength: 1, maxLength: 300 };
+  const pkce = { type: 'string', pattern: '^[A-Za-z0-9_-]{43,128}$' };
+  v2({
+    method: 'GET', url: '/anmeldung/client', oeffentlich: true, schema: { querystring: objekt({ client, redirect_uri: redirectUri }, ['client', 'redirect_uri']) },
+    handler: (ctx, db, { query: q }) => dienst.anmeldeClientLesen(ctx, db, q),
+  });
+  v2({
+    method: 'POST', url: '/anmeldung/code', status: 201,
+    schema: { body: objekt({ client, redirect_uri: redirectUri, code_challenge: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }, code_challenge_method: { type: 'string', enum: ['S256'] } }, ['client', 'redirect_uri']) },
+    handler: (ctx, db, { body, konten }) => dienst.anmeldeCodeErzeugen(ctx, db, body, konten),
+  });
+  v2({
+    method: 'POST', url: '/anmeldung/token', oeffentlich: true,
+    schema: { body: objekt({ client, code: token, redirect_uri: redirectUri, code_verifier: pkce, client_secret: { type: 'string', minLength: 1, maxLength: 200 } }, ['client', 'code', 'redirect_uri']) },
+    handler: (ctx, db, { body, konten }) => dienst.anmeldeCodeEinloesen(ctx, db, body, konten),
+  });
+  v2({ method: 'GET', url: '/pruefer-pin', handler: (ctx, db, { konten }) => dienst.prueferPinLesen(ctx, db, {}, konten) });
+  v2({
+    method: 'PUT', url: '/pruefer-pin', schema: { body: objekt({ pin: { type: 'string', maxLength: 20 }, passwort: { type: 'string', minLength: 1, maxLength: 200 } }, ['pin', 'passwort']) },
+    handler: (ctx, db, { body }) => dienst.prueferPinSetzen(ctx, db, body),
+  });
+  v2({
+    method: 'GET', url: '/vereine/:verein_id/pruefer', schema: { params: mitVerein },
+    handler: (ctx, db, { params, konten }) => dienst.prueferDesVereins(ctx, db, params, konten),
   });
   const scope = { type: 'string', pattern: '^[a-z_]+:[a-z_]+$' };
   const anwendung = {

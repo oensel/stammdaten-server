@@ -1,5 +1,5 @@
 // Anfrage-Pipeline für /v2 (AD-2, AD-9): Token → Kontext → ctx → genau ein Dienst; Fehler als Problem-JSON.
-import { aufMitgliedsrolle, kontoAktiv, ladeAnwendung, lernzugangMitglieder, lernzugangPersonZugriff, lernzugangSitzung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
+import { aufMitgliedsrolle, ausstellenFuerCode, kontoAktiv, ladeKontoLizenzen, ladePrueferImVerein, ladeAnwendung, lernzugangMitglieder, lernzugangPersonZugriff, lernzugangSitzung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
 import { ungueltigFehler, fehlerBehandeln, fehler, nichtGefundenFehler } from '../errors.js';
 import { wirksameScopes } from '../scopes.js';
 import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
@@ -38,7 +38,7 @@ async function ladeCtx(app, req) {
   const geraet = !!claims.geraet_id; const unbestaetigt = !!benutzer.unbestaetigt;
   // Lernzugang (Konto ohne Passwort, nur per Link): keine Personenakten über Zugriffe (Adresse, Telefon …), siehe personen/dienst.js zieleFuer
   const lernzugang = !!benutzer.lernzugang;
-  const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null }), anwendung: anwendung.schluessel, jetzt };
+  const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null, sid: claims.geraet_id ? null : (claims.sid ?? null) }), anwendung: anwendung.schluessel, jetzt };
   const vereinId = gewaehlt || claims.verein_id;
   // FR-15: genau ein Kontext. Verbandsrollen wirken nur im Kontext ihres Verbands, Vereinsrechte nur im Verein.
   if (!gewaehlt && claims.kontext?.art === 'verband') {
@@ -157,6 +157,8 @@ export const dokumeZuruecksetzenFaellig = (app) => async (kennung) => {
 const konten = (app) => ({
   adminsVon: ladeVereinsAdmins, zuMitglied: zugehoerigkeitZuMitglied, aufMitgliedsrolle, verbraucheEinladungen, aktiv: kontoAktiv,
   sitzungenBeenden: (c, id) => widerrufeAlle(c, id), mail: (m) => app.mailer.send(m), link: (pfad, token) => link(app.cfg, pfad, token), adressen: zugang.sichereAdressen, elternPasswort: zugang.passwortVonElternGesetzt,
+  // Zentrale Anmeldung (Modul zugang): Tokens für den Rücksprung, Konto-Lizenzen und Prüfer des Vereins (SQL im Altcode src/auth.js)
+  ausstellen: (db, a) => ausstellenFuerCode(app, db, a), kontoLizenzen: ladeKontoLizenzen, prueferImVerein: ladePrueferImVerein,
   anlegen: zugang.kontoFuerPersonAnlegen, adresse: zugang.bestaetigungsAdresse, linkAnlegen: zugang.bestaetigungAnlegen,
   senden: (an, token) => app.mailer.send({
     to: an, subject: 'Zugang bestätigen',
