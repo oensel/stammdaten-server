@@ -53,7 +53,8 @@ async function zieleFuer(ctx, db, person) {
   // Am Gerät (PIN) gibt es keine Rechte als Person oder mit Zugriff: sie gälten über den Verein des Geräts hinaus
   const selbst = !ctx.rechte.geraet && person.benutzer_id === ctx.benutzer.id;
   const tag = heute(ctx);
-  const gefunden = selbst || ctx.rechte.geraet ? null : await daten.zugriffFuer(db, { personId: person.id, benutzerId: ctx.benutzer.id });
+  // Lernzugang (Link ohne Passwort, kann weitergeleitet werden): keine Personenakten anderer über Zugriffe
+  const gefunden = selbst || ctx.rechte.geraet || ctx.rechte.lernzugang ? null : await daten.zugriffFuer(db, { personId: person.id, benutzerId: ctx.benutzer.id });
   const zugriff = zugriffWirkt(person, gefunden, tag) ? gefunden : null;
   const vereine = [...new Set([person.heimatverein_id, ...ms.filter((m) => m.status !== 'ausgetreten').map((m) => m.verein_id)])];
   const basis = { heimatverein_id: person.heimatverein_id, person: { aktiv: ms.some((m) => m.status === 'aktiv'), rang: null, lizenzen: [] } };
@@ -1192,7 +1193,9 @@ export async function aenderungenSeit(ctx, db, { cursor, grenze, limit, vereine,
     const ausgetretene = s.has('mitglieder:ausgetretene');
     r.personen = (await daten.abgleichPersonen(db, { ...p, geburtsdatum: s.has('mitglieder:person') })).map(({ nur_ausgetreten: aus, ...z }) => (
       aus && !ausgetretene && !z.zusammengefuehrt_in ? { ...z, vorname: null, nachname: null, ...('geburtsdatum' in z ? { geburtsdatum: null } : {}), ausgetreten: true } : z));
-    r.mitgliedschaften = await daten.abgleichMitgliedschaften(db, p);
+    // E-Mail nur mit Scope mitglieder:email (Lernzugang im Kyu-Manager); ausgetretene ohne mitglieder:ausgetretene ohne Adresse
+    r.mitgliedschaften = (await daten.abgleichMitgliedschaften(db, { ...p, email: s.has('mitglieder:email') })).map((m) => (
+      'email' in m && (m.anonymisiert_am || (m.status === 'ausgetreten' && !ausgetretene)) ? { ...m, email: null } : m));
   }
   if (s.has('gruppen:lesen')) {
     r.gruppen = await daten.abgleichGruppen(db, p);

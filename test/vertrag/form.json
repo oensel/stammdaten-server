@@ -9,6 +9,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -134,6 +135,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -269,6 +271,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -394,6 +397,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -519,6 +523,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -631,6 +636,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -668,6 +674,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [
@@ -797,6 +804,7 @@
     "email": "null",
     "heimatverein_id": "null",
     "id": "uuid",
+    "lernzugang": "boolean",
     "nachname": "text",
     "super_admin": "boolean",
     "vereine": [

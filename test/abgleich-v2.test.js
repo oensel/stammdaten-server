@@ -109,3 +109,14 @@ it('7.3: Graduierungen und Lizenzen im selben Snapshot; Schnittmenge der Scopes;
   expect(e.body.gruppen).toEqual([]);
   expect(e.body.personen.find((p) => p.id === lena)).not.toHaveProperty('geburtsdatum');
 });
+
+it('Lernzugang: mit Scope mitglieder:email liefert der Abgleich die E-Mail je Mitgliedschaft, ausgetretene ohne Adresse', async () => {
+  await q(`update mitglieder set email = 'lena@example.org' where id = $1`, [lenaM]);
+  await q(`update anwendungen set scopes = array_append(scopes, 'mitglieder:email'), client_scopes = array_append(client_scopes, 'mitglieder:email') where schluessel = 'abgl-app'`);
+  token = await tokenFuer();
+  const r = await abgleich();
+  expect(r.body.mitgliedschaften.find((m) => m.id === lenaM).email).toBe('lena@example.org');
+  await q(`update mitglieder set status = 'ausgetreten' where id = $1`, [lenaM]);
+  const aus = await abgleich(r.body.stand);
+  expect(aus.body.mitgliedschaften.find((m) => m.id === lenaM).email).toBeNull();
+});

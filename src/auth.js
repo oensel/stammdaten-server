@@ -59,9 +59,13 @@ export async function ladeKontext(db, benutzer, vereinId, { ohneWahl = false } =
   };
 }
 
+/** Lernzugang-Konto: ohne Passwort angelegt (Einmal-Link, module/zugang/lernzugang.js), kein Super-Admin. Wer später ein Passwort setzt, ist ein normales Konto. */
+export const istLernzugang = async (db, benutzer) => !benutzer.ist_super_admin
+  && !!(await db.query('select 1 from benutzer where id = $1 and passwort_hash is null', [benutzer.id])).rowCount;
+
 /** Benutzerzeile, wie sie ladeKontext braucht. */
 export const ladeBenutzerFuerKontext = async (db, id) =>
-  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id, (select person_rang(p.id) from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as eigener_rang from benutzer where id = $1', [id])).rows[0];
+  (await db.query('select id, ist_super_admin, muss_passwort_aendern, heimatverein_id, fremd_vergeben_am is not null as unbestaetigt, (passwort_hash is null and not ist_super_admin) as lernzugang, (select p.id from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as person_id, (select person_rang(p.id) from personen p where p.benutzer_id = benutzer.id order by p.id limit 1) as eigener_rang from benutzer where id = $1', [id])).rows[0];
 
 /**
  * Verbandskontext (FR-15): nur wählbar, wenn der Benutzer dort eine aktive Rolle hat und einem Verein angehört (FR-14), sonst null. Vereinsrechte wirken darin nicht;
@@ -117,10 +121,10 @@ const mitgliedIds = (x) => [...new Set([...(x.mitglied_id ? [x.mitglied_id] : []
  */
 export async function ladeBenutzerObjekt(db, benutzerId, anwendung, aktivVereinId = null) {
   const u = (await db.query(
-    `select id, benutzername, email, vorname, nachname, ist_super_admin, heimatverein_id from benutzer where id = $1`, [benutzerId])).rows[0];
+    `select id, benutzername, email, vorname, nachname, ist_super_admin, heimatverein_id, passwort_hash is null as lernzugang from benutzer where id = $1`, [benutzerId])).rows[0];
   const z = await ladeZugehoerigkeiten(db, benutzerId);
   return {
-    id: u.id, benutzername: u.benutzername, email: u.email, vorname: u.vorname, nachname: u.nachname, super_admin: u.ist_super_admin, heimatverein_id: u.heimatverein_id,
+    id: u.id, benutzername: u.benutzername, email: u.email, vorname: u.vorname, nachname: u.nachname, super_admin: u.ist_super_admin, heimatverein_id: u.heimatverein_id, lernzugang: !u.ist_super_admin && u.lernzugang,
     aktiver_verein_id: aktivVereinId,
     vereine: z.map((x) => ({
       id: x.verein_id, name: x.name, rolle: x.rolle, rechte: x.rechte,
@@ -162,7 +166,7 @@ export async function ladeVereineMap(db, benutzer, anfragendeApp = null) {
  * Geräte-Tokens (geraetId) bleiben an eine App und einen Verein gebunden: `aud` ist ein String, `vereine` enthält nur diesen Verein.
  * Bei Passwortwechsel-Pflicht: keine Vereine, leerer Scope, nur /ich nutzbar.
  */
-export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, konto = { lizenzen: [], pinGesetzt: false } }) {
+export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, lernzugang = false, konto = { lizenzen: [], pinGesetzt: false } }) {
   const cfg = app.cfg;
   const jetzt = Math.floor(Date.now() / 1000);
   const muss = benutzer.muss_passwort_aendern;
@@ -184,7 +188,7 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
     verein_id: kontext.verein_id, rolle: kontext.rolle, rechte: kontext.rechte,
     scope: scope.join(' '), mitglied_id: kontext.mitglied_id, mitglied_ids: kontext.mitglied_ids,
     ...(kontext.verband_id ? { kontext: { art: 'verband', id: kontext.verband_id }, verbandsrollen: kontext.verbandsrollen } : {}),
-    ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}),
+    ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}), ...(lernzugang ? { lernzugang: true } : {}),
     // Zentrale Anmeldung (docs/zentrale-anmeldung.md): nur gesetzt, wenn vorhanden (Form der alten Tokens bleibt gleich)
     ...(konto.lizenzen.length ? { lizenzen: konto.lizenzen } : {}), ...(konto.lizenzen.includes('kyu_pruefer') && !konto.pinGesetzt ? { pin_pflicht: true } : {}),
   };
@@ -246,8 +250,9 @@ export async function stelleAus(app, db, { benutzer, kontext, anwendung, sitzung
   if (benutzer.ist_super_admin && cfg.zweiFaktorPflicht && !ins.rows[0].mfa) throw nichtAngemeldetFehler('Bitte mit zweitem Faktor neu anmelden', 'zweiter_faktor_noetig');
   if (prevId) await db.query('update erneuerungs_tokens set ersetzt_durch = $2 where id = $1', [prevId, ins.rows[0].id]);
   const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer, anwendung.schluessel);
+  const lernzugang = await istLernzugang(db, benutzer);
   const konto = await ladeKontoLizenzen(db, benutzer.id, new Date(cfg.uhr()));
-  const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo, konto });
+  const { token, claims } = baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid: familieId, vereineInfo, lernzugang, konto });
   const benutzerObjekt = await ladeBenutzerObjekt(db, benutzer.id, anwendung, kontext.verein_id);
   return {
     benutzer: benutzerObjekt,
@@ -420,3 +425,36 @@ export const verbraucheEinladungen = (db, { verein_id, mitglied_id, benutzer_id 
   [verein_id, mitglied_id, benutzer_id, jetzt]);
 export const kontoAktiv = async (db, id) => !!(await db.query('select 1 from benutzer where id = $1 and aktiv and geloescht_am is null', [id])).rows[0];
 export const aufMitgliedsrolle = (db, id, von) => db.query(`update benutzer_vereine set rolle = 'mitglied', geaendert_von = $2 where id = $1`, [id, von]);
+
+/* ---------- Lernzugang (module/zugang/lernzugang.js): Tabellen anderer Module und die Sitzung, die der Dienst nicht selbst anfassen darf ---------- */
+export const lernzugangMitglieder = async (db, vereinId, ids) => (await db.query(
+  'select id, person_id, vorname, lower(email) as email from mitglieder where verein_id = $1 and geloescht_am is null and id = any($2::uuid[]) order by id', [vereinId, ids])).rows;
+
+/** Lesezugriff der Person für das Konto; eine Person ohne Geburtsdatum scheitert an der Prüfung, der Zugriff über erziehungsberechtigte (Claims) genügt dann für Kyu. */
+export async function lernzugangPersonZugriff(db, { personId, benutzerId }) {
+  await db.query('savepoint zugriff');
+  try {
+    await db.query(
+      `insert into personen_zugriffe (person_id, benutzer_id, art, umfang, erteilt_am) values ($1,$2,'erziehungsberechtigt','lesen', now())
+       on conflict (person_id, benutzer_id) where widerrufen_am is null do nothing`, [personId, benutzerId]);
+    await db.query('release savepoint zugriff');
+  } catch (e) {
+    await db.query('rollback to savepoint zugriff');
+    if (e.code !== '23514') throw e;
+  }
+}
+
+/** Sitzung wie bei /auth/login (ohne Passwort); optional mit Gerät. */
+export async function lernzugangSitzung(app, db, { benutzerId, vereinId, clientId, geraet }) {
+  const anwendung = await ladeAnwendung(app.pool, clientId);
+  const benutzer = await ladeBenutzerFuerKontext(db, benutzerId);
+  const kontext = await ladeKontext(db, benutzer, vereinId);
+  let geraetId = null;
+  if (geraet) {
+    geraetId = (await db.query(
+      'insert into geraete (verein_id, anwendung_id, benutzer_id, name, typ) values ($1,$2,$3,$4,$5) returning id',
+      [vereinId, anwendung.id, benutzerId, (geraet.name || '').trim() || { pc: 'Browser', phone: 'Handy', tablet: 'Tablet' }[geraet.typ || 'pc'], geraet.typ || 'pc'])).rows[0].id;
+  }
+  await db.query('update benutzer set letzte_anmeldung_am = now() where id = $1', [benutzerId]);
+  return stelleAus(app, db, { benutzer, kontext, anwendung, geraetId, art: 'normal' });
+}

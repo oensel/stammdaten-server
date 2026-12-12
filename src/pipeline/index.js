@@ -1,5 +1,5 @@
 // Anfrage-Pipeline für /v2 (AD-2, AD-9): Token → Kontext → ctx → genau ein Dienst; Fehler als Problem-JSON.
-import { aufMitgliedsrolle, ausstellenFuerCode, kontoAktiv, ladeKontoLizenzen, ladePrueferImVerein, ladeAnwendung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
+import { aufMitgliedsrolle, ausstellenFuerCode, kontoAktiv, ladeKontoLizenzen, ladePrueferImVerein, ladeAnwendung, lernzugangMitglieder, lernzugangPersonZugriff, lernzugangSitzung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
 import { ungueltigFehler, fehlerBehandeln, fehler, nichtGefundenFehler } from '../errors.js';
 import { wirksameScopes } from '../scopes.js';
 import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
@@ -36,6 +36,8 @@ async function ladeCtx(app, req) {
   const alleVerbandsrollen = claims.geraet_id ? [] : await ladeVerbandsrollen(null, app.pool, { benutzer_id: benutzer.id });
   const app_scopes = anwendung.scopes;
   const geraet = !!claims.geraet_id; const unbestaetigt = !!benutzer.unbestaetigt;
+  // Lernzugang (Konto ohne Passwort, nur per Link): keine Personenakten über Zugriffe (Adresse, Telefon …), siehe personen/dienst.js zieleFuer
+  const lernzugang = !!benutzer.lernzugang;
   const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null, sid: claims.geraet_id ? null : (claims.sid ?? null) }), anwendung: anwendung.schluessel, jetzt };
   const vereinId = gewaehlt || claims.verein_id;
   // FR-15: genau ein Kontext. Verbandsrollen wirken nur im Kontext ihres Verbands, Vereinsrechte nur im Verein.
@@ -52,7 +54,7 @@ async function ladeCtx(app, req) {
   }
   if (!vereinId) {
     const superAdmin = benutzer.ist_super_admin;
-    return baueCtx({ ...basis, rechte: { app_scopes, geraet, unbestaetigt, super_admin: superAdmin, scopes: superAdmin ? wirksameScopes({ superAdmin }, anwendung.scopes) : [] } });
+    return baueCtx({ ...basis, rechte: { app_scopes, geraet, unbestaetigt, lernzugang, super_admin: superAdmin, scopes: superAdmin ? wirksameScopes({ superAdmin }, anwendung.scopes) : [] } });
   }
   let k;
   try {
@@ -65,7 +67,7 @@ async function ladeCtx(app, req) {
   return baueCtx({
     ...basis, kontext,
     rechte: {
-      app_scopes, geraet, unbestaetigt, eigener_rang: benutzer.eigener_rang ?? null,
+      app_scopes, geraet, unbestaetigt, lernzugang, eigener_rang: benutzer.eigener_rang ?? null,
       quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte, lizenzquellen: geraet ? [] : await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) }),
       rolle: k.rolle, rechte: k.rechte, super_admin: k.super_admin,
       scopes: wirksameScopes({ rolle: k.rolle, rechte: k.rechte, superAdmin: k.super_admin }, anwendung.scopes),
@@ -111,7 +113,14 @@ export async function registriereV2(app, definiere) {
     definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, anwendung = false, bodyLimit, handler }) => scope.route({
       method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich, anwendung },
       handler: async (req, reply) => {
-        const ergebnis = await handler(req.ctx, app.pool, { params: req.params, query: req.query, body: req.body, cfg: app.cfg, konten: konten(app), ...(ifMatch ? { version: leseIfMatch(req) } : {}) });
+        const ergebnis = await handler(req.ctx, app.pool, { params: req.params, query: req.query, body: req.body, cfg: app.cfg, konten: konten(app), fremd: fremd(app), ...(ifMatch ? { version: leseIfMatch(req) } : {}) });
+        // Web-Clients (gleiche Domain): Refresh-Token als HttpOnly-Cookie statt im Body (Lernzugang einlösen)
+        if (ergebnis?.sitzungsCookie) {
+          const { wert, tage } = ergebnis.sitzungsCookie;
+          reply.header('Set-Cookie', `${app.cfg.cookieName}=${encodeURIComponent(wert)}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${tage * 86400}${app.cfg.cookieSecure ? '; Secure' : ''}`);
+          reply.status(status);
+          return ergebnis.antwort;
+        }
         if (ergebnis?.datei) {
           const { mime, name, inhalt } = ergebnis.datei;
           return reply.type(mime).header('Cache-Control', 'private, no-store').header('X-Content-Type-Options', 'nosniff')
@@ -155,4 +164,10 @@ const konten = (app) => ({
     to: an, subject: 'Zugang bestätigen',
     text: `Für einen Zugang wurde ein Startpasswort vergeben. Nur wenn der Zugang dir oder deinem Kind gehört, bestätige ihn bitte und lege dabei ein neues Passwort fest (48 Stunden gültig):\n\n${link(app.cfg, 'konto-bestaetigen', token)}\n`,
   }),
+});
+
+/** Daten anderer Module und Sitzung für den Lernzugang (zugang importiert weder personen noch auth.js). */
+const fremd = (app) => ({
+  mitglieder: lernzugangMitglieder, personZugriff: lernzugangPersonZugriff,
+  sitzung: (db, p) => lernzugangSitzung(app, db, p), mail: (m) => app.mailer.send(m),
 });
