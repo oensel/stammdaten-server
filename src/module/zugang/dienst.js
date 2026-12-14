@@ -582,3 +582,29 @@ export async function prueferDesVereins(ctx, db, { verein_id }, konten) {
   await verlangeAuf(ctx, db, 'mitglieder:LESEN', { vereine: [verein_id], person: { aktiv: true, rang: null, lizenzen: [] } });
   return { pruefer: await konten.prueferImVerein(db, verein_id, ctx.jetzt) };
 }
+
+/* Import-Auftrag auf Abruf (Hajime Pro, Bereich Teilnehmer): Trainer und Admins des Vereins holen einen Einmal-Auftrag für die
+   Browser-Erweiterung, die DokuMe liest und die Daten mit dem Kopf X-Dokume-Import an POST /mitglieder/import-dokume schickt. */
+const importZiel = (verein_id) => ({ vereine: [verein_id], person: { aktiv: true, rang: null, lizenzen: [] } });
+
+export async function dokumeImportAuftrag(ctx, db, { verein_id }) {
+  if (ctx.kontext?.art !== 'verein' || ctx.kontext.id !== verein_id || !ctx.benutzer?.id) throw nichtGefundenFehler();
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', importZiel(verein_id));
+  const profil = await org.dokumeProfilLesen(db, verein_id);
+  if (!profil) throw konfliktFehler('Der Verein ist noch nicht mit DokuMe verknüpft – bitte zuerst in Kyu-Manager oder Dojo abgleichen', 'dokume_verein_unbekannt');
+  const jetzt = ctx.jetzt.getTime();
+  for (const [k, a] of importAuftraege) if (a.bis < jetzt) importAuftraege.delete(k);
+  if (importAuftraege.size >= REG_MAX) throw zuVieleFehler('Zu viele offene Aufträge – bitte später erneut');
+  const auftrag = neuesToken();
+  const bis = jetzt + IMPORT_GUELTIG_MS;
+  importAuftraege.set(sha256(auftrag), { verein_id, profil, benutzer_id: ctx.benutzer.id, bis });
+  return { import_auftrag: auftrag, gueltig_bis: new Date(bis).toISOString(), profil };
+}
+
+/** Zeitpunkt des letzten DokuMe-Imports (die wartende App erkennt daran, dass der Abgleich durch ist) */
+export async function dokumeImportStand(ctx, db, { verein_id }) {
+  if (ctx.kontext?.art !== 'verein' || ctx.kontext.id !== verein_id) throw nichtGefundenFehler();
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', importZiel(verein_id));
+  const am = await org.dokumeImportStand(ctx, db, { verein_id });
+  return { dokume_import_am: am ? new Date(am).toISOString() : null };
+}

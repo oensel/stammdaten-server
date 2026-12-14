@@ -16,6 +16,14 @@ export { anmeldeseite } from './seite.js';
 export default function routen(v2) {
   v2({ method: 'GET', url: '/ich', handler: (ctx, db) => dienst.ichLesen(ctx, db) });
   v2({
+    method: 'POST', url: '/dokume/import-auftrag', schema: { body: objekt({ verein_id: uuid }, ['verein_id']) },
+    handler: (ctx, db, { body }) => dienst.dokumeImportAuftrag(ctx, db, body),
+  });
+  v2({
+    method: 'GET', url: '/dokume/import-stand', schema: { querystring: objekt({ verein_id: uuid }, ['verein_id']) },
+    handler: (ctx, db, { query: q }) => dienst.dokumeImportStand(ctx, db, q),
+  });
+  v2({
     method: 'POST', url: '/zugehoerigkeiten', status: 201, schema: { body: objekt({ token }, ['token']) },
     handler: (ctx, db, { body }) => dienst.zugehoerigkeitAnfragen(ctx, db, body),
   });
