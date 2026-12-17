@@ -23,8 +23,8 @@ Zentraler Dienst des Judo-Software-Verbunds für Anmeldung (SSO, JWKS), Verbands
 ## Running and verifying
 
 - Entwicklung nur unter Windows; Befehle in PowerShell.
-- `npm test` startet ein eigenes Wegwerf-PostgreSQL (Port 54330) und braucht keine laufende Dev-Datenbank; nie gegen die Dev-Datenbank in `.pgdata-dev` testen.
-- Die Suite dauert ca. 1 Minute; beim Iterieren einzelne Dateien laufen lassen: `npx vitest run test/<datei>.test.js`.
+- `npm test` startet je Testprozess ein eigenes Wegwerf-PostgreSQL (freie Ports; mit `TEST_PG_PORT` fest ab diesem Port, belegt → klare Fehlermeldung) und braucht keine laufende Dev-Datenbank; nie gegen die Dev-Datenbank in `.pgdata-dev` testen. Zahl der Prozesse: `TEST_WORKER` (Standard: halbe Kernzahl, höchstens 6).
+- Beim Iterieren einzelne Dateien laufen lassen: `npm test -- test/<datei>.test.js`. `npm test` läuft immer im Projektwurzelverzeichnis; ein direktes `npx vitest` aus einem Unterordner (z. B. `test/`) findet weder Konfiguration noch Dateien („No test files found“).
 - Dev-Server: zuerst `npm run db` (Port 5440, läuft im Vordergrund), einmalig `npm run db:setup`, dann `npm start` (Port 4000).
 - Eine Story ist erst fertig, wenn `npm test` vollständig grün ist; CI (`.github/workflows/ci.yml`) prüft zusätzlich, dass keine `.env`-, Dump- oder Abzugsdateien getrackt sind.
 - `test/vertrag.test.js` hält Form und Claims von `/auth`, `/oauth/token`, `/ich` fest (`test/vertrag/form.json`, aufgezeichnet vor Story 1.2). `form.json` nie ändern, um einen Test grün zu bekommen.

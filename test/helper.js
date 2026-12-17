@@ -9,16 +9,30 @@ export const cfgDefault = konfigurationLaden();
 export const PW = cfgDefault.demoPasswort;
 export const CLIENT = 'kyu-manager-pro';
 
+/** Adresse der PostgreSQL-Instanz dieses Testprozesses (eine je Worker, siehe globalSetup.js). */
+export function pgBase() {
+  const basen = inject('pgBasen');
+  return basen[(Number(process.env.VITEST_POOL_ID ?? 1) - 1) % basen.length];
+}
+
 const safeJson = (s) => { try { return JSON.parse(s); } catch { return s; } };
 
-/** Eigene Datenbank (Klon der Vorlage) + App mit Test-Konfiguration. */
-export async function neueApp(overrides = {}) {
-  const base = inject('pgBase');
+/** Klont die Vorlage (FILE_COPY: kopiert die Dateien, statt jede Seite durchs WAL zu schreiben). */
+async function klonen(base) {
   const name = `t_${randomBytes(5).toString('hex')}`;
   const admin = new pg.Client({ connectionString: `${base}/postgres` });
   await admin.connect();
-  await admin.query(`create database ${name} template vorlage`);
-  await admin.end();
+  try { await admin.query(`create database ${name} template vorlage strategy file_copy`); } finally { await admin.end(); }
+  return name;
+}
+
+// Kein Klon auf Vorrat parallel zum laufenden Test: CREATE DATABASE hält eine Transaktionsnummer und damit den
+// Abgleich-Snapshot (xmin) der laufenden Tests auf.
+
+/** Eigene Datenbank (Klon der Vorlage) + App mit Test-Konfiguration. */
+export async function neueApp(overrides = {}) {
+  const base = pgBase();
+  const name = await klonen(base);
   const pool = new pg.Pool({ connectionString: `${base}/${name}`, max: 5 });
   const app = await appBauen({ pool, issuer: 'http://stammdaten.test', zweiFaktorPflicht: false, nurDokumeRegistrierung: false /* Altwege weiter getestet */, ...overrides });
   const api = (method, url, body, token) =>
