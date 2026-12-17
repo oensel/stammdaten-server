@@ -159,3 +159,13 @@ export const judopassNrAnlegen = (db, { verein_id, mitglied_id, nummer }) => db.
   `insert into lizenzen (verein_id, mitglied_id, art, bezeichnung, nummer) values ($1,$2,'judopass',null,$3)`, [verein_id, mitglied_id, nummer]);
 export const judopassNrAendern = (db, { id, nummer, jetzt }) => db.query(
   'update lizenzen set nummer = $2, geaendert_am = $3, geaendert_von = null where id = $1', [id, nummer, jetzt]);
+
+// ---- Super-Admin-Konsole ----
+export const adminLizenzen = async (db, { suche, ids, person_ids = null, limit, offset }) => {
+  const wo = `l.geloescht_am is null and ($1::text is null or l.nummer ilike $1 or l.bezeichnung ilike $1 or a.name ilike $1 or a.schluessel ilike $1) and ($2::uuid[] is null or l.id = any($2)) and ($3::uuid[] is null or l.person_id = any($3))`;
+  const p = [suche ? `%${suche.replace(/[%_\\]/g, '\\$&')}%` : null, ids, person_ids];
+  const gesamt = (await db.query(`select count(*)::int as n from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(
+    `select ${LIZENZ} from lizenzen l join lizenzarten a on a.id = l.lizenzart_id where ${wo} order by l.gueltig_bis desc nulls first, l.id limit $4 offset $5`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};

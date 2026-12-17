@@ -16,7 +16,7 @@ export { anmeldeseite } from './seite.js';
 export default function routen(v2) {
   v2({ method: 'GET', url: '/ich', handler: (ctx, db) => dienst.ichLesen(ctx, db) });
   v2({
-    method: 'POST', url: '/dokume/import-auftrag', schema: { body: objekt({ verein_id: uuid }, ['verein_id']) },
+    method: 'POST', url: '/dokume/import-auftrag', ohneAnsicht: true, schema: { body: objekt({ verein_id: uuid }, ['verein_id']) },
     handler: (ctx, db, { body }) => dienst.dokumeImportAuftrag(ctx, db, body),
   });
   v2({
@@ -24,7 +24,7 @@ export default function routen(v2) {
     handler: (ctx, db, { query: q }) => dienst.dokumeImportStand(ctx, db, q),
   });
   v2({
-    method: 'POST', url: '/zugehoerigkeiten', status: 201, schema: { body: objekt({ token }, ['token']) },
+    method: 'POST', url: '/zugehoerigkeiten', ohneAnsicht: true, status: 201, schema: { body: objekt({ token }, ['token']) },
     handler: (ctx, db, { body }) => dienst.zugehoerigkeitAnfragen(ctx, db, body),
   });
   v2({
@@ -117,7 +117,7 @@ export default function routen(v2) {
     handler: (ctx, db, { query: q }) => dienst.anmeldeClientLesen(ctx, db, q),
   });
   v2({
-    method: 'POST', url: '/anmeldung/code', status: 201,
+    method: 'POST', url: '/anmeldung/code', ohneAnsicht: true, status: 201,
     schema: { body: objekt({ client, redirect_uri: redirectUri, code_challenge: { type: 'string', pattern: '^[A-Za-z0-9_-]{43}$' }, code_challenge_method: { type: 'string', enum: ['S256'] } }, ['client', 'redirect_uri']) },
     handler: (ctx, db, { body, konten }) => dienst.anmeldeCodeErzeugen(ctx, db, body, konten),
   });
@@ -128,7 +128,7 @@ export default function routen(v2) {
   });
   v2({ method: 'GET', url: '/pruefer-pin', handler: (ctx, db, { konten }) => dienst.prueferPinLesen(ctx, db, {}, konten) });
   v2({
-    method: 'PUT', url: '/pruefer-pin', schema: { body: objekt({ pin: { type: 'string', maxLength: 20 }, passwort: { type: 'string', minLength: 1, maxLength: 200 } }, ['pin', 'passwort']) },
+    method: 'PUT', url: '/pruefer-pin', ohneAnsicht: true, schema: { body: objekt({ pin: { type: 'string', maxLength: 20 }, passwort: { type: 'string', minLength: 1, maxLength: 200 } }, ['pin', 'passwort']) },
     handler: (ctx, db, { body }) => dienst.prueferPinSetzen(ctx, db, body),
   });
   v2({
@@ -145,17 +145,17 @@ export default function routen(v2) {
   v2({ method: 'GET', url: '/anwendungen', handler: (ctx, db) => dienst.anwendungenLesen(ctx, db) });
   v2({ method: 'GET', url: '/anwendungen/umschalter', oeffentlich: true, handler: (ctx, db) => dienst.umschalterLesen(ctx, db) });
   v2({
-    method: 'POST', url: '/anwendungen', status: 201, schema: { body: objekt({ ...anwendung, schluessel }, ['schluessel', 'name']) },
+    method: 'POST', url: '/anwendungen', ohneAnsicht: true, status: 201, schema: { body: objekt({ ...anwendung, schluessel }, ['schluessel', 'name']) },
     handler: (ctx, db, { body }) => dienst.anwendungAnlegen(ctx, db, body),
   });
   v2({
-    method: 'PATCH', url: '/anwendungen/:schluessel',
+    method: 'PATCH', url: '/anwendungen/:schluessel', ohneAnsicht: true,
     schema: { params: objekt({ schluessel }, ['schluessel']), body: { ...objekt({ ...anwendung, aktiv: { type: 'boolean' } }), minProperties: 1 } },
     handler: (ctx, db, { params, body }) => dienst.anwendungAendern(ctx, db, { schluessel: params.schluessel, aenderung: body }),
   });
   for (const [method, freigeben] of [['PUT', true], ['DELETE', false]]) {
     v2({
-      method, url: '/anwendungen/:schluessel/vereine/:verein_id', schema: { params: objekt({ schluessel, verein_id: uuid }, ['schluessel', 'verein_id']) },
+      method, url: '/anwendungen/:schluessel/vereine/:verein_id', ohneAnsicht: true, schema: { params: objekt({ schluessel, verein_id: uuid }, ['schluessel', 'verein_id']) },
       handler: (ctx, db, { params }) => dienst.freigabeSetzen(ctx, db, { schluessel: params.schluessel, verein_id: params.verein_id, freigeben }),
     });
   }

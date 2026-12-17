@@ -12,4 +12,5 @@ export const AKTIONEN = Object.freeze([
   'lizenz_verlaengert', 'lizenz_ausgestellt', 'lizenz_ausgesetzt', 'lizenz_widerrufen', 'lizenzart_geaendert',
   'bankdaten_notfallzugriff',
   'gebuehrenregel_geaendert', 'entscheidungsebene_geaendert',
+  'super_admin_ernannt', 'super_admin_entzogen', 'plattform_abrechnung_gelaufen', 'anwendungspreis_gesetzt', 'anwendungspreis_geloescht', 'stammdaten_geaendert', 'ansicht_als_gestartet',
 ]);

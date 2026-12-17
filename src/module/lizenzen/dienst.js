@@ -3,7 +3,7 @@ import { konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { fristFuer } from '../organisation/dienst.js';
-import { darf, datenfilterNachIds, kennt, ladeZiel } from '../rechte/dienst.js';
+import { darf, datenfilterNachIds, kennt, konsolenCtx, ladeZiel } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 const VERSTOSS = {
@@ -441,4 +441,10 @@ export async function judopassNrSetzen(ctx, db, { verein_id, mitglied_id, nummer
   if (alt.nummer === nummer) return false;
   await daten.judopassNrAendern(db, { id: alt.id, nummer, jetzt: ctx.jetzt });
   return true;
+}
+
+// ---- Super-Admin-Konsole (module/admin) ----
+export async function adminLizenzenLesen(ctx, db, { suche = null, ids = null, person_ids = null, limit = 50, offset = 0 } = {}) {
+  konsolenCtx(ctx);
+  return daten.adminLizenzen(db, { suche, ids, person_ids, limit, offset });
 }

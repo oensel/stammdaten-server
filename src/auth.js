@@ -92,7 +92,7 @@ export const beendeKontorechte = (db, claims) => beendeKonto(altCtx(claims), db,
 /** Audit der Altwege (NFR-18): Akteur, Rolle und Verein aus den Claims. Immer in der Transaktion der Änderung. */
 const altCtx = (claims) => baueCtx({
   benutzer: { id: claims.sub }, kontext: claims.verein_id ? { art: 'verein', id: claims.verein_id } : null,
-  rechte: { rolle: claims.rolle ?? null, super_admin: !!claims.super_admin }, anwendung: claims.azp || claims.aud, jetzt: new Date(),
+  rechte: { rolle: claims.rolle ?? null, super_admin: !!claims.super_admin, vertreten_durch: claims.act?.sub ?? null }, anwendung: claims.azp || claims.aud, jetzt: new Date(),
 });
 export const auditiere = (db, claims, eintrag) => audit.schreiben(altCtx(claims), db, eintrag);
 
@@ -166,7 +166,7 @@ export async function ladeVereineMap(db, benutzer, anfragendeApp = null) {
  * Geräte-Tokens (geraetId) bleiben an eine App und einen Verein gebunden: `aud` ist ein String, `vereine` enthält nur diesen Verein.
  * Bei Passwortwechsel-Pflicht: keine Vereine, leerer Scope, nur /ich nutzbar.
  */
-export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, lernzugang = false, konto = { lizenzen: [], pinGesetzt: false } }) {
+export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, sid, vereineInfo = { vereine: {}, aud: [] }, lernzugang = false, konto = { lizenzen: [], pinGesetzt: false }, ttlSek = null, extra = {} }) {
   const cfg = app.cfg;
   const jetzt = Math.floor(Date.now() / 1000);
   const muss = benutzer.muss_passwort_aendern;
@@ -183,7 +183,7 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
   const gekuerzt = ids.length > 20;
   if (gekuerzt) vereine = Object.fromEntries(ids.map((id) => { const { mitglied_ids: _weg, ...rest } = vereine[id]; return [id, rest]; }));
   const claims = {
-    iss: cfg.issuer, sub: benutzer.id, aud, azp: anwendung.schluessel, iat: jetzt, exp: jetzt + cfg.accessTtlSek, jti: randomUUID(),
+    iss: cfg.issuer, sub: benutzer.id, aud, azp: anwendung.schluessel, iat: jetzt, exp: jetzt + (ttlSek ?? cfg.accessTtlSek), jti: randomUUID(),
     sid, super_admin: kontext.super_admin, heimatverein_id: heimat, vereine, ...(gekuerzt ? { mitglied_ids_gekuerzt: true } : {}),
     verein_id: kontext.verein_id, rolle: kontext.rolle, rechte: kontext.rechte,
     scope: scope.join(' '), mitglied_id: kontext.mitglied_id, mitglied_ids: kontext.mitglied_ids,
@@ -191,6 +191,7 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
     ...(geraetId ? { geraet_id: geraetId } : {}), ...(muss ? { muss_passwort_aendern: true } : {}), ...(lernzugang ? { lernzugang: true } : {}),
     // Zentrale Anmeldung (docs/zentrale-anmeldung.md): nur gesetzt, wenn vorhanden (Form der alten Tokens bleibt gleich)
     ...(konto.lizenzen.length ? { lizenzen: konto.lizenzen } : {}), ...(konto.lizenzen.includes('kyu_pruefer') && !konto.pinGesetzt ? { pin_pflicht: true } : {}),
+    ...extra,
   };
   return { token: jwtSignieren(claims, app.keys), claims };
 }
@@ -361,11 +362,13 @@ export async function rotiere(app, refreshToken, { clientId = null, vereinId = n
 }
 
 /** Bearer-Token prüfen (Signatur, Ablauf, iss); Konto muss noch existieren. Liefert die Claims. */
-export async function pruefeBearer(app, req, { erlaubeMussPasswort = false } = {}) {
+export async function pruefeBearer(app, req, { erlaubeMussPasswort = false, erlaubeAnsicht = false } = {}) {
   const m = HEADER_RE.exec(req.headers.authorization || '');
   const claims = m && jwtPruefen(m[1], app.keys, { iss: app.cfg.issuer });
   if (!claims) throw nichtAngemeldetFehler();
   if (claims.client) throw verbotenFehler('Dieser Endpunkt gilt nur für Benutzer-Tokens', 'nur_benutzer');
+  // Ansicht als Benutzer (act.sub): nur dort erlaubt, wo die Route es ausdrücklich zulässt; Konto-, Sicherheits- und Tokenrouten nie
+  if (claims.act && !erlaubeAnsicht) throw verbotenFehler('Mit einer Ansicht als Benutzer nicht erlaubt', 'ansicht_als_nicht_erlaubt');
   const ok = (await app.pool.query('select 1 from benutzer where id = $1 and aktiv and geloescht_am is null', [claims.sub])).rows[0];
   if (!ok) throw nichtAngemeldetFehler();
   if (claims.muss_passwort_aendern && !erlaubeMussPasswort) {
@@ -457,4 +460,34 @@ export async function lernzugangSitzung(app, db, { benutzerId, vereinId, clientI
   }
   await db.query('update benutzer set letzte_anmeldung_am = now() where id = $1', [benutzerId]);
   return stelleAus(app, db, { benutzer, kontext, anwendung, geraetId, art: 'normal' });
+}
+
+/* ---------- Super-Admin-Konsole (module/admin): Ansicht als Benutzer und Sitzungsprüfung ---------- */
+export const ANSICHT_ALS_TTL_SEK = 30 * 60;
+
+/** Hat die Anmeldesitzung (sid) den zweiten Faktor durchlaufen? */
+export const sitzungHatMfa = async (db, { benutzerId, sid }) => !!sid && !!(await db.query(
+  'select 1 from erneuerungs_tokens where familie_id = $1 and benutzer_id = $2 and mfa limit 1', [sid, benutzerId])).rowCount;
+
+/**
+ * Kurzlebiges Zugangs-Token für einen Benutzer im Namen eines Super-Admins (RFC 8693, Claim act.sub): höchstens 30 Minuten, kein Refresh-Token,
+ * eigene Sitzungs-ID ohne Eintrag in erneuerungs_tokens (nicht erneuerbar). Der Aufrufer hat Super-Admin und Ziel schon geprüft.
+ */
+export async function ausstellenAnsichtAls(app, db, { benutzerId, adminId, anwendung: schluessel }) {
+  const benutzer = (await db.query(
+    'select id, benutzername, ist_super_admin, heimatverein_id, muss_passwort_aendern from benutzer where id = $1 and aktiv and geloescht_am is null', [benutzerId])).rows[0];
+  if (!benutzer || benutzer.ist_super_admin) throw fehler(404, 'Benutzer nicht gefunden', 'nicht_gefunden');
+  const anwendung = await ladeAnwendung(db, schluessel);
+  let kontext;
+  try { kontext = await ladeKontext(db, benutzer, null, { ohneWahl: true }); } catch (e) {
+    if (e.status === 403 || e.status === 409) throw fehler(409, 'Der Benutzer hat keinen freigegebenen Verein', 'kein_verein');
+    throw e;
+  }
+  const vereineInfo = benutzer.muss_passwort_aendern ? undefined : await ladeVereineMap(db, benutzer, anwendung.schluessel);
+  const konto = await ladeKontoLizenzen(db, benutzer.id, new Date(app.cfg.uhr()));
+  const { token, claims } = baueAccessToken(app, {
+    benutzer, kontext, anwendung, sid: randomUUID(), vereineInfo, lernzugang: await istLernzugang(db, benutzer), konto,
+    ttlSek: ANSICHT_ALS_TTL_SEK, extra: { act: { sub: adminId } },
+  });
+  return { token, exp: claims.exp, kontext_verein_id: kontext.verein_id, url: (await db.query('select url from anwendungen where id = $1', [anwendung.id])).rows[0]?.url ?? null };
 }

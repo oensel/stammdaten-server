@@ -72,3 +72,27 @@ export const aufgeloesteVereineImTeilbaum = async (db, verbandId) => (await db.q
 export const vereineOhneKreis = async (db) => (await db.query('select id from vereine where verband_id is null and geloescht_am is null and aufgeloest_am is null order by id')).rows.map((r) => r.id);
 export const vereineImTeilbaum = async (db, verbandId) => (await db.query(
   `select id from vereine where geloescht_am is null and exists (select 1 from verband_pfade p where p.nachfahr_id = vereine.id and p.vorfahr_id = $1)`, [verbandId])).rows.map((r) => r.id);
+
+// ---- Super-Admin-Konsole ----
+const PFAD = `(select string_agg(x.name, ' › ' order by p.tiefe desc) from verband_pfade p join verbaende x on x.id = p.vorfahr_id where p.nachfahr_id = %T.id)`;
+const suchmuster = (suche) => (suche ? `%${suche.replace(/[%_\\]/g, '\\$&')}%` : null);
+export const adminVereine = async (db, { suche, ids, limit, offset }) => {
+  const wo = `v.geloescht_am is null and ($1::text is null or v.name ilike $1 or v.vereinsnummer ilike $1 or v.ort ilike $1) and ($2::uuid[] is null or v.id = any($2))`;
+  const p = [suchmuster(suche), ids];
+  const gesamt = (await db.query(`select count(*)::int as n from vereine v where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(
+    `select v.id, v.name, v.kurzname, v.vereinsnummer, v.ort, v.verband_id, v.aufgeloest_am, v.registrierung_status, v.aenderungs_nr, ${PFAD.replace('%T', 'v')} as verband_pfad
+       from vereine v where ${wo} order by lower(v.name), v.id limit $3 offset $4`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};
+export const adminVerbaende = async (db, { suche, ids, limit, offset }) => {
+  const wo = `v.geloescht_am is null and ($1::text is null or v.name ilike $1 or v.kurzname ilike $1) and ($2::uuid[] is null or v.id = any($2))`;
+  const p = [suchmuster(suche), ids];
+  const gesamt = (await db.query(`select count(*)::int as n from verbaende v where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(
+    `select v.id, v.name, v.kurzname, v.typ, v.uebergeordnet_id, v.aenderungs_nr, ${PFAD.replace('%T', 'v')} as verband_pfad
+       from verbaende v where ${wo} order by lower(v.name), v.id limit $3 offset $4`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};
+export const vereineZaehlen = async (db) => (await db.query('select count(*)::int as n from vereine where geloescht_am is null and aufgeloest_am is null')).rows[0].n;
+export const wurzelVerband = (db) => eine(db, 'select id, name from verbaende where uebergeordnet_id is null and geloescht_am is null order by erstellt_am, id limit 1');

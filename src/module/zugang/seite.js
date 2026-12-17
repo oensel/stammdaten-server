@@ -141,6 +141,14 @@ export const anmeldeseite = `<!DOCTYPE html>
     $('logoHell').src = '/anmelden/logo/' + client + '.png'; $('logoDunkel').srcset = '/anmelden/logo/' + client + '-dunkel.png';
     $('logo').hidden = false; document.title = 'Anmelden – ' + MARKEN[client][0];
   }
+  // Stammdaten-Konsole: nur Super-Admins (der Server stellt anderen keinen Code aus); darum ohne Registrierung und ohne Passwort vergessen über DokuMe
+  const nurSuperAdmin = client === 'stammdaten-konsole';
+  if (nurSuperAdmin) {
+    $('titel').textContent = 'Stammdaten-Konsole'; $('untertitel').textContent = 'Nur für Super-Admins';
+    $('logoHell').src = '/anmelden/logo/stammdaten-konsole.png'; $('logoDunkel').srcset = '/anmelden/logo/stammdaten-konsole-dunkel.png';
+    $('logo').hidden = false; document.title = 'Anmelden – Stammdaten-Konsole';
+    for (const id of ['reiter', 'vergessen']) $(id).style.display = 'none';
+  }
   let accessToken = null; let passwortImSpeicher = null; let dokume = null;
 
   const fehler = (t) => { $('fehler').textContent = t || ''; };
@@ -282,7 +290,7 @@ export const anmeldeseite = `<!DOCTYPE html>
         if (!Object.prototype.hasOwnProperty.call(MARKEN, client)) document.title = 'Anmelden – ' + a.name;
       } catch (e) { $('formAnmelden').hidden = true; $('reiter').hidden = true; fehler(e.message); return; }
     }
-    if (modus === 'registrieren' || qrToken) tab(true);
+    if (!nurSuperAdmin && (modus === 'registrieren' || qrToken)) tab(true);
     // Laufende Sitzung (Cookie) übernehmen: keine erneute Eingabe
     try { await angemeldet(await rufe('/oauth/token', { daten: { grant_type: 'refresh_token', client_id: client } })); }
     catch { /* keine Sitzung: Maske bleibt */ }

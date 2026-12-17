@@ -2,7 +2,7 @@ import { inTransaktion, verlangeTransaktion } from '../../db.js';
 import { ungueltigFehler, konfliktFehler, fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
-import { darf, ladeZiel, rollentraeger } from '../rechte/dienst.js';
+import { darf, konsolenCtx, ladeZiel, rollentraeger } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 const EBENEN = { 1: 'djb', 2: 'landesverband', 3: 'bezirk', 4: 'kreis', 5: 'verein' };
@@ -304,3 +304,28 @@ export async function forderungAnpassen(ctx, db, anlass, { grund }) {
 
 /** Alle wirksamen Forderungen zu einem Bezug (zum Anzeigen und Erlassen). */
 export const forderungenVon = (_ctx, db, { bezug_art, bezug_id }) => daten.forderungenAktivZuBezug(db, { bezugArt: bezug_art, bezugId: bezug_id });
+
+// ---- Super-Admin-Konsole (module/admin) ----
+export async function adminOffeneForderungen(ctx, db) {
+  konsolenCtx(ctx);
+  return daten.offeneForderungenSumme(db);
+}
+
+// ---- Preise der Plattformnutzung je Anwendung: nur für die Super-Admin-Konsole, Audit schreibt der Aufrufer in derselben Transaktion ----
+export async function adminAnwendungspreise(ctx, db) { konsolenCtx(ctx); return daten.anwendungspreiseLesen(db); }
+/** Gültige Preise am Stichtag als { schluessel: preis_cent }; eine Anwendung ohne Eintrag fehlt und wird nicht abgerechnet. */
+export async function adminAnwendungspreiseZum(ctx, db, { datum }) {
+  konsolenCtx(ctx);
+  return Object.fromEntries((await daten.anwendungspreiseZum(db, datum)).map((p) => [p.anwendung, p.preis_cent]));
+}
+export async function adminAnwendungspreisSetzen(ctx, db, { anwendung, preis_cent, gueltig_ab }) {
+  konsolenCtx(ctx); verlangeTransaktion(db, 'adminAnwendungspreisSetzen');
+  const alt = (await daten.anwendungspreiseLesen(db)).find((p) => p.anwendung === anwendung && p.gueltig_ab === gueltig_ab) || null;
+  return { alt, neu: await daten.anwendungspreisSetzen(db, { anwendung, preis_cent, gueltig_ab, von: ctx.benutzer.id, jetzt: ctx.jetzt }) };
+}
+export async function adminAnwendungspreisLoeschen(ctx, db, { id }) {
+  konsolenCtx(ctx); verlangeTransaktion(db, 'adminAnwendungspreisLoeschen');
+  const alt = await daten.anwendungspreisLoeschen(db, id);
+  if (!alt) throw nichtGefundenFehler();
+  return alt;
+}

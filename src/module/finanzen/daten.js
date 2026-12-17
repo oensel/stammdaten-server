@@ -201,3 +201,18 @@ export const elternZahlungEnde = (db, id) => db.query(
 export const anzahlZuBezug = async (db, { bezugArt, bezugId, art }) => (await eine(db, 'select count(*)::int as n from forderungen where bezug_art = $1 and bezug_id = $2 and art = $3', [bezugArt, bezugId, art])).n;
 export const forderungenAktivZuBezug = async (db, { bezugArt, bezugId }) => (await db.query(
   `select ${FORDERUNG} from forderungen where bezug_art = $1 and bezug_id = $2 and gutschrift_fuer_id is null and status <> 'storniert' order by erstellt_am, id`, [bezugArt, bezugId])).rows;
+
+// ---- Super-Admin-Konsole ----
+export const offeneForderungenSumme = async (db) => (await eine(db, `select count(*)::int as anzahl, coalesce(sum(betrag_cent), 0)::int as summe_cent from forderungen where status in ('offen', 'abgerechnet')`));
+
+// ---- Preise der Plattformnutzung je Anwendung (Super-Admin-Konsole) ----
+const PREIS = 'id, anwendung, preis_cent, gueltig_ab::text as gueltig_ab, festgelegt_am';
+export const anwendungspreiseLesen = async (db) => (await db.query(`select ${PREIS} from anwendungspreise order by anwendung, gueltig_ab desc`)).rows;
+export const anwendungspreiseZum = async (db, datum) => (await db.query(
+  'select distinct on (anwendung) anwendung, preis_cent from anwendungspreise where gueltig_ab <= $1 order by anwendung, gueltig_ab desc', [datum])).rows;
+export const anwendungspreisSetzen = (db, p) => eine(db,
+  `insert into anwendungspreise (anwendung, preis_cent, gueltig_ab, festgelegt_von, festgelegt_am) values ($1, $2, $3, $4, $5)
+   on conflict (anwendung, gueltig_ab) do update set preis_cent = excluded.preis_cent, festgelegt_von = excluded.festgelegt_von, festgelegt_am = excluded.festgelegt_am
+   returning ${PREIS}`, [p.anwendung, p.preis_cent, p.gueltig_ab, p.von, p.jetzt]);
+export const anwendungspreisLesen = (db, id) => eine(db, `select ${PREIS} from anwendungspreise where id = $1`, [id]);
+export const anwendungspreisLoeschen = (db, id) => eine(db, `delete from anwendungspreise where id = $1 returning ${PREIS}`, [id]);

@@ -205,7 +205,7 @@ export const umschalterLesen = async (db) => (await db.query(
 
 /* ---- Zentrale Anmeldung (docs/zentrale-anmeldung.md) ---- */
 export const anwendungFuerAnmeldung = (db, schluessel) => eine(db,
-  'select id, schluessel, name, url, symbol, redirect_uris, client_geheimnis_hash from anwendungen where schluessel = $1 and aktiv', [schluessel]);
+  'select id, schluessel, name, url, symbol, redirect_uris, lizenz_arten, client_geheimnis_hash from anwendungen where schluessel = $1 and aktiv', [schluessel]);
 export const codeAnlegen = (db, c) => db.query(
   `insert into anmelde_codes (code_hash, benutzer_id, familie_id, anwendung_id, redirect_uri, code_challenge, laeuft_ab_am, erstellt_am) values ($1,$2,$3,$4,$5,$6,$7,$8)`,
   [c.codeHash, c.benutzerId, c.familieId, c.anwendungId, c.redirectUri, c.codeChallenge, c.laeuftAbAm, c.jetzt]);
@@ -258,3 +258,36 @@ export const kindVerknuepfen = (db, { benutzerId, vereinId, mitgliedId, jetzt })
    on conflict (benutzer_id, mitglied_id) do update set geloescht_am = null, geaendert_am = $4`, [benutzerId, vereinId, mitgliedId, jetzt]);
 export const emailBestaetigen = (db, { id, jetzt }) => db.query(
   'update benutzer set email_bestaetigt_am = coalesce(email_bestaetigt_am, $2), geaendert_am = $2 where id = $1', [id, jetzt]);
+
+// ---- Super-Admin-Konsole: Benutzer, Super-Admins, Anwendungen je Verein ----
+const ADMIN_BENUTZER = `b.id, b.erstellt_am, b.benutzername, b.vorname, b.nachname, b.email, b.aktiv, b.ist_super_admin, b.totp_aktiv_am is not null as zwei_faktor, b.letzte_anmeldung_am`;
+export const adminBenutzer = async (db, { suche, ids, limit, offset }) => {
+  const wo = `b.geloescht_am is null and b.anonymisiert_am is null and ($1::text is null or b.benutzername ilike $1 or b.email ilike $1 or b.vorname ilike $1 or b.nachname ilike $1 or (b.vorname || ' ' || b.nachname) ilike $1)
+    and ($2::uuid[] is null or b.id = any($2))`;
+  const p = [suche ? `%${suche.replace(/[%_\\]/g, '\\$&')}%` : null, ids];
+  const gesamt = (await db.query(`select count(*)::int as n from benutzer b where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(`select ${ADMIN_BENUTZER} from benutzer b where ${wo} order by lower(b.nachname), lower(b.vorname), lower(b.benutzername), b.id limit $3 offset $4`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};
+export const adminZugehoerigkeiten = async (db, benutzerIds) => (await db.query(
+  `select benutzer_id, verein_id, rolle, status from benutzer_vereine where benutzer_id = any($1::uuid[]) and geloescht_am is null and status = 'freigegeben' order by verein_id`, [benutzerIds])).rows;
+export const adminsJeVerein = async (db, vereinIds) => (await db.query(
+  `select bv.verein_id, b.id as benutzer_id, b.vorname, b.nachname, b.benutzername from benutzer_vereine bv join benutzer b on b.id = bv.benutzer_id and b.geloescht_am is null
+    where bv.verein_id = any($1::uuid[]) and bv.rolle = 'admin' and bv.status = 'freigegeben' and bv.geloescht_am is null order by lower(b.nachname), lower(b.vorname)`, [vereinIds])).rows;
+export const benutzerZaehlen = async (db) => (await db.query('select count(*)::int as n from benutzer where geloescht_am is null and anonymisiert_am is null and aktiv')).rows[0].n;
+export const offeneEinladungen = async (db, jetzt) => (await db.query(
+  `select count(*)::int as n from einmal_tokens where zweck = 'einladung' and benutzt_am is null and laeuft_ab_am > $1`, [jetzt])).rows[0].n;
+export const anwendungenJeVerein = async (db, vereinIds) => (await db.query(
+  `select av.verein_id, a.schluessel from anwendung_vereine av join anwendungen a on a.id = av.anwendung_id and a.aktiv
+    where ($1::uuid[] is null or av.verein_id = any($1)) order by a.schluessel`, [vereinIds])).rows;
+export const benutzerNamen = async (db, ids) => (await db.query(
+  'select id, benutzername, vorname, nachname from benutzer where id = any($1::uuid[])', [ids])).rows;
+
+export const superAdmins = async (db) => (await db.query(
+  `select ${ADMIN_BENUTZER} from benutzer b where b.ist_super_admin and b.geloescht_am is null order by lower(b.benutzername)`)).rows;
+/** Sperrt alle Super-Admin-Zeilen: gleichzeitige Ernennungen und Entzüge laufen nacheinander (der letzte bleibt immer). */
+export const superAdminsSperren = async (db) => (await db.query(
+  `select id, aktiv from benutzer where ist_super_admin and geloescht_am is null order by id for update`)).rows;
+export const benutzerFuerAdmin = (db, id) => eine(db,
+  `select ${ADMIN_BENUTZER}, b.geloescht_am from benutzer b where b.id = $1 and b.geloescht_am is null for update of b`, [id]);
+export const superAdminSetzen = (db, { id, wert, von }) => db.query('update benutzer set ist_super_admin = $2, geaendert_von = $3 where id = $1', [id, wert, von]);

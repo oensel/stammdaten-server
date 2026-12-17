@@ -182,3 +182,12 @@ export const appGradErneuern = (db, id, g, jetzt) => eine(db,
   [id, g.datum, g.ort, g.pruefer, g.quelle, jetzt]);
 export const appGradImVerein = (db, { id, vereinId }) => eine(db, 'select id, quelle, geloescht_am from graduierungen where id = $1 and verein_id = $2', [id, vereinId]);
 export const appGradLoeschen = (db, id, jetzt) => db.query('update graduierungen set geloescht_am = $2, geaendert_am = $2, geaendert_von = null where id = $1', [id, jetzt]);
+
+// ---- Super-Admin-Konsole ----
+export const adminGraduierungen = async (db, { suche, ids, person_ids = null, limit, offset }) => {
+  const wo = `g.geloescht_am is null and ($1::text is null or g.urkunden_nr ilike $1 or g.pruefer ilike $1 or g.ort ilike $1 or g.art ilike $1) and ($2::uuid[] is null or g.id = any($2)) and ($3::uuid[] is null or g.person_id = any($3))`;
+  const p = [suche ? `%${suche.replace(/[%_\\]/g, '\\$&')}%` : null, ids, person_ids];
+  const gesamt = (await db.query(`select count(*)::int as n from graduierungen g where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(`select ${GRAD} from graduierungen g where ${wo} order by g.datum desc, g.id limit $4 offset $5`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};

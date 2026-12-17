@@ -7,7 +7,7 @@ import * as judopass from '../judopass/dienst.js';
 import * as lehrgaenge from '../lehrgaenge/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
 import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereineOhneKreis, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
-import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
+import { beendeDirektrechte, darf, darfFelder, konsolenCtx, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 /**
@@ -1320,4 +1320,46 @@ export async function appGraduierungSchreiben(ctx, db, b) {
   graduierung.appSchreibrechtPruefen(ctx, b);
   if (!await daten.mitgliedAktivImVerein(db, { mitgliedId: b.mitglied_id, vereinId: b.verein_id })) throw fehler(404, 'Mitglied nicht im Verein', 'mitglied_unbekannt');
   return graduierung.appGraduierungSchreiben(ctx, db, b);
+}
+
+// ---- Super-Admin-Konsole (module/admin) ----
+const abschn = ({ limit = 50, offset = 0, suche = null, ids = null }) => ({ limit, offset, suche, ids });
+export async function adminPersonenLesen(ctx, db, p = {}) {
+  konsolenCtx(ctx);
+  return daten.adminPersonen(db, abschn(p));
+}
+export async function adminPersonenZaehlen(ctx, db) {
+  konsolenCtx(ctx);
+  return { personen: await daten.adminPersonenZaehlen(db), dubletten: await daten.adminOffeneDubletten(db) };
+}
+export async function adminMitgliederJeVerein(ctx, db, { verein_ids }) {
+  konsolenCtx(ctx);
+  return new Map((verein_ids.length ? await daten.adminMitgliederJeVerein(db, verein_ids) : []).map((r) => [r.verein_id, r.n]));
+}
+/** Personen mit aktueller Mitgliedschaft im Verein (Filter der Konsole für Graduierungen und Lizenzen). */
+export async function adminPersonenImVerein(ctx, db, { verein_id }) {
+  konsolenCtx(ctx);
+  return daten.adminPersonenImVerein(db, verein_id);
+}
+export async function adminGruppenLesen(ctx, db, p = {}) {
+  konsolenCtx(ctx);
+  return daten.adminGruppen(db, abschn(p));
+}
+const PERSON_FELDER = ['vorname', 'nachname', 'geburtsdatum', 'geschlecht', 'nationalitaet', 'strasse', 'plz', 'ort', 'land', 'email', 'telefon'];
+/** Stammdaten einer Person durch den Super-Admin (alle Personenfelder); das Audit schreibt der Aufrufer in derselben Transaktion. */
+export async function adminPersonAendern(ctx, db, { id, version, aenderung }) {
+  konsolenCtx(ctx);
+  verlangeTransaktion(db, 'personen.adminPersonAendern');
+  const unbekannt = Object.keys(aenderung).filter((k) => !PERSON_FELDER.includes(k));
+  if (!Object.keys(aenderung).length || unbekannt.length) throw ungueltigFehler(unbekannt.length ? `Feld nicht änderbar: ${unbekannt[0]}` : 'Keine änderbaren Felder angegeben');
+  const alt = await daten.personSperren(db, id);
+  if (!alt) throw nichtGefundenFehler();
+  if (alt.aenderungs_nr !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
+  const n = { ...alt, ...aenderung };
+  try {
+    return await daten.adminPersonAendern(db, { ...n, id, von: ctx.benutzer.id });
+  } catch (e) {
+    if (['23514', '22007', '22008', '22001', '22P02'].includes(e.code)) throw fehler(422, 'Die Angaben sind ungültig', 'angaben_ungueltig');
+    throw e;
+  }
 }

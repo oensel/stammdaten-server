@@ -4,7 +4,7 @@ import * as audit from '../audit/dienst.js';
 import * as daten from './daten.js';
 import { darf, darfFelder, imKontext, listenbereich, projiziere, quellenImBereich } from './entscheidung.js';
 import { filterEngerOderGleich } from './filter.js';
-import { scopeFuer } from './obergrenze.js';
+import { ALLE_RECHTE_SCOPES, scopeFuer } from './obergrenze.js';
 import { BASISRECHTE, KATALOG, kennt } from './katalog.js';
 
 export { darf, darfFelder, listenbereich, projiziere };
@@ -432,4 +432,67 @@ export async function rechteVergleichen(_ctx, db, { eintraege, lizenzRechte = {}
   }
   const mitGewinn = liste.filter((l) => l.mehr.length || l.abbildung.unbekannt.length);
   return { eintraege: liste, unterschiede: mitGewinn.map(({ benutzer_id, verein_id, mehr, abbildung }) => ({ benutzer_id, verein_id, mehr, unbekannt: abbildung.unbekannt })), rechtegewinn: liste.some((l) => l.mehr.length) };
+}
+
+// ---- Super-Admin-Konsole (module/admin): Rechte je Benutzer und Kontext ----
+/** ctx der Konsole: nur Super-Admins (alle anderen und Geräte-Tokens: 404), mit vollem Scope-Umfang für die Dienste der Fachmodule. */
+export function konsolenCtx(ctx) {
+  if (!ctx.benutzer || !ctx.rechte.super_admin || ctx.rechte.geraet) throw nichtGefundenFehler();
+  return Object.freeze({ ...ctx, rechte: Object.freeze({ ...ctx.rechte, app_scopes: ALLE_RECHTE_SCOPES }) });
+}
+
+/** Alle vergebbaren Schlüssel: Funktionen im Verein und Verbandsrollen. */
+export async function adminKatalogLesen(ctx, db) {
+  konsolenCtx(ctx);
+  const funktionen = (await daten.funktionenKatalog(db)).map((f) => ({ schluessel: f.schluessel, name: f.name, beschreibung: f.beschreibung ?? null, art: 'verein' }));
+  const rollen = (await daten.systemrollen(db)).filter((r) => r.ebene === 'verband').map((r) => ({ schluessel: r.schluessel, name: r.name, beschreibung: null, art: 'verband', ebene: r.ebene }));
+  return { eintraege: [...funktionen, ...rollen], gesamt: funktionen.length + rollen.length };
+}
+
+/** Funktionen und Verbandsrollen je Benutzer: Map benutzer_id → { vereine: Map verein_id → [schluessel], verbaende: [{ verband_id, rolle }] }. */
+export async function adminRechteVon(ctx, db, { benutzer_ids }) {
+  konsolenCtx(ctx);
+  const aus = new Map(benutzer_ids.map((id) => [id, { vereine: new Map(), verbaende: [] }]));
+  for (const f of await daten.funktionenVon(db, { benutzerIds: benutzer_ids, tag: ctx.jetzt.toISOString().slice(0, 10) })) {
+    const v = aus.get(f.benutzer_id).vereine; v.set(f.verein_id, [...(v.get(f.verein_id) ?? []), f.schluessel]);
+  }
+  for (const r of await daten.verbandsrollenVon(db, benutzer_ids)) aus.get(r.benutzer_id).verbaende.push({ verband_id: r.verband_id, rolle: r.rolle });
+  return aus;
+}
+
+const MELDUNG = { ungueltig: [422, 'gueltig_bis liegt vor gueltig_von', 'zeitraum_ungueltig'] };
+/** Recht im Kontext vergeben: Verein = Funktion (benutzer_rechte), Verband = Verbandsrolle. Der Grund ist Pflicht; Audit in derselben Transaktion. */
+export async function adminRechtVergeben(ctx, db, { benutzer_id, kontext, schluessel, grund, gueltig_von = null, gueltig_bis = null }) {
+  const k = konsolenCtx(ctx);
+  if (!grund?.trim()) throw fehler(400, 'Der Grund fehlt', 'ungueltige_anfrage');
+  if (kontext.art === 'verband') return verbandsrolleVergeben(k, db, { verband_id: kontext.id, benutzer_id, rolle: schluessel, grund });
+  if (gueltig_von && gueltig_bis && gueltig_bis < gueltig_von) throw fehler(...MELDUNG.ungueltig);
+  return inTransaktion(db, async (c) => {
+    const alt = await daten.funktionLesen(c, { benutzerId: benutzer_id, vereinId: kontext.id, schluessel });
+    let neu;
+    try {
+      neu = await daten.funktionSetzen(c, { benutzerId: benutzer_id, vereinId: kontext.id, schluessel, von: ctx.benutzer.id, gueltigVon: gueltig_von, gueltigBis: gueltig_bis, jetzt: ctx.jetzt });
+    } catch (e) {
+      if (e.code === '23503') throw fehler(404, 'Der Benutzer gehört dem Verein nicht an', 'benutzer_unbekannt');
+      throw e;
+    }
+    if (!neu) throw fehler(404, 'Dieses Recht gibt es nicht', 'recht_unbekannt');
+    await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'benutzer', objekt_id: benutzer_id, alt: alt && { recht: schluessel, ...alt }, neu: { recht: schluessel, verein_id: kontext.id, ...neu }, grund });
+    return { benutzer_id, kontext: { art: 'verein', id: kontext.id }, recht: schluessel, ...neu };
+  });
+}
+
+export async function adminRechtEntziehen(ctx, db, { benutzer_id, kontext, schluessel, grund }) {
+  const k = konsolenCtx(ctx);
+  if (!grund?.trim()) throw fehler(400, 'Der Grund fehlt', 'ungueltige_anfrage');
+  if (kontext.art === 'verband') {
+    const amt = (await daten.rollenImVerband(db, kontext.id)).find((r) => r.benutzer_id === benutzer_id && r.rolle === schluessel && !r.stellvertreter_von);
+    if (!amt) throw nichtGefundenFehler();
+    return verbandsrolleEntziehen(k, db, { verband_id: kontext.id, id: amt.id, grund });
+  }
+  return inTransaktion(db, async (c) => {
+    if (!await daten.funktionEntziehen(c, { benutzerId: benutzer_id, vereinId: kontext.id, schluessel, von: ctx.benutzer.id, jetzt: ctx.jetzt })) throw nichtGefundenFehler();
+    await audit.schreiben(ctx, c, { aktion: 'recht_entzogen', objekt_art: 'benutzer', objekt_id: benutzer_id, alt: { recht: schluessel, verein_id: kontext.id }, grund });
+    return { benutzer_id, kontext: { art: 'verein', id: kontext.id }, recht: schluessel, entzogen: true };
+  });
 }

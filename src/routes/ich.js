@@ -18,7 +18,7 @@ export default async function ichRoutes(app) {
   }
 
   app.get('/ich', async (req) => {
-    const claims = await pruefeBearer(app, req, { erlaubeMussPasswort: true });
+    const claims = await pruefeBearer(app, req, { erlaubeMussPasswort: true, erlaubeAnsicht: true });
     const u = await lade(claims.sub);
     const anw = (await pool.query('select scopes from anwendungen where schluessel = $1', [claims.azp || claims.aud])).rows[0] || { scopes: [] };
     const { vereine } = await ladeBenutzerObjekt(pool, u.id, anw, claims.verein_id);

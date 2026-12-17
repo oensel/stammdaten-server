@@ -2,7 +2,7 @@ import { inTransaktion } from '../../db.js';
 import { fehler, nichtGefundenFehler } from '../../errors.js';
 import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
-import { listenbereich, rollentraeger, verlange, verlangeAuf } from '../rechte/dienst.js';
+import { konsolenCtx, listenbereich, rollentraeger, verlange, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 // DB-Invariante → fachlicher Fehler (AD-4)
@@ -194,3 +194,23 @@ export const vereineOhneKreis = (_ctx, db) => daten.vereineOhneKreis(db);
 export const vereineImTeilbaum = (_ctx, db, { verband_id }) => daten.vereineImTeilbaum(db, verband_id);
 
 export const verbandFuer = (_ctx, db, { id }) => daten.verbandLesen(db, id);
+
+// ---- Super-Admin-Konsole (module/admin) ----
+const abschnitt = ({ limit = 50, offset = 0, suche = null, ids = null }) => ({ limit, offset, suche, ids });
+export async function adminVereineLesen(ctx, db, p = {}) {
+  konsolenCtx(ctx);
+  return daten.adminVereine(db, abschnitt(p));
+}
+export async function adminVerbaendeLesen(ctx, db, p = {}) {
+  konsolenCtx(ctx);
+  return daten.adminVerbaende(db, abschnitt(p));
+}
+export async function adminVereineZaehlen(ctx, db) {
+  konsolenCtx(ctx);
+  return daten.vereineZaehlen(db);
+}
+/** Oberster Verband (Dachverband): Empfänger der Plattformabrechnung. */
+export async function adminWurzelverband(ctx, db) {
+  konsolenCtx(ctx);
+  return (await daten.wurzelVerband(db)) ?? null;
+}

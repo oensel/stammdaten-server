@@ -318,7 +318,7 @@ export async function registrierungStarten(ctx, db, { anwendung, benutzername, p
   if (registrierungen.size >= REG_MAX) throw zuVieleFehler('Zu viele offene Registrierungen – bitte später erneut');
   pruefeNeuesPasswort(passwort, benutzername);
   const anw = await daten.anwendungLesen(db, anwendung);
-  if (!anw || anw.aktiv === false) throw nichtGefundenFehler('Anwendung unbekannt');
+  if (!anw || anw.aktiv === false || NUR_SUPER_ADMIN.has(anw.schluessel ?? anwendung)) throw nichtGefundenFehler('Anwendung unbekannt');
   if (await daten.kontoFuerAnmeldung(db, { kennung: benutzername.trim(), jetzt: ctx.jetzt })) throw konfliktFehler('Benutzername schon vergeben', 'schon_vorhanden');
   const auftrag = neuesToken();
   registrierungen.set(sha256(auftrag), { anwendung, benutzername: benutzername.trim(), hash: await geheimnisHashen(passwort), bis: jetzt + REG_MS });
@@ -512,6 +512,9 @@ export const umschalterLesen = (_ctx, db) => daten.umschalterLesen(db);
 export const PRUEFER_PIN_RE = /^\d{4,8}$/;
 const CODE_MS = 60_000;
 
+/** Anwendungen nur für Super-Admins: kein Anmelde-Code für andere Konten, keine Registrierung darüber. */
+const NUR_SUPER_ADMIN = new Set(['stammdaten-konsole']);
+
 /** Rücksprung-Adresse: genau eine der eingetragenen `redirect_uris` der App (kein Präfix, keine Muster). */
 async function appFuerRuecksprung(db, { client, redirect_uri }) {
   const a = await daten.anwendungFuerAnmeldung(db, client);
@@ -533,8 +536,10 @@ export async function anmeldeClientLesen(ctx, db, { client, redirect_uri }) {
 export async function anmeldeCodeErzeugen(ctx, db, { client, redirect_uri, code_challenge = null }, konten) {
   if (!ctx.benutzer.sid || ctx.rechte.geraet) throw verbotenFehler('Nur aus einer Anmeldung mit Passwort', 'nur_sitzung');
   const a = await appFuerRuecksprung(db, { client, redirect_uri });
+  if (NUR_SUPER_ADMIN.has(a.schluessel) && !ctx.rechte.super_admin) throw verbotenFehler('Diese Oberfläche ist nur für Super-Admins', 'nur_super_admin');
   const konto = await konten.kontoLizenzen(db, ctx.benutzer.id, ctx.jetzt);
-  if (konto.lizenzen.includes('kyu_pruefer') && !konto.pinGesetzt) throw konfliktFehler('Bitte zuerst eine Prüfer-PIN festlegen', 'pin_pflicht');
+  // Apps ohne Lizenzauslieferung (lizenz_arten = leer, z. B. die Stammdaten-Konsole) brauchen keine Prüfer-PIN
+  if (a.lizenz_arten?.length !== 0 && konto.lizenzen.includes('kyu_pruefer') && !konto.pinGesetzt) throw konfliktFehler('Bitte zuerst eine Prüfer-PIN festlegen', 'pin_pflicht');
   const code = neuesToken();
   await daten.codesAufraeumen(db, ctx.jetzt);
   await daten.codeAnlegen(db, {
@@ -607,4 +612,84 @@ export async function dokumeImportStand(ctx, db, { verein_id }) {
   await verlangeAuf(ctx, db, 'mitglieder:LESEN', importZiel(verein_id));
   const am = await org.dokumeImportStand(ctx, db, { verein_id });
   return { dokume_import_am: am ? new Date(am).toISOString() : null };
+}
+
+// ---- Super-Admin-Konsole (module/admin): Benutzer, Super-Admins, Anwendungen je Verein ----
+const namenVon = (b) => [b.vorname, b.nachname].filter(Boolean).join(' ') || b.benutzername;
+const adminSicht = (b, z = []) => ({
+  id: b.id, benutzername: b.benutzername, name: namenVon(b), email: b.email, aktiv: b.aktiv, super_admin: b.ist_super_admin, zwei_faktor: b.zwei_faktor,
+  zuletzt_angemeldet: b.letzte_anmeldung_am, erstellt_am: b.erstellt_am, zugehoerigkeiten: z.map((x) => ({ verein_id: x.verein_id, rolle: x.rolle })),
+});
+
+/** Benutzer mit freigegebenen Vereinszugehörigkeiten; `ids` begrenzt auf bestimmte Benutzer. */
+export async function adminBenutzerLesen(ctx, db, { suche = null, ids = null, limit = 50, offset = 0 }) {
+  nurSuperAdmin(ctx);
+  const { eintraege, gesamt } = await daten.adminBenutzer(db, { suche, ids, limit, offset });
+  const z = eintraege.length ? await daten.adminZugehoerigkeiten(db, eintraege.map((b) => b.id)) : [];
+  return { eintraege: eintraege.map((b) => adminSicht(b, z.filter((x) => x.benutzer_id === b.id))), gesamt };
+}
+export const adminAdminsJeVerein = async (ctx, db, { verein_ids }) => {
+  nurSuperAdmin(ctx);
+  return verein_ids.length ? (await daten.adminsJeVerein(db, verein_ids)).map((a) => ({ verein_id: a.verein_id, id: a.benutzer_id, name: namenVon(a) })) : [];
+};
+export async function adminZaehlen(ctx, db) {
+  nurSuperAdmin(ctx);
+  return { benutzer: await daten.benutzerZaehlen(db), einladungen_offen: await daten.offeneEinladungen(db, ctx.jetzt) };
+}
+/** Registrierte (aktive) Anwendungen je Verein: [{ verein_id, schluessel }]; ohne verein_ids alle. */
+export async function adminAnwendungenJeVerein(ctx, db, { verein_ids = null }) {
+  nurSuperAdmin(ctx);
+  return daten.anwendungenJeVerein(db, verein_ids);
+}
+export async function adminBenutzerNamen(ctx, db, { ids }) {
+  nurSuperAdmin(ctx);
+  return new Map((ids.length ? await daten.benutzerNamen(db, ids) : []).map((b) => [b.id, namenVon(b)]));
+}
+
+export async function superAdminsLesen(ctx, db) {
+  nurSuperAdmin(ctx);
+  const liste = await daten.superAdmins(db);
+  return { eintraege: liste.map((b) => adminSicht(b)), gesamt: liste.length };
+}
+
+/** Ernennen: der Aufrufer (Modul admin) hat die Sitzung auf den zweiten Faktor geprüft. */
+export const superAdminErnennen = (ctx, db, { benutzer_id, grund }) => inTransaktion(db, async (c) => {
+  nurSuperAdmin(ctx);
+  if (!grund?.trim()) throw ungueltigFehler('Der Grund fehlt');
+  await daten.superAdminsSperren(c);
+  const b = await daten.benutzerFuerAdmin(c, benutzer_id);
+  if (!b || !b.aktiv) throw nichtGefundenFehler('Benutzer nicht gefunden');
+  if (b.ist_super_admin) throw konfliktFehler('Der Benutzer ist schon Super-Admin', 'schon_super_admin');
+  await daten.superAdminSetzen(c, { id: benutzer_id, wert: true, von: ctx.benutzer.id });
+  await audit.schreiben(ctx, c, { aktion: 'super_admin_ernannt', objekt_art: 'benutzer', objekt_id: benutzer_id, alt: { super_admin: false }, neu: { super_admin: true }, grund });
+  return adminSicht({ ...b, ist_super_admin: true });
+});
+
+/** Der letzte Super-Admin bleibt (409); sich selbst entzieht man nur, wenn noch ein weiterer aktiver existiert. */
+export const superAdminEntziehen = (ctx, db, { benutzer_id, grund }) => inTransaktion(db, async (c) => {
+  nurSuperAdmin(ctx);
+  if (!grund?.trim()) throw ungueltigFehler('Der Grund fehlt');
+  // Sich selbst entzieht niemand das Recht: das erledigt immer ein anderer Super-Admin
+  if (benutzer_id === ctx.benutzer.id) throw konfliktFehler('Das eigene Super-Admin-Recht kann nicht entzogen werden', 'selbst_entziehen');
+  const alle = await daten.superAdminsSperren(c);
+  const b = await daten.benutzerFuerAdmin(c, benutzer_id);
+  if (!b || !b.ist_super_admin) throw nichtGefundenFehler('Benutzer ist kein Super-Admin');
+  if (!alle.some((x) => x.id !== benutzer_id && x.aktiv)) throw konfliktFehler('Der letzte Super-Admin kann nicht entzogen werden', 'letzter_super_admin');
+  await daten.superAdminSetzen(c, { id: benutzer_id, wert: false, von: ctx.benutzer.id });
+  await audit.schreiben(ctx, c, { aktion: 'super_admin_entzogen', objekt_art: 'benutzer', objekt_id: benutzer_id, alt: { super_admin: true }, neu: { super_admin: false }, grund });
+  return adminSicht({ ...b, ist_super_admin: false });
+});
+
+/** Ziel der Ansicht als Benutzer: aktives Konto, kein Super-Admin. */
+export async function ansichtZielPruefen(ctx, db, { benutzer_id }) {
+  nurSuperAdmin(ctx);
+  const { eintraege } = await daten.adminBenutzer(db, { suche: null, ids: [benutzer_id], limit: 1, offset: 0 });
+  const b = eintraege[0];
+  if (!b || !b.aktiv) throw nichtGefundenFehler('Benutzer nicht gefunden');
+  if (b.ist_super_admin) throw verbotenFehler('Super-Admins lassen sich nicht ansehen', 'konto_geschuetzt');
+  return adminSicht(b);
+}
+export async function anwendungsAdresse(ctx, db, { schluessel }) {
+  nurSuperAdmin(ctx);
+  return (await daten.anwendungLesen(db, schluessel)) ?? null;
 }

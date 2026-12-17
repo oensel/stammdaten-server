@@ -40,6 +40,7 @@ export function konfigurationLaden(overrides = {}) {
     nurDokumeRegistrierung: process.env.NUR_DOKUME_REGISTRIERUNG !== 'false',
     // Pflicht für Super-Admins; in production nicht abschaltbar (Story 2.9, NFR-16)
     zweiFaktorPflicht: prod || env('ZWEI_FAKTOR_PFLICHT', 'false') === 'true',
+    // Vorläufiges Preismodell der Plattform: Cent je registrierter Anwendung, Verein und Monat (Super-Admin-Konsole, Abrechnung)
     cookieSecure: env('COOKIE_SECURE', 'false') !== 'false',
     cookieName: 'sd_refresh',
     // Back-Channel-Logout: Wartezeit vor jedem der 3 Versuche (ms)
