@@ -75,7 +75,7 @@ export const anmeldeseite = `<!DOCTYPE html>
 </head>
 <body>
 <section class="buehne" id="buehne">
-  <a class="hp-logo" href="/"><img src="/portal/gi-hell.png" alt=""><span><b>HAJIME PRO</b><small>your Judo Software</small></span></a>
+  <a class="hp-logo" href="/"><img id="buehneLogo" src="/portal/gi-hell.png" alt=""><span><b>HAJIME PRO</b><small id="buehneZeile">your Judo Software</small></span></a>
   <div>
     <h2>Ein Konto für alles, was dein Verein im Judo braucht.</h2>
     <p>Verwaltung und Finanzen, Turniere und Events, Training und Prüfungen: Mit einem Hajime-Pro-Konto verlierst du nie den Überblick. Unser Ziel: komplizierte Abläufe einfach machen.</p>
@@ -166,6 +166,13 @@ export const anmeldeseite = `<!DOCTYPE html>
     $('logoHell').src = '/anmelden/logo/stammdaten-konsole.png'; $('logoDunkel').srcset = '/anmelden/logo/stammdaten-konsole-dunkel.png';
     document.body.classList.add('konsole'); document.title = 'Anmelden – Stammdaten-Konsole';
     for (const id of ['reiter', 'vergessen']) $(id).style.display = 'none';
+  }
+  // Je App ihr Logo und ihre Zeile unter HAJIME PRO; der Schriftzug bleibt für alle gleich
+  const APP_MARKE = { 'dojo-master-pro': 'Verwaltung & Finanzen', 'hajime-pro': 'Turniere & Events', 'kyu-manager-pro': 'Training & Prüfung' };
+  if (APP_MARKE[client]) {
+    $('buehneLogo').src = '/anmelden/logo/' + client + '-dunkel.png'; $('buehneZeile').textContent = APP_MARKE[client];
+    $('logoHell').src = '/anmelden/logo/' + client + '.png'; $('logoDunkel').srcset = '/anmelden/logo/' + client + '-dunkel.png';
+    $('untertitel').textContent = APP_MARKE[client];
   }
   let accessToken = null; let passwortImSpeicher = null; let dokume = null;
 
