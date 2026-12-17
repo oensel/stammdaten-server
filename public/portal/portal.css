@@ -5,11 +5,11 @@ body { margin: 0; font-family: Roboto, "Segoe UI", system-ui, sans-serif; color:
 button { font: inherit; cursor: pointer; }
 [hidden] { display: none !important; }
 .leise { color: var(--grau); }
-.logo { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; }
-.logo img { height: 34px; }
+.logo { display: flex; align-items: center; gap: 10px; text-decoration: none; color: #fff; }
+.logo img { height: 40px; width: auto; }
 .logo .wort { display: flex; flex-direction: column; line-height: 1; }
-.logo .wort b { font-size: 18px; font-weight: 900; letter-spacing: .03em; }
-.logo .wort span { margin-top: 3px; font-size: 8.5px; font-weight: 600; letter-spacing: .25em; text-transform: uppercase; }
+.logo .wort b { font-size: 20px; font-weight: 900; letter-spacing: .03em; }
+.logo .wort span { margin-top: 5px; font-size: 9px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
 .kopf { background: var(--navy); color: #fff; padding: 10px 28px; display: flex; align-items: center; gap: 20px; border-bottom: 3px solid var(--rot); flex-wrap: wrap; }
 .kopf nav { display: flex; gap: 4px; margin-left: 18px; }
 .kopf nav a { color: #cbd5e1; padding: 8px 12px; border-radius: 4px; font-weight: 600; text-decoration: none; }

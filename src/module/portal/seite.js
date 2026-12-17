@@ -26,7 +26,7 @@ export const portalseite = `<!DOCTYPE html>
 </head>
 <body>
 <header class="kopf" id="kopf" hidden>
-  <a class="logo klein hell" href="/portal#/dashboard"><img src="/portal/gi-hell.png" alt=""><span class="wort"><b>HAJIME PRO</b><span>your Judo Software</span></span></a>
+  <a class="logo hell" href="/portal#/dashboard"><img src="/portal/gi-hell.png" alt=""><span class="wort"><b>HAJIME PRO</b><span>your Judo Software</span></span></a>
   <nav id="nav"></nav>
   <div class="verein"><label for="vereinWahl">Verein</label> <select id="vereinWahl"></select>
     <button type="button" class="abmelden" id="abmelden">Abmelden</button></div>
