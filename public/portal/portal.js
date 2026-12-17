@@ -115,8 +115,14 @@ function dashboard() {
   ].join('');
   const kachel = (m) => {
     const b = MODULE[m.schluessel]; const url = sichereUrl(m.url);
-    const kopf = `<header><span class="bild ${b.klasse}">${b.kurz}</span><h3>${esc(m.name)}</h3>${m.gebucht && url ? `<a href="${esc(url)}">Öffnen →</a>` : ''}</header>`;
-    if (m.gebucht) return `<section class="kachel">${kopf}<ul>${b.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`;
+    // Der Pfeil öffnet die App im neuen Tab; die Anmeldung dort läuft über dasselbe SSO-Cookie
+    const pfeil = m.gebucht && url ? `<a class="pfeil" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(m.name)} im neuen Tab öffnen" aria-label="${esc(m.name)} öffnen">→</a>` : '';
+    const kopf = `<header><span class="bild ${b.klasse}">${b.kurz}</span><h3>${esc(m.name)}</h3>${pfeil}</header>`;
+    if (m.gebucht) {
+      const daten = (m.daten ?? []).map((k) => `<div class="wert"><b>${esc(k.wert)}</b><span>${esc(k.titel)}${k.cent ? ` · ${euro(k.cent)}` : ''}</span></div>`).join('');
+      return `<section class="kachel">${kopf}${daten ? `<div class="werte">${daten}</div>` : ''}
+        <ul>${b.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`;
+    }
     return `<section class="kachel gesperrt">${kopf}<div class="gesperrt-inhalt">${esc(m.name)} ist für deinen Verein nicht gebucht.
       ${admin ? `<a class="knopf" href="#/module">Hinzubuchen · ${euro(m.preis_cent)}/Monat</a>` : '<span class="klein">Frag deinen Vereins-Admin.</span>'}</div></section>`;
   };

@@ -104,14 +104,15 @@ export async function appBauen(overrides = {}) {
     return readFile(path.join(ADMIN_ORDNER, unterordner, req.params.datei));
   };
   app.get('/admin/:datei', adminAsset(ADMIN_DATEIEN, ''));
-  // Portal auf hajime-pro.de (Dashboard und Modulwahl); die Startseite ist das Portal, die Konsole erreicht man nur über /admin
+  // Portal unter hajime-pro.de/portal (Dashboard und Modulwahl); die Startseite von hajime-pro.de bleibt die Landing-Page von Hajime Pro.
+  // Wer den Stammdaten-Server direkt aufruft, landet im Portal; die Konsole erreicht man nur über /admin.
   const portal = async (req, reply) => {
     reply.header('Content-Type', 'text/html; charset=utf-8');
     reply.header('Content-Security-Policy', PORTAL_CSP);
     reply.header('X-Frame-Options', 'DENY');
     return portalseite;
   };
-  app.get('/', portal);
+  app.get('/', async (req, reply) => reply.redirect('/portal'));
   app.get('/portal', portal);
   app.get('/portal/:datei', async (req, reply) => {
     const typ = Object.hasOwn(PORTAL_DATEIEN, req.params.datei) ? PORTAL_DATEIEN[req.params.datei] : null;

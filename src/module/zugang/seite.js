@@ -157,7 +157,7 @@ export const anmeldeseite = `<!DOCTYPE html>
   const challenge = p.get('code_challenge') || '';
   const modus = p.get('modus') || 'anmelden'; // anmelden | registrieren | pin
   const qrToken = p.get('token') || '';
-  // Eine Maske für alle Apps im Hajime-Pro-Design (hajime-pro.de, kyu., dojo., turnier.); ohne App geht es ins Portal (Dashboard)
+  // Eine Maske für alle Apps im Hajime-Pro-Design (hajime-pro.de, kyu., dojo.); ohne App geht es ins Portal (Dashboard)
   if (!client) { location.replace('/portal'); return; }
   // Stammdaten-Konsole: nur Super-Admins (der Server stellt anderen keinen Code aus); darum ohne Registrierung und ohne Passwort vergessen über DokuMe
   const nurSuperAdmin = client === 'stammdaten-konsole';

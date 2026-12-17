@@ -18,13 +18,14 @@ beforeAll(async () => {
 afterAll(() => t.schliessen());
 
 describe('Seiten', () => {
-  it('Startseite und /portal liefern das Portal, die Anmeldeseite trägt Hajime Pro', async () => {
-    for (const url of ['/', '/portal']) {
-      const r = await t.app.inject({ method: 'GET', url });
-      expect(r.statusCode).toBe(200);
-      expect(r.body).toContain('/portal/portal.js');
-      expect(r.headers['content-security-policy']).toContain("script-src 'self'");
-    }
+  it('/portal liefert das Portal, / leitet dorthin, die Anmeldeseite trägt Hajime Pro', async () => {
+    const r = await t.app.inject({ method: 'GET', url: '/portal' });
+    expect(r.statusCode).toBe(200);
+    expect(r.body).toContain('/portal/portal.js');
+    expect(r.headers['content-security-policy']).toContain("script-src 'self'");
+    const s = await t.app.inject({ method: 'GET', url: '/' });
+    expect(s.statusCode).toBe(302);
+    expect(s.headers.location).toBe('/portal');
     expect((await t.app.inject({ method: 'GET', url: '/portal/portal.js' })).statusCode).toBe(200);
     expect((await t.app.inject({ method: 'GET', url: '/portal/gi-hell.png' })).headers['content-type']).toBe('image/png');
     expect((await t.app.inject({ method: 'GET', url: '/portal/geheim.txt' })).statusCode).toBe(404);
@@ -76,5 +77,20 @@ describe('Modulbuchung', () => {
 
     const u = await P('GET', '/portal', undefined, tok, jc);
     expect(u.body.module.filter((m) => m.gebucht).map((m) => m.schluessel)).toEqual(['kyu-manager-pro']);
+
+    // Kacheln: nur gebuchte Module tragen Daten; der Admin sieht Trainingsgruppen und Prüfungen
+    const kyu = u.body.module.find((m) => m.schluessel === 'kyu-manager-pro');
+    expect(kyu.daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Trainingsgruppen', 'Anstehende Prüfungen']));
+    for (const k of kyu.daten) expect(k.wert).toEqual(expect.any(Number));
+    expect(u.body.module.find((m) => m.schluessel === 'dojo-master-pro').daten).toEqual([]);
+
+    // Ein normales Mitglied sieht keine Forderungen und Anträge des Vereins
+    await P('PUT', '/portal/module', { module: ['dojo-master-pro', 'kyu-manager-pro'], bestaetigt: true }, tok, jc);
+    const m = await P('GET', '/portal', undefined, await token('schueler1'), jc);
+    const titel = m.body.module.find((x) => x.schluessel === 'dojo-master-pro').daten.map((k) => k.titel);
+    expect(titel).not.toContain('Offene Forderungen');
+    expect(titel).not.toContain('Offene Aufnahmeanträge');
+    const a = await P('GET', '/portal', undefined, tok, jc);
+    expect(a.body.module.find((x) => x.schluessel === 'dojo-master-pro').daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Mitglieder', 'Offene Forderungen']));
   });
 });
