@@ -67,10 +67,10 @@ try {
 
   await db.query('begin');
 
-  await test('Seed: vier Anwendungen (mit Migrationen), vier Rechte', async () => {
+  await test('Seed: sechs Anwendungen (mit Migrationen, inkl. Admin-Konsole und Portal), vier Rechte', async () => {
     const { rows: [r] } = await db.query(
       `select (select count(*) from anwendungen)::int a, (select count(*) from rechte)::int r`);
-    assert.deepEqual(r, { a: 4, r: 4 });
+    assert.deepEqual(r, { a: 6, r: 4 });
   });
 
   await test('client_scopes muss Teilmenge von scopes sein', () => wirdAbgelehnt(db,

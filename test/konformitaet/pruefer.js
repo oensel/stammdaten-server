@@ -8,10 +8,12 @@ export const PFEILE = {
   lehrgaenge: ['rechte', 'finanzen', 'lizenzen', 'judopass', 'organisation'], kalender: ['rechte', 'finanzen', 'lizenzen'],
   judopass: ['rechte', 'finanzen', 'lizenzen'], abgleich: ['personen', 'graduierung', 'lizenzen'],
   benachrichtigung: [], audit: [], dokume: [],
+  admin: ['zugang', 'organisation', 'personen', 'rechte', 'finanzen', 'lizenzen', 'graduierung'] /* Super-Admin-Konsole: orchestriert nur über die Dienste der Fachmodule */,
+  portal: ['zugang', 'organisation', 'personen', 'rechte', 'finanzen', 'graduierung'] /* Portal hajime-pro.de: Dashboard und Modulbuchung nur über die Dienste der Fachmodule */,
 };
 const BLATT = ['benachrichtigung', 'audit'];
 const PIPELINE = ['zugang', 'rechte', 'lizenzen'];
-const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'graduierung', 'benachrichtigung'];
+const WORKER = ['finanzen', 'lehrgaenge', 'personen', 'lizenzen', 'graduierung', 'benachrichtigung', 'admin' /* nur Lebenszeichen für den Systemstatus */];
 // Tabellennamen, die auch Spaltennamen sind; für sie gilt nur die Prüfung an Tabellenpositionen
 const MEHRDEUTIG = ['rechte'];
 const GEMEINSAM = ['src/db.js', 'src/errors.js', 'src/passwords.js'] /* reine Technik */;

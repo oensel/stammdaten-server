@@ -370,3 +370,31 @@ export const mitgliedAusAppSetzen = (db, { id, f, jetzt }) => db.query(
 /** Aktives (nicht gelöschtes, nicht anonymisiertes) Mitglied im Verein? */
 export const mitgliedAktivImVerein = async (db, { mitgliedId, vereinId }) => !!(await db.query(
   'select 1 from mitglieder where id = $1 and verein_id = $2 and geloescht_am is null and anonymisiert_am is null', [mitgliedId, vereinId])).rows[0];
+
+// ---- Super-Admin-Konsole ----
+const muster = (suche) => (suche ? `%${suche.replace(/[%_\\]/g, '\\$&')}%` : null);
+const ADMIN_PERSON = `id, vorname, nachname, geburtsdatum, geschlecht, nationalitaet, strasse, plz, ort, land, email, telefon, heimatverein_id, benutzer_id, zusammengefuehrt_in, aenderungs_nr`;
+export const adminPersonen = async (db, { suche, ids, limit, offset }) => {
+  const wo = `geloescht_am is null and ($1::text is null or vorname ilike $1 or nachname ilike $1 or (vorname || ' ' || nachname) ilike $1 or email ilike $1 or ort ilike $1) and ($2::uuid[] is null or id = any($2))`;
+  const p = [muster(suche), ids];
+  const gesamt = (await db.query(`select count(*)::int as n from personen where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(`select ${ADMIN_PERSON} from personen where ${wo} order by lower(nachname), lower(vorname), id limit $3 offset $4`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};
+export const adminPersonAendern = (db, p) => eine(db,
+  `update personen set vorname = $2, nachname = $3, geburtsdatum = $4, geschlecht = $5, nationalitaet = $6, strasse = $7, plz = $8, ort = $9, land = $10, email = $11, telefon = $12, geaendert_von = $13
+    where id = $1 returning ${ADMIN_PERSON}`,
+  [p.id, p.vorname, p.nachname, p.geburtsdatum, p.geschlecht, p.nationalitaet, p.strasse, p.plz, p.ort, p.land, p.email, p.telefon, p.von]);
+export const adminPersonenZaehlen = async (db) => (await db.query('select count(*)::int as n from personen where geloescht_am is null and zusammengefuehrt_in is null')).rows[0].n;
+export const adminMitgliederJeVerein = async (db, vereinIds) => (await db.query(
+  `select verein_id, count(*)::int as n from mitglieder where verein_id = any($1::uuid[]) and geloescht_am is null and status <> 'ausgetreten' group by verein_id`, [vereinIds])).rows;
+export const adminPersonenImVerein = async (db, vereinId) => (await db.query(
+  `select distinct person_id from mitglieder where verein_id = $1 and geloescht_am is null and status <> 'ausgetreten' and person_id is not null`, [vereinId])).rows.map((r) => r.person_id);
+export const adminOffeneDubletten = async (db) => (await db.query(`select count(*)::int as n from aufgaben where art = 'person_zusammenfuehren' and status = 'offen'`)).rows[0].n;
+export const adminGruppen = async (db, { suche, ids, limit, offset }) => {
+  const wo = `geloescht_am is null and ($1::text is null or name ilike $1) and ($2::uuid[] is null or id = any($2))`;
+  const p = [muster(suche), ids];
+  const gesamt = (await db.query(`select count(*)::int as n from gruppen where ${wo}`, p)).rows[0].n;
+  const eintraege = (await db.query(`select ${GRUPPE} from gruppen where ${wo} order by lower(name), id limit $3 offset $4`, [...p, limit, offset])).rows;
+  return { eintraege, gesamt };
+};

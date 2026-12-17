@@ -35,3 +35,8 @@ export function scopeFuer(recht) {
   if (Object.hasOwn(LESEN_SCHREIBEN, name)) return LESEN_SCHREIBEN[name][operation === 'LESEN' ? 0 : 1];
   return null;
 }
+
+/** Alle Scopes, die ein Recht verlangen kann; die Super-Admin-Konsole ist keine App mit Obergrenze. */
+export const ALLE_RECHTE_SCOPES = Object.freeze([...new Set([
+  ...Object.values(JE_RECHT), ...Object.values(LESEN_SCHREIBEN).flat(), 'rechte:verwalten', 'gruppen:lesen', 'gruppen:schreiben', 'mitglieder:kontakt', 'mitglieder:schreiben', 'mitglieder:lesen',
+])]);

@@ -1,6 +1,6 @@
 // Anfrage-Pipeline für /v2 (AD-2, AD-9): Token → Kontext → ctx → genau ein Dienst; Fehler als Problem-JSON.
-import { aufMitgliedsrolle, ausstellenFuerCode, kontoAktiv, ladeKontoLizenzen, ladePrueferImVerein, ladeAnwendung, lernzugangMitglieder, lernzugangPersonZugriff, lernzugangSitzung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
-import { ungueltigFehler, fehlerBehandeln, fehler, nichtGefundenFehler } from '../errors.js';
+import { ausstellenAnsichtAls, sitzungHatMfa, aufMitgliedsrolle, ausstellenFuerCode, kontoAktiv, ladeKontoLizenzen, ladePrueferImVerein, ladeAnwendung, lernzugangMitglieder, lernzugangPersonZugriff, lernzugangSitzung, ladeAnwendungsKontext, ladeBenutzerFuerKontext, ladeKontext, ladeVerbandskontext, ladeVereinsAdmins, pruefeBearer, verbraucheEinladungen, widerrufeAlle, zugehoerigkeitZuMitglied } from '../auth.js';
+import { ungueltigFehler, fehlerBehandeln, fehler, nichtGefundenFehler, verbotenFehler } from '../errors.js';
 import { wirksameScopes } from '../scopes.js';
 import { ladeQuellen, ladeVerbandsrollen } from '../module/rechte/dienst.js';
 import { baueCtx, systemCtx } from './ctx.js';
@@ -24,7 +24,7 @@ export function v2Fehler(err, req, reply) {
 
 async function ladeCtx(app, req) {
   const jetzt = app.cfg.uhr();
-  const claims = await pruefeBearer(app, req);
+  const claims = await pruefeBearer(app, req, { erlaubeAnsicht: true }); // die /v2-Routen sperren Konto-Funktionen selbst (ohneAnsicht)
   const gewaehlt = req.headers['x-verein']?.toLowerCase();
   if (gewaehlt !== undefined && !UUID.test(gewaehlt)) throw ungueltigFehler('X-Verein ist keine gültige ID');
   // Geräte-Tokens sind an ihren Verein gebunden
@@ -39,6 +39,8 @@ async function ladeCtx(app, req) {
   // Lernzugang (Konto ohne Passwort, nur per Link): keine Personenakten über Zugriffe (Adresse, Telefon …), siehe personen/dienst.js zieleFuer
   const lernzugang = !!benutzer.lernzugang;
   const basis = { benutzer: Object.freeze({ id: benutzer.id, person_id: benutzer.person_id ?? null, sid: claims.geraet_id ? null : (claims.sid ?? null) }), anwendung: anwendung.schluessel, jetzt };
+  // Ansicht als Benutzer (RFC 8693): der Super-Admin handelt im Namen von benutzer; das Audit hält ihn fest (ctx.rechte.vertreten_durch)
+  const vertreten_durch = claims.act?.sub ?? null;
   const vereinId = gewaehlt || claims.verein_id;
   // FR-15: genau ein Kontext. Verbandsrollen wirken nur im Kontext ihres Verbands, Vereinsrechte nur im Verein.
   if (!gewaehlt && claims.kontext?.art === 'verband') {
@@ -48,13 +50,13 @@ async function ladeCtx(app, req) {
     const kontext = Object.freeze({ art: 'verband', id: claims.kontext.id });
     const quellen = await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, verbandsrollen, lizenzquellen: await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) });
     return baueCtx({ ...basis, kontext, rechte: {
-      app_scopes, unbestaetigt, quellen, verbandsrollen, eigener_rang: benutzer.eigener_rang ?? null, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
+      vertreten_durch, app_scopes, unbestaetigt, quellen, verbandsrollen, eigener_rang: benutzer.eigener_rang ?? null, stellvertreter: verbandsrollen.some((r) => r.stellvertreter_von), super_admin: benutzer.ist_super_admin,
       scopes: benutzer.ist_super_admin ? wirksameScopes({ superAdmin: true }, anwendung.scopes) : [],
     } });
   }
   if (!vereinId) {
     const superAdmin = benutzer.ist_super_admin;
-    return baueCtx({ ...basis, rechte: { app_scopes, geraet, unbestaetigt, lernzugang, super_admin: superAdmin, scopes: superAdmin ? wirksameScopes({ superAdmin }, anwendung.scopes) : [] } });
+    return baueCtx({ ...basis, rechte: { vertreten_durch, app_scopes, geraet, unbestaetigt, lernzugang, super_admin: superAdmin, scopes: superAdmin ? wirksameScopes({ superAdmin }, anwendung.scopes) : [] } });
   }
   let k;
   try {
@@ -67,7 +69,7 @@ async function ladeCtx(app, req) {
   return baueCtx({
     ...basis, kontext,
     rechte: {
-      app_scopes, geraet, unbestaetigt, lernzugang, eigener_rang: benutzer.eigener_rang ?? null,
+      vertreten_durch, app_scopes, geraet, unbestaetigt, lernzugang, eigener_rang: benutzer.eigener_rang ?? null,
       quellen: await ladeQuellen(null, app.pool, { kontext, benutzerId: benutzer.id, jetzt, rolle: k.rolle, rechte: k.rechte, lizenzquellen: geraet ? [] : await lizenz.lizenzquellen(null, app.pool, { personId: benutzer.person_id, jetzt }) }),
       rolle: k.rolle, rechte: k.rechte, super_admin: k.super_admin,
       scopes: wirksameScopes({ rolle: k.rolle, rechte: k.rechte, superAdmin: k.super_admin }, anwendung.scopes),
@@ -103,6 +105,8 @@ export async function registriereV2(app, definiere) {
         const { anw, vereine } = await ladeAnwendungsKontext(app, req);
         req.ctx = baueCtx({ benutzer: null, kontext: null, anwendung: anw.schluessel, jetzt: app.cfg.uhr(), rechte: { app_scopes: anw.client_scopes, anwendung_vereine: vereine, lizenz_arten: anw.lizenz_arten } });
       } else req.ctx = cfgRoute.oeffentlich ? systemCtx('oeffentlich', { jetzt: app.cfg.uhr() }) : await ladeCtx(app, req);
+      // Ansicht als Benutzer (act.sub): Konto-, Sicherheits- und Admin-Routen sind für so ein Token gesperrt
+      if (cfgRoute.ohneAnsicht && req.ctx.rechte.vertreten_durch) throw verbotenFehler('Mit einer Ansicht als Benutzer nicht erlaubt', 'ansicht_als_nicht_erlaubt');
     });
     // Review 24: IDs sind kleingeschrieben, Großbuchstaben in einer UUID sind dieselbe ID (sonst 404 bzw. Vergleich verfehlt)
     scope.addHook('preValidation', async (req) => {
@@ -110,10 +114,10 @@ export async function registriereV2(app, definiere) {
         if (teil && typeof teil === 'object' && !Buffer.isBuffer(teil)) for (const [k, v] of Object.entries(teil)) if (typeof v === 'string' && /(^|_)id$/.test(k) && UUID.test(v)) teil[k] = v.toLowerCase();
       }
     });
-    definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, anwendung = false, bodyLimit, handler }) => scope.route({
-      method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich, anwendung },
+    definiere(({ method, url, schema, status = 200, ifMatch = false, oeffentlich = false, anwendung = false, ohneAnsicht = false, bodyLimit, handler }) => scope.route({
+      method, url, schema, ...(bodyLimit ? { bodyLimit } : {}), config: { oeffentlich, anwendung, ohneAnsicht },
       handler: async (req, reply) => {
-        const ergebnis = await handler(req.ctx, app.pool, { params: req.params, query: req.query, body: req.body, cfg: app.cfg, konten: konten(app), fremd: fremd(app), ...(ifMatch ? { version: leseIfMatch(req) } : {}) });
+        const ergebnis = await handler(req.ctx, app.pool, { params: req.params, query: req.query, body: req.body, cfg: app.cfg, konten: konten(app), fremd: fremd(app), admin: adminBruecke(app), ...(ifMatch ? { version: leseIfMatch(req) } : {}) });
         // Web-Clients (gleiche Domain): Refresh-Token als HttpOnly-Cookie statt im Body (Lernzugang einlösen)
         if (ergebnis?.sitzungsCookie) {
           const { wert, tage } = ergebnis.sitzungsCookie;
@@ -170,4 +174,10 @@ const konten = (app) => ({
 const fremd = (app) => ({
   mitglieder: lernzugangMitglieder, personZugriff: lernzugangPersonZugriff,
   sitzung: (db, p) => lernzugangSitzung(app, db, p), mail: (m) => app.mailer.send(m),
+});
+
+/** Dienste des Moduls admin, die Token und Anmeldesitzung betreffen (Altcode src/auth.js). */
+const adminBruecke = (app) => ({
+  sitzungHatMfa: (db, a) => sitzungHatMfa(db, a),
+  ansichtAls: (db, a) => ausstellenAnsichtAls(app, db, a),
 });

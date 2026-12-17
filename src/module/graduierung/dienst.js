@@ -4,7 +4,7 @@ import * as audit from '../audit/dienst.js';
 import * as benachrichtigung from '../benachrichtigung/dienst.js';
 import { forderungenKorrigieren, forderungErzeugen } from '../finanzen/dienst.js';
 import { pflichtlehrgaengeFehlen } from '../lehrgaenge/dienst.js';
-import { darf, ladeZiel } from '../rechte/dienst.js';
+import { darf, konsolenCtx, ladeZiel } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 const tagVon = (d) => d.toISOString().slice(0, 10);
@@ -590,4 +590,10 @@ export async function appGraduierungLoeschen(ctx, db, { id, verein_id }) {
   if (!g) throw fehler(404, 'Graduierung unbekannt', 'graduierung_unbekannt');
   if (g.quelle !== ctx.anwendung) throw fehler(403, 'Diese Graduierung stammt aus einer anderen Quelle', 'fremde_quelle');
   if (!g.geloescht_am) await daten.appGradLoeschen(db, g.id, ctx.jetzt);
+}
+
+// ---- Super-Admin-Konsole (module/admin) ----
+export async function adminGraduierungenLesen(ctx, db, { suche = null, ids = null, person_ids = null, limit = 50, offset = 0 } = {}) {
+  konsolenCtx(ctx);
+  return daten.adminGraduierungen(db, { suche, ids, person_ids, limit, offset });
 }

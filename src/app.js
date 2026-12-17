@@ -27,7 +27,11 @@ import zugangV2Routen, { anmeldeseite, bruecke as zugang } from './module/zugang
 import { registriereV2 } from './pipeline/index.js';
 import { registriereBackchannel } from './backchannel.js';
 import { mailVersandErzeugen } from './mailer.js';
+import adminRouten, { ADMIN_CSP, ADMIN_DATEIEN, ADMIN_VENDOR_DATEIEN, adminseite } from './module/admin/routen.js';
+import portalRouten, { portalCsp, PORTAL_DATEIEN, portalseite } from './module/portal/routen.js';
 
+const ADMIN_ORDNER = path.resolve(import.meta.dirname, '..', 'public', 'admin');
+const PORTAL_ORDNER = path.resolve(import.meta.dirname, '..', 'public', 'portal');
 const LOGO_ORDNER = path.resolve(import.meta.dirname, '..', 'public', 'anmeldung');
 
 /** Baut die App. pool/keys können für Tests übergeben werden. */
@@ -72,18 +76,52 @@ export async function appBauen(overrides = {}) {
   // Zentrale Anmelde- und Registrierseite (docs/zentrale-anmeldung.md); Oberfläche, keine API – darum ohne /v2
   app.get('/anmelden', async (req, reply) => {
     reply.header('Content-Type', 'text/html; charset=utf-8');
-    reply.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    reply.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     reply.header('X-Frame-Options', 'DENY');
     return anmeldeseite;
   });
   // Logos der Apps für die Anmeldeseite (hell/dunkel), aus public/anmeldung; nur die bekannten Dateinamen
-  const LOGOS = new Set(['hajime-pro', 'dojo-master-pro', 'kyu-manager-pro'].flatMap((n) => [`${n}.png`, `${n}-dunkel.png`]));
+  const LOGOS = new Set(['hajime-pro', 'dojo-master-pro', 'kyu-manager-pro', 'stammdaten-konsole'].flatMap((n) => [`${n}.png`, `${n}-dunkel.png`]));
   app.get('/anmelden/logo/:datei', async (req, reply) => {
     if (!LOGOS.has(req.params.datei)) throw nichtGefundenFehler();
     reply.header('Content-Type', 'image/png');
     reply.header('Cache-Control', 'public, max-age=86400');
     return readFile(path.join(LOGO_ORDNER, req.params.datei));
   });
+
+  // Super-Admin-Konsole (Oberfläche, keine API – darum ohne /v2); Assets aus public/admin, nur die bekannten Dateinamen
+  app.get('/admin', async (req, reply) => {
+    reply.header('Content-Type', 'text/html; charset=utf-8');
+    reply.header('Content-Security-Policy', ADMIN_CSP);
+    reply.header('X-Frame-Options', 'DENY');
+    return adminseite;
+  });
+  const adminAsset = (typen, unterordner) => async (req, reply) => {
+    const typ = Object.hasOwn(typen, req.params.datei) ? typen[req.params.datei] : null;
+    if (!typ) throw nichtGefundenFehler();
+    reply.header('Content-Type', typ);
+    reply.header('Cache-Control', 'no-cache');
+    return readFile(path.join(ADMIN_ORDNER, unterordner, req.params.datei));
+  };
+  app.get('/admin/:datei', adminAsset(ADMIN_DATEIEN, ''));
+  // Portal unter hajime-pro.de/portal (Dashboard und Modulwahl); die Startseite von hajime-pro.de bleibt die Landing-Page von Hajime Pro.
+  // Wer den Stammdaten-Server direkt aufruft, landet im Portal; die Konsole erreicht man nur über /admin.
+  const portal = async (req, reply) => {
+    reply.header('Content-Type', 'text/html; charset=utf-8');
+    reply.header('Content-Security-Policy', portalCsp(await zugang.moduleHerkuenfte(app.pool)));
+    reply.header('X-Frame-Options', 'DENY');
+    return portalseite;
+  };
+  app.get('/', async (req, reply) => reply.redirect('/portal'));
+  app.get('/portal', portal);
+  app.get('/portal/:datei', async (req, reply) => {
+    const typ = Object.hasOwn(PORTAL_DATEIEN, req.params.datei) ? PORTAL_DATEIEN[req.params.datei] : null;
+    if (!typ) throw nichtGefundenFehler();
+    reply.header('Content-Type', typ);
+    reply.header('Cache-Control', 'no-cache');
+    return readFile(path.join(PORTAL_ORDNER, req.params.datei));
+  });
+  app.get('/admin/vendor/:datei', adminAsset(ADMIN_VENDOR_DATEIEN, 'vendor'));
 
   registriereBackchannel(app);
   await app.register(authRoutes);
@@ -93,7 +131,7 @@ export async function appBauen(overrides = {}) {
   await app.register(einmalRoutes);
   await app.register(mitgliederRoutes);
   await app.register(rechteRoutes);
-  await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, judopassRouten, dokumeRouten, abgleichRouten, finanzenRouten, graduierungRouten, lehrgaengeRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, ...(overrides.v2Routen || [])]) definiere(v2); });
+  await registriereV2(app, (v2) => { for (const definiere of [organisationRouten, judopassRouten, dokumeRouten, abgleichRouten, finanzenRouten, graduierungRouten, lehrgaengeRouten, lizenzRouten, personenRouten, rechteV2Routen, zugangV2Routen, (v) => adminRouten((o) => v({ ...o, ohneAnsicht: true })), portalRouten, ...(overrides.v2Routen || [])]) definiere(v2); });
 
   app.addHook('onClose', async () => { if (!overrides.pool) await app.pool.end(); });
   return app;

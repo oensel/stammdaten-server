@@ -12,6 +12,7 @@ import { freigabeFristen } from './module/lehrgaenge/dienst.js';
 import { ablaufWarnen, einsichtenPflegen } from './module/lizenzen/dienst.js';
 import { antragsfristen, austritteVollziehen, faelligeVereinswechselVollziehen, volljaehrigkeitPruefen } from './module/personen/dienst.js';
 import { systemCtx } from './pipeline/ctx.js';
+import { lebenszeichenSetzen } from './module/admin/dienst.js';
 
 const log = (text) => console.log(`[worker] ${new Date().toISOString()} ${text}`);
 
@@ -50,14 +51,18 @@ export async function starteWorker({ databaseUrl, mailer, intervallMs, beenden =
   let laeuft = false;
   let gestoppt = false;
   const runde = async () => {
+    let fehler = 0;
     for (const name of Object.keys(JOBS)) {
       if (gestoppt) return;
       try {
         await fuehreAus(pool, name, umgebung);
       } catch (e) {
+        fehler++;
         log(`Job ${name} fehlgeschlagen: ${e.message}`);
       }
     }
+    // Lebenszeichen für den Systemstatus der Super-Admin-Konsole
+    await lebenszeichenSetzen(systemCtx('worker'), pool, { dienst: 'worker', details: { jobs: Object.keys(JOBS).length, fehler } }).catch((e) => log(`Lebenszeichen fehlgeschlagen: ${e.message}`));
   };
   const starteRunde = () => {
     if (laeuft || gestoppt) return;

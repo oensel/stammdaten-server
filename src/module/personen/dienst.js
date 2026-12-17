@@ -7,7 +7,7 @@ import * as judopass from '../judopass/dienst.js';
 import * as lehrgaenge from '../lehrgaenge/dienst.js';
 import * as lizenzen from '../lizenzen/dienst.js';
 import { aufgeloesteVereineImTeilbaum, fristFuer, landesverbandVon, vereineImTeilbaum, vereineOhneKreis, vereinFuer, vereinLandVon } from '../organisation/dienst.js';
-import { beendeDirektrechte, darf, darfFelder, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
+import { beendeDirektrechte, darf, darfFelder, konsolenCtx, ladeZiel, listenbereich, projiziere, verlangeAuf } from '../rechte/dienst.js';
 import * as daten from './daten.js';
 
 /**
@@ -702,6 +702,17 @@ export async function austritteVollziehen(ctx, db, { konten }) {
 /** Aktive Mitglieder des Vereins mit Judopass-Nr., Judopass-Lizenz, Wettkampflizenz/Startrechten und höchstem Grad – eine Abfrage statt
  *  je Person. Nur im Kontext des eigenen Vereins und mit mitglieder:LESEN (Trainer, Admin); Lizenzen nur mit Scope lizenzen:lesen bzw.
  *  lizenzen:judopass und in den Lizenzarten der App, der Grad nur mit graduierungen:lesen. */
+/** Portal: Lizenzen aktiver Mitglieder, die bald ablaufen (Scope lizenzen:lesen, Recht mitglieder:LESEN im aktiven Verein). */
+export async function ablaufendeLizenzenImVerein(ctx, db, { verein_id, tage = 90 }) {
+  if (!ctx.rechte.app_scopes.includes('lizenzen:lesen')) throw nichtGefundenFehler();
+  if (ctx.kontext?.art !== 'verein' || ctx.kontext.id !== verein_id) throw nichtGefundenFehler();
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', mitgliedsZiel(verein_id, 'aktiv'));
+  const ms = await daten.wettkaempferDesVereins(db, verein_id);
+  const name = new Map(ms.map((m) => [m.person_id, `${m.vorname} ${m.nachname}`]));
+  return (await lizenzen.ablaufendeVon(ctx, db, { person_ids: ms.map((m) => m.person_id), tage }))
+    .map((l) => ({ person: name.get(l.person_id) ?? null, lizenz: l.art_name, gueltig_bis: l.gueltig_bis }));
+}
+
 export async function wettkaempferLesen(ctx, db, { verein_id }) {
   const s = ctx.rechte.app_scopes;
   if (!s.includes('mitglieder:lesen') || !s.includes('mitglieder:person')) throw nichtGefundenFehler();
@@ -1320,4 +1331,51 @@ export async function appGraduierungSchreiben(ctx, db, b) {
   graduierung.appSchreibrechtPruefen(ctx, b);
   if (!await daten.mitgliedAktivImVerein(db, { mitgliedId: b.mitglied_id, vereinId: b.verein_id })) throw fehler(404, 'Mitglied nicht im Verein', 'mitglied_unbekannt');
   return graduierung.appGraduierungSchreiben(ctx, db, b);
+}
+
+// ---- Super-Admin-Konsole (module/admin) ----
+const abschn = ({ limit = 50, offset = 0, suche = null, ids = null }) => ({ limit, offset, suche, ids });
+export async function adminPersonenLesen(ctx, db, p = {}) {
+  konsolenCtx(ctx);
+  return daten.adminPersonen(db, abschn(p));
+}
+export async function adminPersonenZaehlen(ctx, db) {
+  konsolenCtx(ctx);
+  return { personen: await daten.adminPersonenZaehlen(db), dubletten: await daten.adminOffeneDubletten(db) };
+}
+export async function adminMitgliederJeVerein(ctx, db, { verein_ids }) {
+  konsolenCtx(ctx);
+  return new Map((verein_ids.length ? await daten.adminMitgliederJeVerein(db, verein_ids) : []).map((r) => [r.verein_id, r.n]));
+}
+/** Personen mit aktueller Mitgliedschaft im Verein (Filter der Konsole für Graduierungen und Lizenzen). */
+export async function adminPersonenImVerein(ctx, db, { verein_id }) {
+  konsolenCtx(ctx);
+  return daten.adminPersonenImVerein(db, verein_id);
+}
+export async function adminGruppenLesen(ctx, db, p = {}) {
+  konsolenCtx(ctx);
+  return daten.adminGruppen(db, abschn(p));
+}
+const PERSON_FELDER = ['vorname', 'nachname', 'geburtsdatum', 'geschlecht', 'nationalitaet', 'strasse', 'plz', 'ort', 'land', 'email', 'telefon'];
+/** Stammdaten einer Person durch den Super-Admin (alle Personenfelder); das Audit schreibt der Aufrufer in derselben Transaktion. */
+export async function adminPersonAendern(ctx, db, { id, version, aenderung }) {
+  konsolenCtx(ctx);
+  verlangeTransaktion(db, 'personen.adminPersonAendern');
+  const unbekannt = Object.keys(aenderung).filter((k) => !PERSON_FELDER.includes(k));
+  if (!Object.keys(aenderung).length || unbekannt.length) throw ungueltigFehler(unbekannt.length ? `Feld nicht änderbar: ${unbekannt[0]}` : 'Keine änderbaren Felder angegeben');
+  const alt = await daten.personSperren(db, id);
+  if (!alt) throw nichtGefundenFehler();
+  if (alt.aenderungs_nr !== version) throw fehler(412, 'Der Datensatz wurde inzwischen geändert', 'version_veraltet');
+  const n = { ...alt, ...aenderung };
+  try {
+    return await daten.adminPersonAendern(db, { ...n, id, von: ctx.benutzer.id });
+  } catch (e) {
+    if (['23514', '22007', '22008', '22001', '22P02'].includes(e.code)) throw fehler(422, 'Die Angaben sind ungültig', 'angaben_ungueltig');
+    throw e;
+  }
+}
+/** Anzahl aktueller Mitglieder eines Vereins für das Portal; null ohne mitglieder:LESEN im Verein. */
+export async function mitgliederAnzahl(ctx, db, { verein_id }) {
+  if (!darf(ctx, 'mitglieder:LESEN', { vereine: [verein_id] })) return null;
+  return (await daten.adminMitgliederJeVerein(db, [verein_id]))[0]?.n ?? 0;
 }

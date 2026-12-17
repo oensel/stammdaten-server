@@ -1,0 +1,52 @@
+/* Kopie aus judo-common 0.4.1 (Commit f6edde2), design/benutzermenue.css – nicht hier ändern. */
+/* Benutzer-Menü oben rechts (benutzermenue.js), gleich in allen Apps des Verbunds.
+   Eigene Farben (Hajime-Look), Hell/Dunkel über html[data-theme="dark"]; nichts hängt an App-Variablen. */
+.jbm {
+  --jbm-hg: #ffffff; --jbm-text: #0f172a; --jbm-leise: #64748b; --jbm-linie: #e2e8f0; --jbm-hover: #f1f5f9;
+  --jbm-akzent: #1e40af; --jbm-schatten: 0 10px 30px rgba(30, 58, 138, .12);
+  position: relative; display: inline-block; font-family: inherit;
+}
+html[data-theme="dark"] .jbm {
+  --jbm-hg: #0f172a; --jbm-text: #f1f5f9; --jbm-leise: #94a3b8; --jbm-linie: #334155; --jbm-hover: #1e293b;
+  --jbm-akzent: #60a5fa; --jbm-schatten: 0 10px 30px rgba(0, 0, 0, .45);
+}
+.jbm[hidden] { display: none; }
+.jbm svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.jbm .jbm-knopf {
+  display: flex; align-items: center; gap: 8px; height: 36px; max-width: 240px; padding: 0 10px; box-sizing: border-box;
+  border: 2px solid var(--jbm-linie); border-radius: 4px; background: transparent; color: var(--jbm-text);
+  cursor: pointer; text-align: left; font: inherit; text-transform: none; letter-spacing: normal; box-shadow: none; margin: 0;
+}
+.jbm .jbm-knopf:hover { background: var(--jbm-hover); }
+.jbm .jbm-knopf svg { width: 18px; height: 18px; }
+.jbm .jbm-vi { color: var(--jbm-akzent); }
+.jbm .jbm-text { min-width: 0; }
+.jbm .jbm-oben, .jbm .jbm-unten { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; letter-spacing: .3px; }
+.jbm .jbm-oben { font-size: 12px; font-weight: 700; line-height: 1.15; }
+.jbm .jbm-unten { font-size: 10px; font-weight: 600; color: var(--jbm-leise); }
+.jbm .jbm-zaehler { min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 9px; background: #ef4444; color: #fff; font-size: 11px; font-weight: 700; line-height: 18px; text-align: center; margin-left: auto; }
+.jbm .jbm-menue {
+  display: none; position: absolute; right: 0; top: calc(100% + 6px); min-width: 240px; z-index: 1000;
+  background: var(--jbm-hg); color: var(--jbm-text); border: 2px solid var(--jbm-linie); border-radius: 4px;
+  box-shadow: var(--jbm-schatten); overflow: hidden; text-align: left;
+}
+.jbm.offen .jbm-menue { display: block; }
+.jbm .jbm-menue > * {
+  display: block; width: 100%; box-sizing: border-box; margin: 0; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--jbm-linie);
+  background: none; color: inherit; text-align: left; font: inherit; font-size: 13px; font-weight: 700;
+  text-transform: none; letter-spacing: normal; height: auto; min-height: 0; border-radius: 0; box-shadow: none;
+}
+.jbm .jbm-menue > *:last-child { border-bottom: 0; }
+.jbm .jbm-menue button { cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.jbm .jbm-menue button:hover { background: var(--jbm-hover); }
+.jbm .jbm-menue button svg { width: 16px; height: 16px; }
+.jbm .jbm-menue small { display: block; margin-top: 2px; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .3px; color: var(--jbm-leise); }
+.jbm .jbm-feld small { margin: 0 0 6px; }
+.jbm .jbm-menue select {
+  width: 100%; padding: 6px; box-sizing: border-box; border: 1px solid var(--jbm-linie); border-radius: 4px;
+  background: var(--jbm-hg); color: var(--jbm-text); font: inherit; font-size: 13px; font-weight: 700;
+}
+@media (max-width: 760px) {
+  .jbm .jbm-text, .jbm .jbm-knopf > svg:last-child { display: none; }
+  .jbm .jbm-knopf { padding: 0 8px; }
+}

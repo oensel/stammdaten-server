@@ -136,3 +136,27 @@ export const delegationenAlsQuellen = async (db, { benutzerId, kontext, heute })
 export const vereinsrollenBeenden = async (db, { benutzerId, vereinId, von, jetzt }) => (await db.query(
   `update benutzer_vereinsrollen set beendet_am = $3, beendet_von = $4 where benutzer_id = $1 and ($2::uuid is null or verein_id = $2) and beendet_am is null
    returning id, benutzer_id, verein_id, rolle_id`, [benutzerId, vereinId, jetzt, von])).rows;
+
+// ---- Super-Admin-Konsole: Funktionen (Direktrechte je Verein) und Verbandsrollen ----
+export const funktionenKatalog = async (db) => (await db.query('select schluessel, name, beschreibung from rechte order by sortierung, schluessel')).rows;
+export const funktionenVon = async (db, { benutzerIds, tag }) => (await db.query(
+  `select br.benutzer_id, br.verein_id, r.schluessel from benutzer_rechte br join rechte r on r.id = br.recht_id
+    where br.benutzer_id = any($1::uuid[]) and br.geloescht_am is null and (br.gueltig_von is null or br.gueltig_von <= $2::date) and (br.gueltig_bis is null or br.gueltig_bis >= $2::date)
+    order by r.schluessel`, [benutzerIds, tag])).rows;
+export const verbandsrollenVon = async (db, benutzerIds) => (await db.query(
+  'select id, benutzer_id, verband_id, rolle from benutzer_verbandsrollen where benutzer_id = any($1::uuid[]) and beendet_am is null and stellvertreter_von is null order by rolle', [benutzerIds])).rows;
+export const funktionLesen = async (db, { benutzerId, vereinId, schluessel }) => (await db.query(
+  `select r.schluessel as recht, br.gueltig_von::text as gueltig_von, br.gueltig_bis::text as gueltig_bis, br.attribute from benutzer_rechte br join rechte r on r.id = br.recht_id
+    where br.benutzer_id = $1 and br.verein_id = $2 and r.schluessel = $3 and br.geloescht_am is null`, [benutzerId, vereinId, schluessel])).rows[0];
+/** Liefert undefined, wenn es das Recht nicht gibt; eine fehlende freigegebene Zugehörigkeit scheitert am Fremdschlüssel (23503). */
+export const funktionSetzen = async (db, { benutzerId, vereinId, schluessel, von, gueltigVon, gueltigBis, jetzt }) => (await db.query(
+  `insert into benutzer_rechte (benutzer_id, verein_id, recht_id, gueltig_von, gueltig_bis, vergeben_von, geaendert_von, geaendert_am)
+   select $1, $2, r.id, $4::date, $5::date, $6, $6, $7 from rechte r where r.schluessel = $3
+   on conflict (benutzer_id, verein_id, recht_id) do update
+     set gueltig_von = excluded.gueltig_von, gueltig_bis = excluded.gueltig_bis, geloescht_am = null, geaendert_von = excluded.geaendert_von, geaendert_am = excluded.geaendert_am
+   returning gueltig_von::text as gueltig_von, gueltig_bis::text as gueltig_bis`,
+  [benutzerId, vereinId, schluessel, gueltigVon, gueltigBis, von, jetzt])).rows[0];
+export const funktionEntziehen = async (db, { benutzerId, vereinId, schluessel, von, jetzt }) => (await db.query(
+  `update benutzer_rechte br set geloescht_am = $5, geaendert_am = $5, geaendert_von = $4 from rechte r
+    where r.id = br.recht_id and br.benutzer_id = $1 and br.verein_id = $2 and r.schluessel = $3 and br.geloescht_am is null returning br.id`,
+  [benutzerId, vereinId, schluessel, von, jetzt])).rowCount;

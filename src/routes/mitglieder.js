@@ -178,7 +178,7 @@ export default async function mitgliederRoutes(app) {
   app.get('/mitglieder', {
     schema: { querystring: { type: 'object', properties: { status: { type: 'string', enum: ['aktiv', 'ruhend', 'ausgetreten'] }, verein_id: { type: 'string', format: 'uuid' } } } },
   }, async (req) => {
-    const claims = await pruefeBearer(app, req);
+    const claims = await pruefeBearer(app, req, { erlaubeAnsicht: true });
     braucht(claims, 'mitglieder:lesen');
     const s = scopes(claims);
     const vereinId = verein(claims, req.query);
@@ -192,7 +192,7 @@ export default async function mitgliederRoutes(app) {
   });
 
   app.get('/mitglieder/:id', { schema: { params: { type: 'object', properties: { id: { type: 'string', format: 'uuid' } } } } }, async (req) => {
-    const claims = await pruefeBearer(app, req);
+    const claims = await pruefeBearer(app, req, { erlaubeAnsicht: true });
     const s = scopes(claims);
     const vereinId = verein(claims, req.query);
     const eigene = (claims.mitglied_ids || []).includes(req.params.id);
@@ -218,7 +218,7 @@ export default async function mitgliederRoutes(app) {
       body: { type: 'object', additionalProperties: false, minProperties: 1, properties: { eintritt: { type: ['string', 'null'], format: 'date' } } },
     },
   }, async (req) => {
-    const claims = await pruefeBearer(app, req);
+    const claims = await pruefeBearer(app, req, { erlaubeAnsicht: true });
     braucht(claims, 'mitglieder:eintritt');
     const r = await pool.query(
       `update mitglieder set eintritt = $3, geaendert_am = now(), geaendert_von = $4
@@ -242,7 +242,7 @@ export default async function mitgliederRoutes(app) {
   };
   /** Zugriff auf das Passfoto: eigenes Mitglied/Kind (mitglieder:selbst) oder Scope; Mitglied muss im Verein des Tokens liegen. */
   const fotoZugriff = async (req, schreiben) => {
-    const claims = await pruefeBearer(app, req);
+    const claims = await pruefeBearer(app, req, { erlaubeAnsicht: true });
     const s = scopes(claims);
     const eigene = (claims.mitglied_ids || []).includes(req.params.id);
     const scope = schreiben ? 'mitglieder:schreiben' : 'mitglieder:person';
