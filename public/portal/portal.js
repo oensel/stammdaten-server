@@ -131,7 +131,7 @@ function dashboard() {
     admin ? `<div class="kz"><span>Monatlich</span><b>${euro(gebucht.reduce((s, m) => s + (m.preis_cent ?? 0), 0))}</b></div>` : '',
   ].join('');
   const kachel = (m) => {
-    const b = MODULE[m.schluessel]; const url = sichereUrl(m.url);
+    const b = MODULE[m.schluessel]; const url = einstieg(m);
     if (m.gebucht && m.schluessel === 'dojo-master-pro') return verwaltungsKachel(m, b, url);
     // Der Pfeil öffnet die App im neuen Tab; die Anmeldung dort läuft über dasselbe SSO-Cookie
     const pfeil = m.gebucht && url ? `<a class="pfeil" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(m.name)} im neuen Tab öffnen" aria-label="${esc(m.name)} öffnen">→</a>` : '';
@@ -165,6 +165,18 @@ function kalenderEintraege() {
   const tu = ausApps.turniere;
   for (const t of (tu && !tu.fehler && tu.turniere) || []) e.push({ datum: t.datum, zeit: '', titel: t.bezeichnung, ort: t.ort, art: 'turnier', marke: t.ausrichter ? 'Turnier · Ausrichter' : 'Turnier' });
   return e.filter((x) => x.datum).sort((a, b) => (a.datum + a.zeit).localeCompare(b.datum + b.zeit)).slice(0, 14);
+}
+
+// Einstieg je App: Hajime Pro zeigt unter / die Landing-Page; der App-Wechsel mit ?verein= meldet über das SSO an
+// und öffnet die Turnierübersicht dieses Vereins.
+const EINSTIEG = { 'hajime-pro': '/login.html' };
+function einstieg(m) {
+  const basis = sichereUrl(m.url);
+  if (!basis || !EINSTIEG[m.schluessel]) return basis;
+  const u = new URL(EINSTIEG[m.schluessel], basis);
+  const verein = localStorage.getItem(LS_VEREIN);
+  if (verein) u.searchParams.set('verein', verein);
+  return u.href;
 }
 
 function verwaltungsKachel(m, b, url) {
