@@ -40,6 +40,8 @@ export const anmeldeseite = `<!DOCTYPE html>
   .apps-zeile span { border: 1px solid rgba(255,255,255,.35); border-radius: 20px; padding: 6px 14px; font-size: 13px; font-weight: 600; }
   .hp-logo { display: flex; align-items: center; gap: 14px; color: #fff; text-decoration: none; }
   .hp-logo img { height: 64px; }
+  @font-face { font-family: 'Hajime Marke'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/portal/outfit.woff2') format('woff2'); }
+  .hp-logo span, .marke > div { font-family: 'Hajime Marke', Outfit, Roboto, 'Segoe UI', sans-serif; }
   .hp-logo span { display: flex; flex-direction: column; line-height: 1; }
   .hp-logo b { font-size: 34px; font-weight: 900; letter-spacing: .03em; }
   .hp-logo small { margin-top: 6px; font-size: 13px; font-weight: 600; letter-spacing: .28em; text-transform: uppercase; }

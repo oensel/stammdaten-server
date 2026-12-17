@@ -76,7 +76,7 @@ export async function appBauen(overrides = {}) {
   // Zentrale Anmelde- und Registrierseite (docs/zentrale-anmeldung.md); Oberfläche, keine API – darum ohne /v2
   app.get('/anmelden', async (req, reply) => {
     reply.header('Content-Type', 'text/html; charset=utf-8');
-    reply.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    reply.header('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src 'self'; img-src 'self' https: data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     reply.header('X-Frame-Options', 'DENY');
     return anmeldeseite;
   });

@@ -7,10 +7,11 @@ export const PORTAL_DATEIEN = {
   'portal.js': 'text/javascript; charset=utf-8',
   'gi.png': 'image/png',
   'gi-hell.png': 'image/png',
+  'outfit.woff2': 'font/woff2',
 };
 
 /** CSP des Portals; herkuenfte = Adressen der Apps, deren Übersicht das Dashboard abfragt (Dojo Master Pro, Turnier-Manager). */
-export const portalCsp = (herkuenfte = []) => `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'${herkuenfte.map((h) => ` ${h}`).join('')}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+export const portalCsp = (herkuenfte = []) => `default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'${herkuenfte.map((h) => ` ${h}`).join('')}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
 export const PORTAL_CSP = portalCsp();
 
 export const portalseite = `<!DOCTYPE html>

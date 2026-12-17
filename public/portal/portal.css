@@ -112,3 +112,7 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 .bild.logo { background: none; border-radius: 0; }
 .bild.logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .kachel header .bild.logo { width: 34px; height: 34px; }
+
+/* Schrift der Marke HAJIME PRO in Portal und allen Apps: Outfit (SIL OFL 1.1, siehe LICENSE-Outfit.txt) */
+@font-face { font-family: 'Hajime Marke'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/portal/outfit.woff2') format('woff2'); }
+.logo .wort { font-family: 'Hajime Marke', Outfit, Roboto, 'Segoe UI', sans-serif; }
