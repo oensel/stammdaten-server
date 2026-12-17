@@ -2,11 +2,12 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import pg from 'pg';
-import { describe, expect, inject, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { pgBase } from './helper.js';
 import { starteWorker } from '../src/worker.js';
 
 async function testDb() {
-  const base = inject('pgBase');
+  const base = pgBase();
   const name = `t_${randomBytes(5).toString('hex')}`;
   const admin = new pg.Client({ connectionString: `${base}/postgres` });
   await admin.connect();

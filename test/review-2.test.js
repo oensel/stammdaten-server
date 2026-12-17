@@ -3,14 +3,14 @@ import { readdir, readFile } from 'node:fs/promises';
 import http from 'node:http';
 import path from 'node:path';
 import pg from 'pg';
-import { afterEach, beforeEach, describe, expect, inject, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { poolErzeugen } from '../src/db.js';
 import { verlangeAktuellesSchema } from '../src/migrate.js';
 import { versendeMails } from '../src/module/benachrichtigung/dienst.js';
 import { ladeQuellen } from '../src/module/rechte/dienst.js';
 import { systemCtx } from '../src/pipeline/ctx.js';
 import { gibRolle, verbandsbaum, verbandsToken } from './fabrik.js';
-import { CLIENT, neueApp, PW } from './helper.js';
+import { CLIENT, neueApp, pgBase, PW } from './helper.js';
 
 let t; let baum; let jc; let mails;
 const q = async (sql, p) => (await t.pool.query(sql, p)).rows;
@@ -187,7 +187,7 @@ describe('Betrieb (13, 15, 16, 18)', () => {
 
 describe('Migration auf Bestandsdaten (13, 21)', () => {
   async function aufStand9(fn) {
-    const base = inject('pgBase'); const name = `m_${Date.now()}`;
+    const base = pgBase(); const name = `m_${Date.now()}`;
     const admin = new pg.Client({ connectionString: `${base}/postgres` });
     await admin.connect();
     await admin.query(`create database ${name}`);
