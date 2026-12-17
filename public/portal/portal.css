@@ -85,3 +85,25 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 .vf { background: #0f766e; } .te { background: var(--navy); } .tp { background: #b45309; }
 .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #fff; padding: 12px 20px; border-radius: 6px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
 @media (max-width: 900px) { .module, .raster { grid-template-columns: 1fr; } .zusammenfassung { grid-template-columns: 1fr; } .kopf nav { margin-left: 0; } }
+
+/* Verwaltung & Finanzen: Kalender und offene Punkte über die ganze Breite */
+.kachel.breit { grid-column: 1 / -1; }
+.verwaltung { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 0; }
+.verwaltung h4 { margin: 0 0 8px; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--grau); }
+.verwaltung h4 small { text-transform: none; letter-spacing: 0; font-weight: 400; }
+.verwaltung .kalender, .verwaltung .offen { padding: 14px 16px; }
+.verwaltung .offen { border-left: 1px solid var(--rand); }
+.kalender ul { list-style: none; margin: 0; padding: 0; }
+.kalender li.tag { font-size: 12px; font-weight: 700; color: var(--navy); padding: 8px 0 2px; border-bottom: 1px solid var(--rand); }
+.kalender li.eintrag { display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: baseline; padding: 5px 0; font-size: 14px; }
+.kalender .zeit { color: var(--grau); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kalender .was small { display: block; color: var(--grau); font-size: 12px; }
+.kalender .marke-k { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: #eef1f6; color: var(--navy); white-space: nowrap; }
+.kalender .pruefung .marke-k { background: #fff3d6; color: #7a5500; }
+.kalender .turnier .marke-k { background: #fde4e7; color: var(--rot); }
+.offen .punkte { list-style: none; margin: 0; padding: 0; }
+.offen .punkte li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--rand); font-size: 14px; }
+.offen .punkte li b { min-width: 28px; text-align: right; font-size: 18px; color: var(--grau); }
+.offen .punkte li.offen b { color: var(--rot); }
+.offen .klein-liste { margin: 8px 0 0; padding-left: 16px; font-size: 12px; color: var(--grau); line-height: 1.6; }
+@media (max-width: 800px) { .verwaltung { grid-template-columns: 1fr; } .verwaltung .offen { border-left: 0; border-top: 1px solid var(--rand); } }

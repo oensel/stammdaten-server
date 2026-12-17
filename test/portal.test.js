@@ -1,6 +1,7 @@
 // Portal hajime-pro.de (/v2/portal): Übersicht des Vereins und Modulbuchung mit Bestätigung, Recht und Audit; Seiten / und /portal
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { neueApp } from './helper.js';
+import { portalCsp } from '../src/module/portal/seite.js';
 
 let t; let jc;
 const q = (sql, p) => t.pool.query(sql, p).then((r) => r.rows);
@@ -23,6 +24,8 @@ describe('Seiten', () => {
     expect(r.statusCode).toBe(200);
     expect(r.body).toContain('/portal/portal.js');
     expect(r.headers['content-security-policy']).toContain("script-src 'self'");
+    // Das Dashboard fragt die gebuchten Apps direkt ab: deren Herkünfte stehen in connect-src
+    expect(portalCsp(['http://localhost:3001'])).toContain("connect-src 'self' http://localhost:3001;");
     const s = await t.app.inject({ method: 'GET', url: '/' });
     expect(s.statusCode).toBe(302);
     expect(s.headers.location).toBe('/portal');
@@ -92,5 +95,9 @@ describe('Modulbuchung', () => {
     expect(titel).not.toContain('Offene Aufnahmeanträge');
     const a = await P('GET', '/portal', undefined, tok, jc);
     expect(a.body.module.find((x) => x.schluessel === 'dojo-master-pro').daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Mitglieder', 'Offene Forderungen']));
+
+    // Verwaltung gebucht: ablaufende Lizenzen und (mit Training & Prüfung) anstehende Prüfungen aus den Stammdaten
+    expect(a.body.verwaltung).toMatchObject({ lizenzen: expect.any(Array), pruefungen: expect.any(Array) });
+    expect(m.body.verwaltung.lizenzen).toBeNull();
   });
 });

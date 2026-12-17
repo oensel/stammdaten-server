@@ -10,7 +10,7 @@ const token = { type: 'string', minLength: 20, maxLength: 200 };
 const name = { type: 'string', minLength: 1, maxLength: 100, pattern: '\\S' };
 
 /** Brücke für den DokuMe-Import (routes/mitglieder.js, Altcode): Import-Auftrag der Registrierung einlösen */
-export const bruecke = { importAuftragEinloesen: dienst.importAuftragEinloesen };
+export const bruecke = { importAuftragEinloesen: dienst.importAuftragEinloesen, moduleHerkuenfte: dienst.moduleHerkuenfte };
 export { anmeldeseite } from './seite.js';
 
 export default function routen(v2) {

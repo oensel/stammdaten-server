@@ -70,6 +70,13 @@ export const aussetzungAnlegen = (db, { lizenzId, von, bis, grund, vonBenutzer }
   'insert into lizenz_aussetzungen (lizenz_id, von, bis, grund, ausgesetzt_von) values ($1,$2,$3,$4,$5) returning id', [lizenzId, von, bis, grund, vonBenutzer]);
 
 // ---- Ablaufwarnungen ----
+/** Ablaufende Lizenzen genannter Personen (Portal: Lizenzen der Mitglieder eines Vereins). */
+export const ablaufendeLizenzenVon = async (db, { personIds, bis, tag }) => (await db.query(
+  `select l.id, l.person_id, l.gueltig_bis::text as gueltig_bis, a.name as art_name
+     from lizenzen l join lizenzarten a on a.id = l.lizenzart_id
+    where l.person_id = any($3::uuid[]) and l.geloescht_am is null and l.widerrufen_am is null
+      and l.gueltig_bis is not null and l.gueltig_bis >= $2::date and l.gueltig_bis <= $1::date
+    order by l.gueltig_bis, l.id`, [bis, tag, personIds])).rows;
 export const ablaufendeLizenzen = async (db, { bis, tag }) => (await db.query(
   `select l.id, l.person_id, l.gueltig_bis::text as gueltig_bis, a.name as art_name, l.ausgestellt_von_verband_id
      from lizenzen l join lizenzarten a on a.id = l.lizenzart_id

@@ -49,6 +49,24 @@ const MODULDATEN = {
   'hajime-pro': async (ctx, db, id, mitglieder) => [{ titel: 'Mitglieder', wert: mitglieder }],
 };
 
+/**
+ * Verwaltung & Finanzen: was der Stammdaten-Server zur Übersicht beiträgt (ablaufende Lizenzen; anstehende Prüfungen,
+ * wenn Training & Prüfung gebucht ist). Kalender, Anträge, Anwärter und Mails holt das Portal direkt aus Dojo Master Pro,
+ * Turniere aus dem Turnier-Manager. null = das Konto darf es nicht sehen.
+ */
+async function verwaltungAusStammdaten(ctx, db, id, gebucht) {
+  const [lizenzen, pruefungen] = await Promise.all([
+    sofernErlaubt(() => personen.ablaufendeLizenzenImVerein(ctx, db, { verein_id: id, tage: 90 })),
+    gebucht.has('kyu-manager-pro')
+      ? sofernErlaubt(async () => (await graduierung.pruefungenLesen(ctx, db, { verein_id: id })).pruefungen
+        .filter((p) => p.datum && p.datum >= tag(ctx) && !['abgesagt', 'korrigiert'].includes(p.status))
+        .sort((a, b) => a.datum.localeCompare(b.datum))
+        .map((p) => ({ datum: p.datum, titel: p.titel || `${String(p.art).toUpperCase()}-Prüfung`, ort: p.ort ?? null })))
+      : null,
+  ]);
+  return { lizenzen, pruefungen };
+}
+
 /** Übersicht für den aktiven Verein (X-Verein oder Standardverein des Kontos). */
 export async function uebersicht(ctx, db) {
   if (!ctx.benutzer) throw nichtGefundenFehler();
@@ -62,8 +80,10 @@ export async function uebersicht(ctx, db) {
     finanzen.anwendungspreiseZum(ctx, db, { datum: tag(ctx) }),
     personen.mitgliederAnzahl(ctx, db, { verein_id: id }),
   ]);
+  const gebucht = new Set(module.filter((m) => m.gebucht).map((m) => m.schluessel));
   return {
     vereine,
+    verwaltung: gebucht.has('dojo-master-pro') ? await verwaltungAusStammdaten(ctx, db, id, gebucht) : null,
     verein: vereine.find((v) => v.verein_id === id) ?? { verein_id: id, rolle: null, name: null },
     darf_buchen: darf(ctx, 'vereine:AENDERN', { vereine: [id] }),
     module: await Promise.all(module.map(async (m) => ({

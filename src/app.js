@@ -28,7 +28,7 @@ import { registriereV2 } from './pipeline/index.js';
 import { registriereBackchannel } from './backchannel.js';
 import { mailVersandErzeugen } from './mailer.js';
 import adminRouten, { ADMIN_CSP, ADMIN_DATEIEN, ADMIN_VENDOR_DATEIEN, adminseite } from './module/admin/routen.js';
-import portalRouten, { PORTAL_CSP, PORTAL_DATEIEN, portalseite } from './module/portal/routen.js';
+import portalRouten, { portalCsp, PORTAL_DATEIEN, portalseite } from './module/portal/routen.js';
 
 const ADMIN_ORDNER = path.resolve(import.meta.dirname, '..', 'public', 'admin');
 const PORTAL_ORDNER = path.resolve(import.meta.dirname, '..', 'public', 'portal');
@@ -108,7 +108,7 @@ export async function appBauen(overrides = {}) {
   // Wer den Stammdaten-Server direkt aufruft, landet im Portal; die Konsole erreicht man nur über /admin.
   const portal = async (req, reply) => {
     reply.header('Content-Type', 'text/html; charset=utf-8');
-    reply.header('Content-Security-Policy', PORTAL_CSP);
+    reply.header('Content-Security-Policy', portalCsp(await zugang.moduleHerkuenfte(app.pool)));
     reply.header('X-Frame-Options', 'DENY');
     return portalseite;
   };

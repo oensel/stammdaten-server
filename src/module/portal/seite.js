@@ -9,7 +9,9 @@ export const PORTAL_DATEIEN = {
   'gi-hell.png': 'image/png',
 };
 
-export const PORTAL_CSP = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+/** CSP des Portals; herkuenfte = Adressen der Apps, deren Übersicht das Dashboard abfragt (Dojo Master Pro, Turnier-Manager). */
+export const portalCsp = (herkuenfte = []) => `default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'${herkuenfte.map((h) => ` ${h}`).join('')}; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`;
+export const PORTAL_CSP = portalCsp();
 
 export const portalseite = `<!DOCTYPE html>
 <html lang="de">

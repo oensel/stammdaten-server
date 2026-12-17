@@ -78,8 +78,25 @@ async function api(pfad, { methode = 'GET', daten } = {}, nochmal = true) {
   return d;
 }
 
+/**
+ * Übersicht direkt aus einer App (Dojo Master Pro, Turnier-Manager): dasselbe Stammdaten-Token, die App prüft es selbst.
+ * Liefert die Antwort oder { fehler }; ein Fehler einer App lässt das übrige Dashboard stehen.
+ */
+async function appAbruf(basis, pfad, nochmal = true) {
+  try {
+    const kopf = { Authorization: 'Bearer ' + sessionStorage.getItem(SP.access) };
+    const verein = localStorage.getItem(LS_VEREIN);
+    if (verein) kopf['X-Verein'] = verein;
+    const r = await fetch(new URL(pfad, basis).href, { headers: kopf, signal: AbortSignal.timeout(8000) });
+    if (r.status === 401 && nochmal && await tokenErneuern()) return appAbruf(basis, pfad, false);
+    const d = await r.json().catch(() => null);
+    return r.ok ? d : { fehler: d?.fehler || d?.error || 'nicht erreichbar' };
+  } catch { return { fehler: 'nicht erreichbar' }; }
+}
+
 // ---------- Zustand und Ansichten ----------
 let stand = null; // Antwort von GET /v2/portal
+let ausApps = {};  // { verwaltung, turniere } aus Dojo Master Pro und dem Turnier-Manager
 let wahl = {};    // Modulwahl in der Ansicht „Module“
 
 function toast(text) {
@@ -115,6 +132,7 @@ function dashboard() {
   ].join('');
   const kachel = (m) => {
     const b = MODULE[m.schluessel]; const url = sichereUrl(m.url);
+    if (m.gebucht && m.schluessel === 'dojo-master-pro') return verwaltungsKachel(m, b, url);
     // Der Pfeil öffnet die App im neuen Tab; die Anmeldung dort läuft über dasselbe SSO-Cookie
     const pfeil = m.gebucht && url ? `<a class="pfeil" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(m.name)} im neuen Tab öffnen" aria-label="${esc(m.name)} öffnen">→</a>` : '';
     const kopf = `<header><span class="bild ${b.klasse}">${b.kurz}</span><h3>${esc(m.name)}</h3>${pfeil}</header>`;
@@ -132,6 +150,53 @@ function dashboard() {
       ${admin ? '<a class="link" href="#/module">Module verwalten</a>' : ''}</div>
     <div class="kennzahlen">${kennzahlen}</div>
     <div class="raster">${stand.module.map(kachel).join('')}</div>`;
+}
+
+// ---------- Verwaltung & Finanzen: Kalender und offene Punkte ----------
+const WOCHENTAG = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const tagText = (t) => { const d = new Date(`${t}T12:00:00`); return `${WOCHENTAG[d.getDay()]} ${d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}`; };
+const uhrzeit = (b) => { const m = String(b || '').match(/[T ](\d{2}:\d{2})/); return m && m[1] !== '00:00' ? m[1] : ''; };
+
+/** Kalender aus drei Quellen: Termine (Dojo Master Pro), Prüfungen (Training & Prüfung), Turniere (Turnier-Manager). */
+function kalenderEintraege() {
+  const v = ausApps.verwaltung; const e = [];
+  for (const t of (v && !v.fehler && v.termine) || []) e.push({ datum: t.datum || String(t.beginn).slice(0, 10), zeit: t.ganztaegig ? '' : uhrzeit(t.beginn), titel: t.titel, ort: t.ort, art: 'termin', marke: t.kategorie || 'Termin' });
+  for (const p of stand.verwaltung?.pruefungen || []) e.push({ datum: p.datum, zeit: '', titel: p.titel, ort: p.ort, art: 'pruefung', marke: 'Prüfung' });
+  const tu = ausApps.turniere;
+  for (const t of (tu && !tu.fehler && tu.turniere) || []) e.push({ datum: t.datum, zeit: '', titel: t.bezeichnung, ort: t.ort, art: 'turnier', marke: t.ausrichter ? 'Turnier · Ausrichter' : 'Turnier' });
+  return e.filter((x) => x.datum).sort((a, b) => (a.datum + a.zeit).localeCompare(b.datum + b.zeit)).slice(0, 14);
+}
+
+function verwaltungsKachel(m, b, url) {
+  const pfeil = url ? `<a class="pfeil" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(m.name)} im neuen Tab öffnen" aria-label="${esc(m.name)} öffnen">→</a>` : '';
+  const v = ausApps.verwaltung;
+  const laedt = v === undefined;
+  const eintraege = kalenderEintraege();
+  let tag = '';
+  const kalender = eintraege.map((x) => {
+    const kopf = x.datum !== tag ? `<li class="tag">${esc(tagText(x.datum))}</li>` : '';
+    tag = x.datum;
+    return `${kopf}<li class="eintrag ${x.art}"><span class="zeit">${esc(x.zeit)}</span><span class="was">${esc(x.titel)}${x.ort ? `<small>${esc(x.ort)}</small>` : ''}</span><span class="marke-k">${esc(x.marke)}</span></li>`;
+  }).join('');
+  const quellenFehler = [v?.fehler && 'Dojo Master Pro', ausApps.turniere?.fehler && 'Turnier-Manager'].filter(Boolean);
+  const lizenzen = stand.verwaltung?.lizenzen;
+  const punkt = (titel, wert, zusatz = '') => (wert == null ? '' : `<li class="${wert ? 'offen' : ''}"><b>${esc(wert)}</b><span>${titel}${zusatz}</span></li>`);
+  const lizenzListe = lizenzen?.length ? `<ul class="klein-liste">${lizenzen.slice(0, 5).map((l) => `<li>${esc(l.person)} · ${esc(l.lizenz)} bis ${esc(new Date(`${l.gueltig_bis}T12:00:00`).toLocaleDateString('de-DE'))}</li>`).join('')}${lizenzen.length > 5 ? `<li>… und ${lizenzen.length - 5} weitere</li>` : ''}</ul>` : '';
+  const ok = v && !v.fehler;
+  const offen = [
+    punkt('Mails im Eingang', ok ? v.mails : null),
+    punkt('Offene Mitgliedsanträge', ok ? v.antraege : null),
+    punkt('Anwärteranfragen', ok ? v.anwaerter : null),
+    punkt('Auslaufende Lizenzen', lizenzen ? lizenzen.length : null, ' <small>(90 Tage)</small>'),
+  ].join('');
+  return `<section class="kachel breit"><header><span class="bild ${b.klasse}">${b.kurz}</span><h3>${esc(m.name)}</h3>${pfeil}</header>
+    <div class="verwaltung">
+      <div class="kalender"><h4>Kalender <small>nächste 30 Tage</small></h4>
+        ${laedt ? '<p class="klein">Wird geladen …</p>' : kalender ? `<ul>${kalender}</ul>` : '<p class="klein">Keine anstehenden Termine.</p>'}
+        ${v?.eingerichtet === false ? '<p class="klein">Dojo Master Pro ist für den Verein noch nicht eingerichtet: Öffne es einmal als Vereins-Admin.</p>' : ''}
+        ${quellenFehler.length ? `<p class="klein">Nicht erreichbar: ${esc(quellenFehler.join(', '))}.</p>` : ''}</div>
+      <div class="offen"><h4>Zu erledigen</h4>${offen ? `<ul class="punkte">${offen}</ul>` : `<p class="klein">${laedt ? 'Wird geladen …' : 'Nichts für deine Rolle.'}</p>`}${lizenzListe}</div>
+    </div></section>`;
 }
 
 function modulwahl() {
@@ -179,7 +244,9 @@ function modulwahl() {
     $('#buchen').disabled = true;
     try {
       await api('/portal/module', { methode: 'PUT', daten: { module: Object.keys(wahl).filter((k) => wahl[k]), bestaetigt: true } });
-      wahl = {}; stand = await api('/portal');
+      // Neue Module stehen erst im erneuerten Token (aud) – sonst lehnen die Apps die Abfrage ab
+      await tokenErneuern();
+      wahl = {}; stand = await api('/portal'); appsLaden();
       toast('Buchung bestätigt.');
       location.hash = '#/dashboard';
     } catch (e) { toast(e.message); pruefe(); }
@@ -193,10 +260,22 @@ function zeichnen() {
   if (ansicht === 'module') modulwahl(); else dashboard();
 }
 
+/** Übersichten der gebuchten Apps nachladen; das Dashboard steht vorher schon (Kacheln zeigen „Wird geladen …“). */
+async function appsLaden() {
+  ausApps = {};
+  const modul = (s) => stand.module?.find((m) => m.schluessel === s && m.gebucht && sichereUrl(m.url));
+  const dojo = modul('dojo-master-pro'); const turnier = modul('hajime-pro');
+  if (!dojo) return;
+  const [verwaltung, turniere] = await Promise.all([appAbruf(dojo.url, '/api/portal/verwaltung'), turnier ? appAbruf(turnier.url, '/api/portal/turniere') : null]);
+  ausApps = { verwaltung, ...(turniere ? { turniere } : {}) };
+  if (!location.hash.startsWith('#/module')) zeichnen();
+}
+
 async function laden() {
   stand = await api('/portal');
   if (stand.verein) localStorage.setItem(LS_VEREIN, stand.verein.verein_id);
   zeichnen();
+  appsLaden();
 }
 
 async function start() {

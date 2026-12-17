@@ -133,6 +133,16 @@ export async function lizenzenVon(ctx, db, { person_id, gradart = null }) {
 /** Wettkampf-Lizenzen vieler Personen (Aufrufer hat die Personen schon geprüft): je Person Liste mit Zeitraum und Aussetzungen,
  *  damit die App die Gültigkeit am Turniertag selbst bestimmt. */
 export const WETTKAMPF_ARTEN = ['judopass', 'wettkampflizenz', 'wettkampflizenz_einzel', 'wettkampflizenz_mannschaft'];
+/**
+ * Lizenzen der genannten Personen, die in den nächsten `tage` Tagen ablaufen. Ohne eigene Rechteprüfung:
+ * der Aufrufer (personen.ablaufendeLizenzenImVerein) hat Mitgliedschaft und Leserecht bereits geprüft.
+ */
+export async function ablaufendeVon(ctx, db, { person_ids, tage = 90 }) {
+  if (!person_ids.length) return [];
+  const tag = tagVon(ctx.jetzt);
+  return daten.ablaufendeLizenzenVon(db, { personIds: person_ids, bis: plusTage(tag, tage), tag });
+}
+
 export async function wettkampfLizenzen(ctx, db, { person_ids, arten = WETTKAMPF_ARTEN }) {
   const tag = tagVon(ctx.jetzt);
   const je = new Map();

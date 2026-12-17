@@ -702,6 +702,17 @@ export async function austritteVollziehen(ctx, db, { konten }) {
 /** Aktive Mitglieder des Vereins mit Judopass-Nr., Judopass-Lizenz, Wettkampflizenz/Startrechten und höchstem Grad – eine Abfrage statt
  *  je Person. Nur im Kontext des eigenen Vereins und mit mitglieder:LESEN (Trainer, Admin); Lizenzen nur mit Scope lizenzen:lesen bzw.
  *  lizenzen:judopass und in den Lizenzarten der App, der Grad nur mit graduierungen:lesen. */
+/** Portal: Lizenzen aktiver Mitglieder, die bald ablaufen (Scope lizenzen:lesen, Recht mitglieder:LESEN im aktiven Verein). */
+export async function ablaufendeLizenzenImVerein(ctx, db, { verein_id, tage = 90 }) {
+  if (!ctx.rechte.app_scopes.includes('lizenzen:lesen')) throw nichtGefundenFehler();
+  if (ctx.kontext?.art !== 'verein' || ctx.kontext.id !== verein_id) throw nichtGefundenFehler();
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', mitgliedsZiel(verein_id, 'aktiv'));
+  const ms = await daten.wettkaempferDesVereins(db, verein_id);
+  const name = new Map(ms.map((m) => [m.person_id, `${m.vorname} ${m.nachname}`]));
+  return (await lizenzen.ablaufendeVon(ctx, db, { person_ids: ms.map((m) => m.person_id), tage }))
+    .map((l) => ({ person: name.get(l.person_id) ?? null, lizenz: l.art_name, gueltig_bis: l.gueltig_bis }));
+}
+
 export async function wettkaempferLesen(ctx, db, { verein_id }) {
   const s = ctx.rechte.app_scopes;
   if (!s.includes('mitglieder:lesen') || !s.includes('mitglieder:person')) throw nichtGefundenFehler();

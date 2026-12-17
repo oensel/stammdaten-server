@@ -698,6 +698,14 @@ export async function anwendungsAdresse(ctx, db, { schluessel }) {
 /** Anwendungen, die ein Verein im Portal selbst buchen kann (Dan-Manager und Konsole nicht). */
 export const BUCHBARE_MODULE = Object.freeze(['dojo-master-pro', 'hajime-pro', 'kyu-manager-pro']);
 
+/** Herkünfte (Origin) der buchbaren Anwendungen: das Portal fragt deren Übersichten direkt im Browser ab (CSP connect-src). */
+export async function moduleHerkuenfte(db) {
+  const alle = await daten.anwendungenLesen(db);
+  const h = new Set();
+  for (const a of alle) if (BUCHBARE_MODULE.includes(a.schluessel) && a.aktiv && a.url) { try { h.add(new URL(a.url).origin); } catch { /* keine gültige Adresse */ } }
+  return [...h].sort();
+}
+
 /** Freigegebene Vereine des angemeldeten Kontos mit Rolle. */
 export async function eigeneVereine(ctx, db) {
   if (!ctx.benutzer) throw nichtGefundenFehler();
