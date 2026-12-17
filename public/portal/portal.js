@@ -14,6 +14,8 @@ const MODULE = {
   'kyu-manager-pro': { kurz: 'TP', klasse: 'tp', unter: 'Für das Tablet auf oder an der Matte', punkte: ['Teilnehmer der Trainingsgruppe im Überblick', 'Geführte Modul- und vollständige Prüfungen', 'Komplettes, aktuelles Prüfungsprogramm', 'DokuMe-Integration', 'Lernzugang für Schüler'] },
 };
 
+// Logo der App wie auf der Anmeldeseite
+const bild = (m) => `<span class="bild logo"><img src="/anmelden/logo/${encodeURIComponent(m.schluessel)}.png" alt=""></span>`;
 const $ = (s) => document.querySelector(s);
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -135,7 +137,7 @@ function dashboard() {
     if (m.gebucht && m.schluessel === 'dojo-master-pro') return verwaltungsKachel(m, b, url);
     // Der Pfeil öffnet die App im neuen Tab; die Anmeldung dort läuft über dasselbe SSO-Cookie
     const pfeil = m.gebucht && url ? `<a class="pfeil" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(m.name)} im neuen Tab öffnen" aria-label="${esc(m.name)} öffnen">→</a>` : '';
-    const kopf = `<header><span class="bild ${b.klasse}">${b.kurz}</span><h3>${esc(m.name)}</h3>${pfeil}</header>`;
+    const kopf = `<header>${bild(m)}<h3>${esc(m.name)}</h3>${pfeil}</header>`;
     if (m.gebucht) {
       const daten = (m.daten ?? []).map((k) => `<div class="wert"><b>${esc(k.wert)}</b><span>${esc(k.titel)}${k.cent ? ` · ${euro(k.cent)}` : ''}</span></div>`).join('');
       return `<section class="kachel">${kopf}${daten ? `<div class="werte">${daten}</div>` : ''}
@@ -201,7 +203,7 @@ function verwaltungsKachel(m, b, url) {
     punkt('Anwärteranfragen', ok ? v.anwaerter : null),
     punkt('Auslaufende Lizenzen', lizenzen ? lizenzen.length : null, ' <small>(90 Tage)</small>'),
   ].join('');
-  return `<section class="kachel breit"><header><span class="bild ${b.klasse}">${b.kurz}</span><h3>${esc(m.name)}</h3>${pfeil}</header>
+  return `<section class="kachel breit"><header>${bild(m)}<h3>${esc(m.name)}</h3>${pfeil}</header>
     <div class="verwaltung">
       <div class="kalender"><h4>Kalender <small>nächste 30 Tage</small></h4>
         ${laedt ? '<p class="klein">Wird geladen …</p>' : kalender ? `<ul>${kalender}</ul>` : '<p class="klein">Keine anstehenden Termine.</p>'}
@@ -230,7 +232,7 @@ function modulwahl() {
     <div class="module">${stand.module.map((m) => {
       const b = MODULE[m.schluessel];
       return `<article class="modul${wahl[m.schluessel] ? ' gewaehlt' : ''}">
-        <div class="modul-kopf"><span class="bild ${b.klasse}">${b.kurz}</span><div><h3>${esc(m.name)}</h3><small>${esc(b.unter)}</small></div>${marke(m)}</div>
+        <div class="modul-kopf">${bild(m)}<div><h3>${esc(m.name)}</h3><small>${esc(b.unter)}</small></div>${marke(m)}</div>
         <ul>${b.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
         <div class="preis">${euro(m.preis_cent)} <small>pro Monat</small></div>
         <label class="schalter">${wahl[m.schluessel] ? 'Gebucht' : 'Nicht gebucht'}<input type="checkbox" data-modul="${esc(m.schluessel)}"${wahl[m.schluessel] ? ' checked' : ''}><span class="bahn"></span></label>
