@@ -1,0 +1,81 @@
+/* Portal hajime-pro.de: Dashboard und Modulwahl (Gestaltung aus dem Entwurf .lokal/entwurf-portal) */
+:root { --navy: #1b3158; --navy-2: #24407a; --rot: #c8102e; --bg: #f4f1ea; --karte: #fff; --text: #1e293b; --grau: #64748b; --rand: #ddd7c9; --ok: #047857; --ok-bg: #d1fae5; --warn: #b45309; }
+* { box-sizing: border-box; }
+body { margin: 0; font-family: Roboto, "Segoe UI", system-ui, sans-serif; color: var(--text); background: var(--bg); }
+button { font: inherit; cursor: pointer; }
+[hidden] { display: none !important; }
+.leise { color: var(--grau); }
+.logo { display: flex; align-items: center; gap: 12px; text-decoration: none; color: #fff; }
+.logo img { height: 34px; }
+.logo .wort { display: flex; flex-direction: column; line-height: 1; }
+.logo .wort b { font-size: 18px; font-weight: 900; letter-spacing: .03em; }
+.logo .wort span { margin-top: 3px; font-size: 8.5px; font-weight: 600; letter-spacing: .25em; text-transform: uppercase; }
+.kopf { background: var(--navy); color: #fff; padding: 10px 28px; display: flex; align-items: center; gap: 20px; border-bottom: 3px solid var(--rot); flex-wrap: wrap; }
+.kopf nav { display: flex; gap: 4px; margin-left: 18px; }
+.kopf nav a { color: #cbd5e1; padding: 8px 12px; border-radius: 4px; font-weight: 600; text-decoration: none; }
+.kopf nav a.an, .kopf nav a:hover { color: #fff; background: rgba(255,255,255,.12); }
+.verein { margin-left: auto; display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.verein select { font: inherit; background: rgba(255,255,255,.1); color: #fff; border: 1px solid rgba(255,255,255,.3); border-radius: 4px; padding: 5px 8px; }
+.verein select option { color: #111; }
+.abmelden { background: none; border: 1px solid rgba(255,255,255,.35); color: #fff; border-radius: 4px; padding: 5px 10px; }
+main { max-width: 1180px; margin: 0 auto; padding: 26px 28px 60px; }
+h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
+.unterzeile { color: var(--grau); margin: 0 0 22px; }
+.knopf { background: var(--navy); color: #fff; border: 0; border-radius: 6px; padding: 12px 18px; font-weight: 700; font-size: 15px; }
+.knopf:hover { background: var(--navy-2); }
+.knopf.rot { background: var(--rot); }
+.knopf:disabled { opacity: .45; cursor: not-allowed; }
+.klein { font-size: 12px; color: var(--grau); }
+.hinweisbox { background: #eef2fb; border-left: 4px solid var(--navy); padding: 10px 12px; border-radius: 4px; font-size: 13px; margin-bottom: 16px; line-height: 1.45; }
+.fehlerbox { background: #fee2e2; border-left: 4px solid var(--rot); padding: 10px 12px; border-radius: 4px; margin-bottom: 16px; }
+/* Modulwahl */
+.module { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.modul { background: var(--karte); border: 2px solid var(--rand); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
+.modul.gewaehlt { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(27,49,88,.12); }
+.modul-kopf { display: flex; align-items: center; gap: 12px; }
+.bild { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 18px; flex: none; }
+.modul-kopf h3 { margin: 0; font-size: 17px; }
+.modul-kopf small { color: var(--grau); }
+.modul ul { margin: 0; padding-left: 18px; color: var(--grau); font-size: 13px; line-height: 1.6; flex: 1; }
+.preis { font-size: 22px; font-weight: 800; color: var(--navy); } .preis small { font-size: 12px; font-weight: 400; color: var(--grau); }
+.schalter { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--rand); padding-top: 12px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.schalter input { position: absolute; opacity: 0; pointer-events: none; }
+.schalter .bahn { width: 46px; height: 26px; border-radius: 13px; background: #cbd5e1; position: relative; transition: background .15s; }
+.schalter .bahn::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
+.schalter input:checked + .bahn { background: var(--navy); }
+.schalter input:checked + .bahn::after { left: 23px; }
+.schalter input:focus-visible + .bahn { outline: 2px solid var(--navy); outline-offset: 2px; }
+.schalter input:disabled + .bahn { opacity: .5; }
+.marke { margin-left: auto; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 10px; }
+.marke.aktiv { background: var(--ok-bg); color: var(--ok); } .marke.neu { background: #e0e7ff; color: var(--navy); } .marke.weg { background: #fee2e2; color: var(--rot); }
+.zusammenfassung { margin-top: 22px; background: var(--karte); border: 1px solid var(--rand); border-radius: 10px; padding: 20px; display: grid; grid-template-columns: 1fr 340px; gap: 24px; }
+.zusammenfassung h3 { margin: 0 0 8px; }
+.zusammenfassung table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.zusammenfassung td { padding: 7px 0; border-bottom: 1px solid #eee; } .zusammenfassung td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.zusammenfassung tfoot td { font-weight: 800; border: 0; padding-top: 12px; font-size: 16px; }
+.bestaetigen { display: flex; flex-direction: column; gap: 12px; }
+.bestaetigen label { display: flex; gap: 10px; font-size: 13px; line-height: 1.45; }
+.bestaetigen input { margin-top: 3px; accent-color: var(--navy); width: 16px; height: 16px; flex: none; }
+.diff { font-size: 13px; color: var(--grau); }
+/* Dashboard */
+.leiste-module { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 20px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 16px; border: 2px solid var(--navy); color: var(--navy); font-weight: 700; font-size: 13px; background: rgba(27,49,88,.06); }
+.chip.aus { border-color: var(--rand); color: var(--grau); background: none; font-weight: 600; }
+.link { color: var(--navy); font-weight: 700; }
+.kennzahlen { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 22px; }
+.kz { background: var(--karte); border: 1px solid var(--rand); border-left: 4px solid var(--navy); border-radius: 8px; padding: 14px 16px; }
+.kz b { display: block; font-size: 26px; color: var(--navy); }
+.kz span { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--grau); font-weight: 700; }
+.raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.kachel { background: var(--karte); border: 1px solid var(--rand); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
+.kachel header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rand); }
+.kachel header .bild { width: 26px; height: 26px; border-radius: 6px; font-size: 12px; }
+.kachel header h3 { margin: 0; font-size: 15px; flex: 1; }
+.kachel header a { font-size: 12px; color: var(--navy); font-weight: 700; }
+.kachel ul { margin: 0; padding: 10px 16px 14px 34px; color: var(--grau); font-size: 14px; line-height: 1.6; }
+.kachel.gesperrt { background: repeating-linear-gradient(135deg, #faf8f3 0 12px, #f3efe6 12px 24px); }
+.gesperrt-inhalt { padding: 22px 16px; text-align: center; color: var(--grau); font-size: 14px; flex: 1; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; }
+.gesperrt-inhalt .knopf { padding: 8px 18px; font-size: 13px; text-decoration: none; }
+.vf { background: #0f766e; } .te { background: var(--navy); } .tp { background: #b45309; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: var(--ok); color: #fff; padding: 12px 20px; border-radius: 6px; font-weight: 600; box-shadow: 0 8px 24px rgba(0,0,0,.2); }
+@media (max-width: 900px) { .module, .raster { grid-template-columns: 1fr; } .zusammenfassung { grid-template-columns: 1fr; } .kopf nav { margin-left: 0; } }

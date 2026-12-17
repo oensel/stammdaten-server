@@ -1363,3 +1363,8 @@ export async function adminPersonAendern(ctx, db, { id, version, aenderung }) {
     throw e;
   }
 }
+/** Anzahl aktueller Mitglieder eines Vereins für das Portal; null ohne mitglieder:LESEN im Verein. */
+export async function mitgliederAnzahl(ctx, db, { verein_id }) {
+  if (!darf(ctx, 'mitglieder:LESEN', { vereine: [verein_id] })) return null;
+  return (await daten.adminMitgliederJeVerein(db, [verein_id]))[0]?.n ?? 0;
+}

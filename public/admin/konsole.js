@@ -9,7 +9,7 @@ const SP = { pkce: 'sd_konsole_pkce', access: 'sd_konsole_access', refresh: 'sd_
 const GROESSE = 50;
 const ANWENDUNGEN = { 'kyu-manager-pro': 'Kyu-Manager Pro', 'dojo-master-pro': 'Dojo Master Pro', 'hajime-pro': 'Hajime Pro' };
 /** Anwendungen, die die Konsole gar nicht zeigt */
-const AUSGEBLENDET = ['dan-manager-pro'];
+const AUSGEBLENDET = ['dan-manager-pro', 'hajime-portal'];
 const sichtbar = (schluessel) => !AUSGEBLENDET.includes(schluessel);
 
 const $ = (s, w = document) => w.querySelector(s);

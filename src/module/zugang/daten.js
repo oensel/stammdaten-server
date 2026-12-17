@@ -291,3 +291,7 @@ export const superAdminsSperren = async (db) => (await db.query(
 export const benutzerFuerAdmin = (db, id) => eine(db,
   `select ${ADMIN_BENUTZER}, b.geloescht_am from benutzer b where b.id = $1 and b.geloescht_am is null for update of b`, [id]);
 export const superAdminSetzen = (db, { id, wert, von }) => db.query('update benutzer set ist_super_admin = $2, geaendert_von = $3 where id = $1', [id, wert, von]);
+
+// ---- Portal (hajime-pro.de): eigene Vereine und gebuchte Module ----
+export const eigeneVereine = async (db, benutzerId) => (await db.query(
+  `select verein_id, rolle from benutzer_vereine where benutzer_id = $1 and status = 'freigegeben' and geloescht_am is null`, [benutzerId])).rows;

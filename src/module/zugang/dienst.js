@@ -388,7 +388,7 @@ export async function registrierungAusDokume(ctx, db, { auftrag, person, vereine
       for (const { v, rolle } of liste) {
         const z = await daten.zugehoerigkeitAusDokume(c, { benutzerId: id, vereinId: v.id, rolle, jetzt: ctx.jetzt });
         await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'vereinszugehoerigkeit', objekt_id: z.id, neu: { benutzer_id: id, verein_id: v.id, rolle, status: 'freigegeben', quelle: 'dokume' } });
-        if (anw && await daten.freigabeSetzen(c, { anwendungId: anw.id, vereinId: v.id })) {
+        if (anw && BUCHBARE_MODULE.includes(r.anwendung) && await daten.freigabeSetzen(c, { anwendungId: anw.id, vereinId: v.id })) {
           await audit.schreiben(ctx, c, { aktion: 'recht_vergeben', objekt_art: 'anwendung_freigabe', objekt_id: anw.id, neu: { anwendung: r.anwendung, verein_id: v.id, quelle: 'dokume' } });
         }
       }
@@ -692,4 +692,40 @@ export async function ansichtZielPruefen(ctx, db, { benutzer_id }) {
 export async function anwendungsAdresse(ctx, db, { schluessel }) {
   nurSuperAdmin(ctx);
   return (await daten.anwendungLesen(db, schluessel)) ?? null;
+}
+
+// ---- Portal (hajime-pro.de): Module des Vereins buchen und abbestellen ----
+/** Anwendungen, die ein Verein im Portal selbst buchen kann (Dan-Manager und Konsole nicht). */
+export const BUCHBARE_MODULE = Object.freeze(['dojo-master-pro', 'hajime-pro', 'kyu-manager-pro']);
+
+/** Freigegebene Vereine des angemeldeten Kontos mit Rolle. */
+export async function eigeneVereine(ctx, db) {
+  if (!ctx.benutzer) throw nichtGefundenFehler();
+  return daten.eigeneVereine(db, ctx.benutzer.id);
+}
+/** Gebuchte Module (Freigaben) und Adressen der buchbaren Anwendungen eines Vereins, dem das Konto angehört. */
+export async function vereinsModuleLesen(ctx, db, { verein_id }) {
+  if (!ctx.benutzer || !(await daten.freigegebeneVereine(db, ctx.benutzer.id)).includes(verein_id)) throw nichtGefundenFehler();
+  const gebucht = new Set((await daten.anwendungenJeVerein(db, [verein_id])).map((a) => a.schluessel));
+  const alle = await daten.anwendungenLesen(db);
+  return BUCHBARE_MODULE.map((s) => alle.find((a) => a.schluessel === s)).filter((a) => a?.aktiv)
+    .map((a) => ({ schluessel: a.schluessel, url: a.url ?? null, gebucht: gebucht.has(a.schluessel) }));
+}
+/** Setzt die gebuchten Module eines Vereins (Recht vereine:AENDERN im Verein); jede Änderung mit Audit. */
+export async function vereinsModuleSetzen(ctx, db, { verein_id, module }) {
+  if (module.some((m) => !BUCHBARE_MODULE.includes(m))) throw ungueltigFehler('Unbekanntes Modul', 'modul_unbekannt');
+  await verlangeAuf(ctx, db, 'vereine:AENDERN', { vereine: [verein_id] });
+  return schreibeA(db, async (c) => {
+    const aenderungen = [];
+    for (const schluessel of BUCHBARE_MODULE) {
+      const a = await daten.anwendungSperren(c, schluessel);
+      if (!a || !a.aktiv) continue;
+      const buchen = module.includes(schluessel);
+      const geaendert = buchen ? await daten.freigabeSetzen(c, { anwendungId: a.id, vereinId: verein_id }) : await daten.freigabeEntfernen(c, { anwendungId: a.id, vereinId: verein_id });
+      if (!geaendert) continue;
+      aenderungen.push({ anwendung: schluessel, gebucht: buchen });
+      await audit.schreiben(ctx, c, { aktion: buchen ? 'recht_vergeben' : 'recht_entzogen', objekt_art: 'anwendung_freigabe', objekt_id: a.id, [buchen ? 'neu' : 'alt']: { anwendung: schluessel, verein_id, quelle: 'portal' } });
+    }
+    return { verein_id, aenderungen };
+  });
 }

@@ -8,7 +8,7 @@ export const anmeldeseite = `<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Anmelden – Judo-Verbund</title>
+<title>Anmelden – Hajime Pro</title>
 <meta name="color-scheme" content="light dark">
 <style>
   /* Farben wie Hajime Pro / Dojo Master Pro / Kyu-Manager Pro: Dojo-Blau, Reispapier mit Gewebemuster; dunkel nach dem Betriebssystem */
@@ -27,10 +27,28 @@ export const anmeldeseite = `<!DOCTYPE html>
     }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; font-family: Roboto, "Segoe UI", system-ui, sans-serif; color: var(--text);
+  body { margin: 0; min-height: 100vh; display: grid; grid-template-columns: 1.1fr 1fr; font-family: Roboto, "Segoe UI", system-ui, sans-serif; color: var(--text);
          background: repeating-linear-gradient(45deg, var(--gewebe) 0, var(--gewebe) 2px, transparent 2px, transparent 10px),
                      repeating-linear-gradient(-45deg, var(--gewebe) 0, var(--gewebe) 2px, transparent 2px, transparent 10px), var(--verlauf); }
-  body::before { content: "柔道"; position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 42vmin; color: var(--zeichen); z-index: -1; pointer-events: none; }
+  /* Bühne im Hajime-Pro-Design: Logo oben, Botschaft in der vertikalen Mitte */
+  .buehne { background: radial-gradient(circle at 30% 20%, #24407a, #1b3158 70%); color: #fff; padding: 48px; display: flex; flex-direction: column; position: relative; overflow: hidden; }
+  .buehne::after { content: "柔道"; position: absolute; right: -20px; bottom: -60px; font-size: 260px; opacity: .06; font-weight: 900; pointer-events: none; }
+  .buehne > div { margin: auto 0; }
+  .buehne h2 { font-size: 30px; margin: 40px 0 12px; max-width: 480px; }
+  .buehne p { color: #fff; opacity: .85; max-width: 460px; line-height: 1.5; font-size: 1rem; }
+  .apps-zeile { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+  .apps-zeile span { border: 1px solid rgba(255,255,255,.35); border-radius: 20px; padding: 6px 14px; font-size: 13px; font-weight: 600; }
+  .hp-logo { display: flex; align-items: center; gap: 14px; color: #fff; text-decoration: none; }
+  .hp-logo img { height: 64px; }
+  .hp-logo span { display: flex; flex-direction: column; line-height: 1; }
+  .hp-logo b { font-size: 34px; font-weight: 900; letter-spacing: .03em; }
+  .hp-logo small { margin-top: 6px; font-size: 13px; font-weight: 600; letter-spacing: .28em; text-transform: uppercase; }
+  .formularseite { display: flex; align-items: center; justify-content: center; padding: 40px 20px; }
+  .formularseite::before { content: ""; }
+  body.konsole { display: flex; align-items: center; justify-content: center; }
+  body.konsole .buehne { display: none; }
+  @media (max-width: 900px) { body { grid-template-columns: 1fr; } .buehne { display: none; } }
+  @media (min-width: 901px) { body:not(.konsole) .marke { display: none; } }
   .karte { width: min(420px, 94vw); background: var(--karte); border: 2px solid var(--rand); border-radius: 4px; box-shadow: var(--schatten); padding: 28px; }
   /* Wortbildmarke wie in den Apps: Symbol, Name, gesperrter Untertitel */
   .marke { display: flex; align-items: center; justify-content: center; gap: .8em; font-size: 17.4px; margin: 0 0 22px; }
@@ -56,8 +74,17 @@ export const anmeldeseite = `<!DOCTYPE html>
 </style>
 </head>
 <body>
+<section class="buehne" id="buehne">
+  <a class="hp-logo" href="/"><img src="/portal/gi-hell.png" alt=""><span><b>HAJIME PRO</b><small>your Judo Software</small></span></a>
+  <div>
+    <h2>Ein Konto für alles, was dein Verein im Judo braucht.</h2>
+    <p>Verwaltung und Finanzen, Turniere und Events, Training und Prüfungen: Mit einem Hajime-Pro-Konto verlierst du nie den Überblick. Unser Ziel: komplizierte Abläufe einfach machen.</p>
+    <div class="apps-zeile"><span>Verwaltung &amp; Finanzen</span><span>Turnier- und Event-Manager</span><span>Training &amp; Prüfung</span></div>
+  </div>
+</section>
+<div class="formularseite">
 <main class="karte">
-  <h1 class="marke"><picture id="logo" hidden><source id="logoDunkel" media="(prefers-color-scheme: dark)"><img id="logoHell" alt=""></picture><div><b id="titel">Judo-Verbund</b><small id="untertitel">Anmeldung</small></div></h1>
+  <h1 class="marke"><picture id="logo"><source id="logoDunkel" media="(prefers-color-scheme: dark)" srcset="/portal/gi-hell.png"><img id="logoHell" src="/portal/gi.png" alt=""></picture><div><b id="titel">Hajime Pro</b><small id="untertitel">your Judo Software</small></div></h1>
 
   <div class="reiter" role="tablist" id="reiter">
     <button type="button" role="tab" id="tabAnmelden" aria-selected="true">Anmelden</button>
@@ -84,11 +111,10 @@ export const anmeldeseite = `<!DOCTYPE html>
       <label for="regBenutzer">Benutzername</label><input id="regBenutzer" autocapitalize="none" autocomplete="username">
     </div>
     <div id="regDokume">
-      <p class="hinweis">Registriert wird über dein DokuMe-Konto. Dafür brauchst du die Browser-Erweiterung des Verbunds.</p>
-      <label for="regEmail">E-Mail-Adresse (für die Anmeldung hier)</label><input id="regEmail" type="email" autocapitalize="none" autocomplete="email">
+      <p class="hinweis">Ein Konto für alle Hajime-Pro-Module. Deinen Verein, Namen und deine Rolle holen wir danach aus DokuMe (Browser-Erweiterung des Verbunds).</p>
+      <label for="regEmail">E-Mail-Adresse</label><input id="regEmail" type="email" autocapitalize="none" autocomplete="email">
     </div>
     <label for="regPasswort">Passwort (mindestens 8 Zeichen)</label><input id="regPasswort" type="password" autocomplete="new-password">
-    <label for="regPasswort2">Passwort wiederholen</label><input id="regPasswort2" type="password" autocomplete="new-password">
     <button class="haupt" type="submit" id="regKnopf">Registrieren</button>
   </form>
 
@@ -120,6 +146,7 @@ export const anmeldeseite = `<!DOCTYPE html>
   <div id="fertig" hidden><p id="fertigText">Gespeichert.</p></div>
   <p class="fehler" id="fehler" role="alert"></p>
 </main>
+</div>
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
@@ -130,23 +157,14 @@ export const anmeldeseite = `<!DOCTYPE html>
   const challenge = p.get('code_challenge') || '';
   const modus = p.get('modus') || 'anmelden'; // anmelden | registrieren | pin
   const qrToken = p.get('token') || '';
-  // Wortbildmarke je App; Logos liefert der Stammdaten-Server selbst (/anmelden/logo/<app>[-dunkel].png). Unbekannt: neutraler Kopf.
-  const MARKEN = {
-    'hajime-pro': ['Hajime Pro', 'Judo Tournament Manager'],
-    'dojo-master-pro': ['Dojo Master Pro', 'Judo Club Manager'],
-    'kyu-manager-pro': ['Kyu-Manager Pro', 'Kyu-Ausbildung'],
-  };
-  if (Object.prototype.hasOwnProperty.call(MARKEN, client)) {
-    $('titel').textContent = MARKEN[client][0]; $('untertitel').textContent = MARKEN[client][1];
-    $('logoHell').src = '/anmelden/logo/' + client + '.png'; $('logoDunkel').srcset = '/anmelden/logo/' + client + '-dunkel.png';
-    $('logo').hidden = false; document.title = 'Anmelden – ' + MARKEN[client][0];
-  }
+  // Eine Maske für alle Apps im Hajime-Pro-Design (hajime-pro.de, kyu., dojo., turnier.); ohne App geht es ins Portal (Dashboard)
+  if (!client) { location.replace('/portal'); return; }
   // Stammdaten-Konsole: nur Super-Admins (der Server stellt anderen keinen Code aus); darum ohne Registrierung und ohne Passwort vergessen über DokuMe
   const nurSuperAdmin = client === 'stammdaten-konsole';
   if (nurSuperAdmin) {
     $('titel').textContent = 'Stammdaten-Konsole'; $('untertitel').textContent = 'Nur für Super-Admins';
     $('logoHell').src = '/anmelden/logo/stammdaten-konsole.png'; $('logoDunkel').srcset = '/anmelden/logo/stammdaten-konsole-dunkel.png';
-    $('logo').hidden = false; document.title = 'Anmelden – Stammdaten-Konsole';
+    document.body.classList.add('konsole'); document.title = 'Anmelden – Stammdaten-Konsole';
     for (const id of ['reiter', 'vergessen']) $(id).style.display = 'none';
   }
   let accessToken = null; let passwortImSpeicher = null; let dokume = null;
@@ -231,7 +249,6 @@ export const anmeldeseite = `<!DOCTYPE html>
     ev.preventDefault(); fehler('');
     const pw = $('regPasswort').value;
     if (pw.length < 8) return fehler('Das Passwort braucht mindestens 8 Zeichen.');
-    if (pw !== $('regPasswort2').value) return fehler('Die Passwörter stimmen nicht überein.');
     try {
       if (qrToken) {
         const benutzername = $('regBenutzer').value.trim();
@@ -286,8 +303,7 @@ export const anmeldeseite = `<!DOCTYPE html>
     if (!client || !ruecksprung) { $('formAnmelden').hidden = true; $('reiter').hidden = true; fehler('Bitte die Anmeldung aus einer App heraus öffnen.'); return; }
     {
       try {
-        const a = await rufe('/v2/anmeldung/client?client=' + encodeURIComponent(client) + '&redirect_uri=' + encodeURIComponent(ruecksprung), { methode: 'GET' });
-        if (!Object.prototype.hasOwnProperty.call(MARKEN, client)) document.title = 'Anmelden – ' + a.name;
+        await rufe('/v2/anmeldung/client?client=' + encodeURIComponent(client) + '&redirect_uri=' + encodeURIComponent(ruecksprung), { methode: 'GET' });
       } catch (e) { $('formAnmelden').hidden = true; $('reiter').hidden = true; fehler(e.message); return; }
     }
     if (!nurSuperAdmin && (modus === 'registrieren' || qrToken)) tab(true);

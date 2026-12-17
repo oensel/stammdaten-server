@@ -108,7 +108,20 @@ oder selbst `PUT /v2/pruefer-pin` mit dem Access-Token aufrufen und das Passwort
 6. Passwort vergessen: Das neue Passwort gilt erst nach 24 Stunden (`DOKUME_RESET_STUNDEN`); bis dahin gilt das alte, und der
    Kontoinhaber bekommt eine Mail mit Abbruch-Link. Die Apps brauchen dafür nichts zu tun.
 
-## 7. Offene Punkte
+## 7. Portal hajime-pro.de und Konsole
+
+- **hajime-pro.de ist das Portal** (`GET /` und `GET /portal` des Stammdaten-Servers, Client `hajime-portal`, Migration 078):
+  Dashboard des Vereins und Modulwahl. Wer `/anmelden` ohne `client` aufruft, landet dort; nach Login oder Registrierung
+  geht es immer ins Dashboard. Module (Verwaltung & Finanzen = `dojo-master-pro`, Turnier- und Event-Manager = `hajime-pro`,
+  Training & Prüfung = `kyu-manager-pro`) bucht nur, wer im Verein `vereine:AENDERN` hat (Vereins-Admin), mit Preisbestätigung
+  (`PUT /v2/portal/module { module, bestaetigt: true }`, Verein per `X-Verein`); jede Änderung steht im Audit (`anwendung_freigabe`, `quelle: portal`).
+- **Der Turnier- und Event-Manager zieht auf `turnier.hajime-pro.de`** (Rücksprung `https://turnier.hajime-pro.de/auth/zurueck` ist eingetragen).
+  DNS, Proxy und `CLOUD_URL` von Hajime Pro stellt der Betrieb um.
+- **Eine Maske für alle Apps** im Hajime-Pro-Design; Registrierung nur mit E-Mail und Passwort, Name, Verein und Rolle kommen aus DokuMe.
+  Die Registrierung aus dem Portal gibt keiner App eine Freigabe; gebucht wird im Portal.
+- **Stammdaten-Konsole** nur über den Direktlink `https://sd.hajime-pro.de/admin` (eigene schlichte Maske, nur Super-Admins).
+
+## 8. Offene Punkte
 
 - Der AGB-/Kostenhinweis der Hajime-Registrierung gehört nicht auf die Anmeldeseite; er kommt später an anderer Stelle (Entscheidung des Nutzers).
 - `/anmelden` ist eine Oberfläche, keine API, und liegt darum ohne `/v2`-Präfix.

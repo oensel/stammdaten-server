@@ -329,3 +329,7 @@ export async function adminAnwendungspreisLoeschen(ctx, db, { id }) {
   if (!alt) throw nichtGefundenFehler();
   return alt;
 }
+/** Öffentliche Preise je Anwendung zu einem Tag (Portal: Anzeige vor der Buchung). */
+export async function anwendungspreiseZum(_ctx, db, { datum }) {
+  return Object.fromEntries((await daten.anwendungspreiseZum(db, datum)).map((p) => [p.anwendung, p.preis_cent]));
+}

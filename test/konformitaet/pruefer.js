@@ -9,6 +9,7 @@ export const PFEILE = {
   judopass: ['rechte', 'finanzen', 'lizenzen'], abgleich: ['personen', 'graduierung', 'lizenzen'],
   benachrichtigung: [], audit: [], dokume: [],
   admin: ['zugang', 'organisation', 'personen', 'rechte', 'finanzen', 'lizenzen', 'graduierung'] /* Super-Admin-Konsole: orchestriert nur über die Dienste der Fachmodule */,
+  portal: ['zugang', 'organisation', 'personen', 'rechte', 'finanzen'] /* Portal hajime-pro.de: Dashboard und Modulbuchung nur über die Dienste der Fachmodule */,
 };
 const BLATT = ['benachrichtigung', 'audit'];
 const PIPELINE = ['zugang', 'rechte', 'lizenzen'];
