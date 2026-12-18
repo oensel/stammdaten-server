@@ -30,15 +30,24 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 .fehlerbox { background: #fee2e2; border-left: 4px solid var(--rot); padding: 10px 12px; border-radius: 4px; margin-bottom: 16px; }
 /* Modulwahl */
 .module { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-.modul { background: var(--karte); border: 2px solid var(--rand); border-radius: 10px; padding: 18px; display: flex; flex-direction: column; gap: 10px; }
-.modul.gewaehlt { border-color: var(--navy); box-shadow: 0 0 0 3px rgba(27,49,88,.12); }
-.modul-kopf { display: flex; align-items: center; gap: 12px; }
+.modul { background: var(--karte); border: 1px solid var(--rand); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; }
+.modul.gewaehlt { border-color: var(--navy); box-shadow: inset 0 3px 0 var(--navy); }
+.modul-kopf { display: flex; align-items: center; gap: 12px; min-height: 56px; }
 .bild { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center; color: #fff; font-weight: 900; font-size: 18px; flex: none; }
 .modul-kopf h3 { margin: 0; font-size: 17px; }
 .modul-kopf small { color: var(--grau); }
 .modul ul { margin: 0; padding-left: 18px; color: var(--grau); font-size: 13px; line-height: 1.6; flex: 1; }
-.preis { font-size: 22px; font-weight: 800; color: var(--navy); } .preis small { font-size: 12px; font-weight: 400; color: var(--grau); }
-.schalter { display: flex; align-items: center; justify-content: space-between; border-top: 1px solid var(--rand); padding-top: 12px; font-weight: 700; font-size: 14px; cursor: pointer; }
+.schalter .neu { color: var(--navy-2); }
+.schalter .weg { color: var(--rot); }
+.modul-fuss { border-top: 1px solid var(--rand); padding-top: 14px; display: flex; flex-direction: column; gap: 12px; }
+.modul-preis { display: flex; align-items: baseline; gap: 8px; min-height: 30px; }
+.modul-preis b { font-size: 22px; font-weight: 800; color: var(--navy); }
+.modul-preis span { font-size: 13px; color: var(--grau); }
+.modul-preis a { font-size: 13px; color: var(--navy); }
+.modul-stand { display: flex; align-items: center; justify-content: space-between; min-height: 28px; font-weight: 700; font-size: 14px; }
+.modul-stand.immer span { color: var(--ok); }
+.modul-stand small { font-weight: 400; color: var(--grau); }
+.schalter { display: flex; align-items: center; justify-content: space-between; min-height: 28px; font-weight: 700; font-size: 14px; cursor: pointer; }
 .schalter input { position: absolute; opacity: 0; pointer-events: none; }
 .schalter .bahn { width: 46px; height: 26px; border-radius: 13px; background: #cbd5e1; position: relative; transition: background .15s; }
 .schalter .bahn::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: left .15s; box-shadow: 0 1px 3px rgba(0,0,0,.3); }
@@ -54,7 +63,10 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 .zusammenfassung td { padding: 7px 0; border-bottom: 1px solid #eee; } .zusammenfassung td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .zusammenfassung tfoot td { font-weight: 800; border: 0; padding-top: 12px; font-size: 16px; }
 .bestaetigen { display: flex; flex-direction: column; gap: 12px; }
-.bestaetigen label { display: flex; gap: 10px; font-size: 13px; line-height: 1.45; }
+.bestaetigen label { display: grid; grid-template-columns: 18px 1fr; gap: 10px; font-size: 13px; line-height: 1.5; }
+.bestaetigen .knopf:disabled { background: #e5e7eb; color: #6b7280; opacity: 1; }
+.bestaetigen .hinweis { margin: 0; padding: 12px 14px; background: #f4f6fa; border-radius: 8px; font-size: 13px; color: var(--grau); }
+.zusammenfassung tr.leise td { color: var(--grau); }
 .bestaetigen input { margin-top: 3px; accent-color: var(--navy); width: 16px; height: 16px; flex: none; }
 .diff { font-size: 13px; color: var(--grau); }
 /* Dashboard */
