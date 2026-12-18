@@ -87,7 +87,7 @@ export async function uebersicht(ctx, db) {
     verein: vereine.find((v) => v.verein_id === id) ?? { verein_id: id, rolle: null, name: null },
     darf_buchen: darf(ctx, 'vereine:AENDERN', { vereine: [id] }),
     module: await Promise.all(module.map(async (m) => ({
-      ...m, name: MODULNAMEN[m.schluessel], preis_cent: preise[m.schluessel] ?? null,
+      ...m, name: MODULNAMEN[m.schluessel], preis_cent: m.immer_aktiv ? null : preise[m.schluessel] ?? null,
       daten: m.gebucht && MODULDATEN[m.schluessel] ? (await MODULDATEN[m.schluessel](ctx, db, id, mitglieder)).filter((k) => k.wert !== null) : [],
     }))),
     kennzahlen: { mitglieder },

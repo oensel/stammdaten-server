@@ -723,15 +723,18 @@ export async function eigeneVereine(ctx, db) {
   if (!ctx.benutzer) throw nichtGefundenFehler();
   return daten.eigeneVereine(db, ctx.benutzer.id);
 }
-/** Gebuchte Module (Freigaben) und Adressen der buchbaren Anwendungen eines Vereins, dem das Konto angehört. */
+/**
+ * Gebuchte Module (Freigaben) und Adressen der buchbaren Anwendungen eines Vereins, dem das Konto angehört.
+ * Eine Anwendung für alle (anwendungen.fuer_alle, heute Turniere & Events) ist immer aktiv: nicht buchbar, ohne Monatspreis.
+ */
 export async function vereinsModuleLesen(ctx, db, { verein_id }) {
   if (!ctx.benutzer || !(await daten.freigegebeneVereine(db, ctx.benutzer.id)).includes(verein_id)) throw nichtGefundenFehler();
   const gebucht = new Set((await daten.anwendungenJeVerein(db, [verein_id])).map((a) => a.schluessel));
   const alle = await daten.anwendungenLesen(db);
   return BUCHBARE_MODULE.map((s) => alle.find((a) => a.schluessel === s)).filter((a) => a?.aktiv)
-    .map((a) => ({ schluessel: a.schluessel, url: a.url ?? null, gebucht: gebucht.has(a.schluessel) }));
+    .map((a) => ({ schluessel: a.schluessel, url: a.url ?? null, gebucht: a.fuer_alle || gebucht.has(a.schluessel), immer_aktiv: a.fuer_alle }));
 }
-/** Setzt die gebuchten Module eines Vereins (Recht vereine:AENDERN im Verein); jede Änderung mit Audit. */
+/** Setzt die gebuchten Module eines Vereins (Recht vereine:AENDERN im Verein); jede Änderung mit Audit. Immer aktive Module bleiben unberührt. */
 export async function vereinsModuleSetzen(ctx, db, { verein_id, module }) {
   if (module.some((m) => !BUCHBARE_MODULE.includes(m))) throw ungueltigFehler('Unbekanntes Modul', 'modul_unbekannt');
   await verlangeAuf(ctx, db, 'vereine:AENDERN', { vereine: [verein_id] });
@@ -739,7 +742,7 @@ export async function vereinsModuleSetzen(ctx, db, { verein_id, module }) {
     const aenderungen = [];
     for (const schluessel of BUCHBARE_MODULE) {
       const a = await daten.anwendungSperren(c, schluessel);
-      if (!a || !a.aktiv) continue;
+      if (!a || !a.aktiv || a.fuer_alle) continue;
       const buchen = module.includes(schluessel);
       const geaendert = buchen ? await daten.freigabeSetzen(c, { anwendungId: a.id, vereinId: verein_id }) : await daten.freigabeEntfernen(c, { anwendungId: a.id, vereinId: verein_id });
       if (!geaendert) continue;
