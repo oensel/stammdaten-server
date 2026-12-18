@@ -191,6 +191,30 @@ export async function abrechnungLauf(ctx, db, { monat, grund }) {
   });
 }
 
+// ---- Turniere & Events: Preise je Stufe (Kosten je Turnier) ----
+export async function turnierpreiseLesen(ctx, db) {
+  const k = konsolenCtx(ctx);
+  return { stufen: finanzen.TURNIER_STUFEN, eintraege: await finanzen.adminTurnierpreise(k, db) };
+}
+export async function turnierpreisSetzen(ctx, db, { grund, ...preis }) {
+  const k = konsolenCtx(ctx);
+  verlangeGrund(grund);
+  return inTransaktion(db, async (c) => {
+    const { alt, neu } = await finanzen.adminTurnierpreisSetzen(k, c, preis);
+    await audit.schreiben(ctx, c, { aktion: 'turnierpreis_gesetzt', objekt_art: 'turnierpreis', objekt_id: neu.id, alt, neu, grund });
+    return neu;
+  });
+}
+export async function turnierpreisLoeschen(ctx, db, { id, grund }) {
+  const k = konsolenCtx(ctx);
+  verlangeGrund(grund);
+  return inTransaktion(db, async (c) => {
+    const alt = await finanzen.adminTurnierpreisLoeschen(k, c, { id });
+    await audit.schreiben(ctx, c, { aktion: 'turnierpreis_geloescht', objekt_art: 'turnierpreis', objekt_id: id, alt, grund });
+    return { geloescht: true };
+  });
+}
+
 // ---- Systemstatus ----
 /** Lebenszeichen eines Hintergrunddienstes (Worker), nach jeder Runde mit System-ctx. */
 export const lebenszeichenSetzen = (ctx, db, { dienst, details = {} }) => daten.lebenszeichenSetzen(db, { dienst, jetzt: ctx.jetzt, details });

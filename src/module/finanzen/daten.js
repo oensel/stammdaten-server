@@ -216,3 +216,31 @@ export const anwendungspreisSetzen = (db, p) => eine(db,
    returning ${PREIS}`, [p.anwendung, p.preis_cent, p.gueltig_ab, p.von, p.jetzt]);
 export const anwendungspreisLesen = (db, id) => eine(db, `select ${PREIS} from anwendungspreise where id = $1`, [id]);
 export const anwendungspreisLoeschen = (db, id) => eine(db, `delete from anwendungspreise where id = $1 returning ${PREIS}`, [id]);
+
+// ---- Turniere & Events: Preise je Stufe (Super-Admin-Konsole) und abgerechnete Turniere ----
+const TURNIERPREIS = `id, stufe, gueltig_ab::text as gueltig_ab, grund_cent, je_teilnehmer_cent, max_teilnehmer, deckel_turnier_cent, rabatt_ab_turnier,
+  rabatt_prozent, deckel_jahr_cent, festgelegt_am`;
+const TP_FELDER = ['grund_cent', 'je_teilnehmer_cent', 'max_teilnehmer', 'deckel_turnier_cent', 'rabatt_ab_turnier', 'rabatt_prozent', 'deckel_jahr_cent'];
+export const turnierpreiseLesen = async (db) => (await db.query(
+  `select ${TURNIERPREIS} from turnierpreise order by array_position(array['randori','dojo','shiai','arena'], stufe), gueltig_ab desc`)).rows;
+export const turnierpreisZum = (db, { stufe, datum }) => eine(db,
+  `select ${TURNIERPREIS} from turnierpreise where stufe = $1 and gueltig_ab <= $2 order by gueltig_ab desc limit 1`, [stufe, datum]);
+export const turnierpreisSetzen = (db, p) => eine(db,
+  `insert into turnierpreise (stufe, gueltig_ab, ${TP_FELDER.join(', ')}, festgelegt_von, festgelegt_am) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+   on conflict (stufe, gueltig_ab) do update set ${TP_FELDER.map((f) => `${f} = excluded.${f}`).join(', ')}, festgelegt_von = excluded.festgelegt_von, festgelegt_am = excluded.festgelegt_am
+   returning ${TURNIERPREIS}`, [p.stufe, p.gueltig_ab, ...TP_FELDER.map((f) => p[f] ?? null), p.von, p.jetzt]);
+export const turnierpreisLoeschen = (db, id) => eine(db, `delete from turnierpreise where id = $1 returning ${TURNIERPREIS}`, [id]);
+
+const TURNIER_ABR = 'id, anwendung, turnier_ref, bezeichnung, verein_id, turniertag::text as turniertag, stufe, teilnehmer, roh_cent, betrag_cent, forderung_id';
+export const turnierAbrechnungLesen = (db, { anwendung, turnierRef }) => eine(db,
+  `select ${TURNIER_ABR} from turnier_abrechnungen where anwendung = $1 and turnier_ref = $2`, [anwendung, turnierRef]);
+/** Sperrt die Abrechnungen des Vereins (Advisory-Lock je Verein): Rabatt und Jahresdeckel zählen sonst doppelt. */
+export const turnierAbrechnungenSperren = (db, vereinId) => db.query(`select pg_advisory_xact_lock(hashtext('turnier_abrechnung:' || $1))`, [vereinId]);
+/** Bisher im Kalenderjahr: Zahl der kostenpflichtigen Turniere (roh_cent > 0) und Summe der Beträge. */
+export const turnierJahresstand = (db, { vereinId, jahr }) => eine(db,
+  `select count(*) filter (where roh_cent > 0)::int as kostenpflichtig, coalesce(sum(betrag_cent), 0)::int as summe_cent
+     from turnier_abrechnungen where verein_id = $1 and turniertag >= make_date($2, 1, 1) and turniertag < make_date($2 + 1, 1, 1)`, [vereinId, jahr]);
+export const turnierAbrechnungAnlegen = (db, a) => eine(db,
+  `insert into turnier_abrechnungen (anwendung, turnier_ref, bezeichnung, verein_id, turniertag, stufe, teilnehmer, roh_cent, betrag_cent, forderung_id)
+   values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning ${TURNIER_ABR}`,
+  [a.anwendung, a.turnierRef, a.bezeichnung, a.vereinId, a.turniertag, a.stufe, a.teilnehmer, a.rohCent, a.betragCent, a.forderungId]);

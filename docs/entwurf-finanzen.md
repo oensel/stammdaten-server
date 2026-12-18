@@ -387,6 +387,24 @@ statt eigene Mandatsfelder zu führen.
 
 ---
 
+## Turniere & Events: Kosten je Turnier (Migrationen 080, 081)
+
+- **Immer aktiv:** Turniere & Events (`hajime-pro`, `anwendungen.fuer_alle`) ist für jeden Verein aktiv. Das Portal zeigt das Modul als
+  `immer_aktiv` ohne Schalter; die Monatsabrechnung (`plattformnutzung`) und die Monatsbepreisung lassen Anwendungen für alle aus.
+- **Preise je Stufe** (`turnierpreise`, Stufen `randori`, `dojo`, `shiai`, `arena`): Grundpauschale, Preis je Teilnehmer, höchstens
+  `max_teilnehmer` (null = unbegrenzt), Preisdeckel je Turnier, Rabatt in Prozent ab dem n-ten kostenpflichtigen Turnier des Kalenderjahres,
+  Jahresdeckel. Gültig ab einem Monatsersten bis zum nächsten Eintrag derselben Stufe. Pflege nur in der Stammdaten-Konsole
+  (`GET/PUT/DELETE /v2/admin/turnierpreise`, mit Begründung; Audit `turnierpreis_gesetzt` / `turnierpreis_geloescht`).
+  Startwerte entsprechen der Preisliste auf hajime-pro.de/preise.
+- **Abrechnung am Turniertag:** Die App meldet jedes Turnier mit `POST /v2/turniere/abrechnung` (Client-Credentials, Scope
+  `turniere:abrechnen`): `{ turnier_ref, bezeichnung?, verein_id, turniertag, stufe, teilnehmer }`. Gezählt werden die tatsächlich startenden
+  Kämpfer. Betrag: `min(Grundpauschale + Teilnehmer × Preis, Deckel je Turnier)`; ab dem n-ten kostenpflichtigen Turnier im Jahr (dieses
+  mitgezählt) abzüglich Rabatt; die Summe aller Turnierbeträge des Vereins im Kalenderjahr höchstens der Jahresdeckel der Stufe dieses Turniers.
+  Daraus entsteht höchstens eine Forderung der Art `turniernutzung` des Dachverbands an den Verein (`bezug_art = 'turnier'`).
+  Je Anwendung und `turnier_ref` genau eine Abrechnung (`turnier_abrechnungen`): eine Wiederholung liefert 200 mit dem bestehenden Eintrag,
+  die erste Meldung 201. Betrag 0 (Randori, Jahresdeckel erreicht) erzeugt keine Forderung, zählt aber zum Jahresstand. Mehr Teilnehmer als die
+  Stufe erlaubt: 409 `stufe_zu_klein`; ohne gültigen Preis am Turniertag: 409 `kein_turnierpreis`. Audit `turnier_abgerechnet`.
+
 ## Testschwerpunkte (Vorschau)
 
 - **P0** Rechnungslauf: jede offene Forderung in genau einem Lauf; stornierter Lauf gibt Forderungen frei; SEPA-Datei validiert gegen pain.008; private CORE- und Vereins-Lastschriften getrennt; IBAN nur verschlüsselt gespeichert, nie in Logs.
