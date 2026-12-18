@@ -9,7 +9,7 @@ import multipart from '@fastify/multipart';
 import { ungueltigFehler, konfliktFehler, verbotenFehler, nichtGefundenFehler } from '../errors.js';
 import { pruefeAnwendungsToken, pruefeBearer } from '../auth.js';
 import { tx } from '../db.js';
-import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, csvLesen, prueferAusLizenz, xlsxLesen, vereinsname } from '../import.js';
+import { alsObjekte, dokumeAlsExport, dokumeAnmelden, dokumeExport, dokumeMitglieder, dokumeVereine, importiere, kontenVerknuepfen, csvLesen, prueferAusLizenz, prueferInAnderenVereinen, xlsxLesen, vereinsname } from '../import.js';
 
 const XLSX = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const IMPORT_LIMIT = 20 * 1024 * 1024;
@@ -133,7 +133,8 @@ export default async function mitgliederRoutes(app) {
         if (!fest) await app.organisation.dokumeProfilVerknuepfen(db, { verein_id: vereinId, profil }); // erste Verknüpfung, danach fest
         bericht = await importiere(db, vereinId, daten, benutzerId);
         bericht.konten_verknuepft = await kontenVerknuepfen(db, vereinId);
-        bericht.pruefer = await prueferAusLizenz(db, vereinId); // Recht „pruefer“ = Graduierungslizenz aus DokuMe
+        bericht.pruefer = await prueferAusLizenz(db, vereinId); // Recht „pruefer“ = Graduierungslizenz aus DokuMe (landesweit)
+        await prueferInAnderenVereinen(db, vereinId);
         if (b.pruefen) throw new Trockenlauf();
         await app.organisation.dokumeImportMerken(db, { verein_id: vereinId, jetzt: new Date(app.cfg.uhr()) });
       });
