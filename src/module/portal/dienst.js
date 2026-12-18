@@ -15,6 +15,10 @@ export const MODULNAMEN = Object.freeze({
   'kyu-manager-pro': 'Training & Prüfung',
 });
 
+/** Reihenfolge der Kacheln im Dashboard: Training & Prüfung, Verwaltung & Finanzen, Turnier- und Event-Manager. */
+export const REIHENFOLGE = Object.freeze(['kyu-manager-pro', 'dojo-master-pro', 'hajime-pro']);
+const rang = (s) => { const i = REIHENFOLGE.indexOf(s); return i < 0 ? REIHENFOLGE.length : i; };
+
 const tag = (ctx) => ctx.jetzt.toISOString().slice(0, 10);
 
 /** Eine Kennzahl, die das Konto nicht sehen darf (404 aus dem Dienst), fehlt einfach. */
@@ -33,7 +37,7 @@ const MODULDATEN = {
       { titel: 'Offene Aufnahmeanträge', wert: antraege?.length ?? null },
     ];
   },
-  'kyu-manager-pro': async (ctx, db, id) => {
+  'kyu-manager-pro': async (ctx, db, id, mitglieder) => {
     const [gruppen, pruefungen] = await Promise.all([
       sofernErlaubt(async () => (await personen.gruppenLesen(ctx, db, { verein_id: id })).gruppen),
       sofernErlaubt(async () => (await graduierung.pruefungenLesen(ctx, db, { verein_id: id })).pruefungen),
@@ -41,12 +45,12 @@ const MODULDATEN = {
     const jahr = tag(ctx).slice(0, 4);
     const datum = (p) => String(p.datum ?? p.termin ?? '').slice(0, 10);
     return [
+      { titel: 'Mitglieder', wert: mitglieder },
       { titel: 'Trainingsgruppen', wert: gruppen?.length ?? null },
       { titel: 'Anstehende Prüfungen', wert: pruefungen ? pruefungen.filter((p) => datum(p) >= tag(ctx)).length : null },
       { titel: `Prüfungen ${jahr}`, wert: pruefungen ? pruefungen.filter((p) => datum(p).startsWith(jahr)).length : null },
     ];
   },
-  'hajime-pro': async (ctx, db, id, mitglieder) => [{ titel: 'Mitglieder', wert: mitglieder }],
 };
 
 /**
@@ -86,7 +90,7 @@ export async function uebersicht(ctx, db) {
     verwaltung: gebucht.has('dojo-master-pro') ? await verwaltungAusStammdaten(ctx, db, id, gebucht) : null,
     verein: vereine.find((v) => v.verein_id === id) ?? { verein_id: id, rolle: null, name: null },
     darf_buchen: darf(ctx, 'vereine:AENDERN', { vereine: [id] }),
-    module: await Promise.all(module.map(async (m) => ({
+    module: await Promise.all([...module].sort((x, y) => rang(x.schluessel) - rang(y.schluessel)).map(async (m) => ({
       ...m, name: MODULNAMEN[m.schluessel], preis_cent: m.immer_aktiv ? null : preise[m.schluessel] ?? null,
       daten: m.gebucht && MODULDATEN[m.schluessel] ? (await MODULDATEN[m.schluessel](ctx, db, id, mitglieder)).filter((k) => k.wert !== null) : [],
     }))),

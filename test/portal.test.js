@@ -45,7 +45,7 @@ describe('Übersicht', () => {
     expect(r.status).toBe(200);
     expect(r.body.verein).toMatchObject({ verein_id: jc, name: 'JC Demo' });
     expect(r.body.darf_buchen).toBe(true);
-    expect(r.body.module.map((m) => m.schluessel)).toEqual(['dojo-master-pro', 'hajime-pro', 'kyu-manager-pro']);
+    expect(r.body.module.map((m) => m.schluessel)).toEqual(['kyu-manager-pro', 'dojo-master-pro', 'hajime-pro']);
     expect(r.body.module.find((m) => m.schluessel === 'kyu-manager-pro')).toMatchObject({ name: 'Training & Prüfung', preis_cent: expect.any(Number), gebucht: expect.any(Boolean), immer_aktiv: false });
     // Turniere & Events ist für jeden Verein immer aktiv, ohne Monatspreis (Kosten je Turnier)
     expect(r.body.module.find((m) => m.schluessel === 'hajime-pro')).toMatchObject({ gebucht: true, immer_aktiv: true, preis_cent: null });
@@ -81,15 +81,17 @@ describe('Modulbuchung', () => {
     expect(audit.some((a) => a.aktion === 'recht_vergeben' && a.neu.anwendung === 'kyu-manager-pro') || (await gebucht()).includes('kyu-manager-pro')).toBe(true);
 
     const u = await P('GET', '/portal', undefined, tok, jc);
-    expect(u.body.module.filter((m) => m.gebucht).map((m) => m.schluessel)).toEqual(['hajime-pro', 'kyu-manager-pro']);
+    expect(u.body.module.filter((m) => m.gebucht).map((m) => m.schluessel)).toEqual(['kyu-manager-pro', 'hajime-pro']);
     // Abwählen lässt das immer aktive Modul unberührt: keine Änderung, kein Audit
     expect((await gebucht()).includes('hajime-pro')).toBe(vorherHajime);
     expect(r.body.aenderungen.map((x) => x.anwendung)).not.toContain('hajime-pro');
 
     // Kacheln: nur gebuchte Module tragen Daten; der Admin sieht Trainingsgruppen und Prüfungen
     const kyu = u.body.module.find((m) => m.schluessel === 'kyu-manager-pro');
-    expect(kyu.daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Trainingsgruppen', 'Anstehende Prüfungen']));
+    expect(kyu.daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Mitglieder', 'Trainingsgruppen', 'Anstehende Prüfungen']));
     for (const k of kyu.daten) expect(k.wert).toEqual(expect.any(Number));
+    // Die Mitgliederzahl gehört zu Training & Prüfung, nicht in den Turnier-Manager
+    expect(u.body.module.find((m) => m.schluessel === 'hajime-pro').daten.map((k) => k.titel)).not.toContain('Mitglieder');
     expect(u.body.module.find((m) => m.schluessel === 'dojo-master-pro').daten).toEqual([]);
 
     // Ein normales Mitglied sieht keine Forderungen und Anträge des Vereins
