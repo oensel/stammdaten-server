@@ -15,7 +15,7 @@ const MODULE = {
 };
 
 // Logo der App wie auf der Anmeldeseite
-const bild = (m) => `<span class="bild logo"><img src="/anmelden/logo/${encodeURIComponent(m.schluessel)}.png" alt=""></span>`;
+const bild = (m) => `<span class="bild logo"><img src="/anmelden/logo/${encodeURIComponent(m.schluessel)}.png?v=2" alt=""></span>`;
 const $ = (s) => document.querySelector(s);
 const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ESC[c]);
@@ -126,8 +126,18 @@ function ohneVerein() {
 
 function dashboard() {
   const admin = stand.darf_buchen;
+  // Allgemeine Kennzahlen oben: Mitglieder (mit Verwaltung & Finanzen oder Training & Prüfung), Kontostand (Verwaltung & Finanzen,
+  // nur wenn Dojo Master Pro ihn liefert), Prüfungen des laufenden Jahres (Training & Prüfung)
+  const hat = (s) => stand.module.some((m) => m.schluessel === s && m.gebucht);
+  const v = ausApps.verwaltung; const k = v && !v.fehler ? v.kontostand : null;
+  const kyu = stand.module.find((m) => m.schluessel === 'kyu-manager-pro' && m.gebucht);
+  const jahr = new Date().getFullYear();
+  const pruefungen = kyu?.daten?.find((d) => d.titel === `Prüfungen ${jahr}`);
+  const kz = (titel, wert, zusatz = '', klasse = '') => `<div class="kz${klasse}"><span>${esc(titel)}</span><b>${wert}</b>${zusatz}</div>`;
   const kennzahlen = [
-    stand.kennzahlen.mitglieder != null ? `<div class="kz"><span>Aktive Mitglieder</span><b>${esc(stand.kennzahlen.mitglieder)}</b></div>` : '',
+    stand.kennzahlen.mitglieder != null && (hat('dojo-master-pro') || hat('kyu-manager-pro')) ? kz('Aktive Mitglieder', esc(stand.kennzahlen.mitglieder)) : '',
+    k && Number.isFinite(k.cent) ? kz('Kontostand', esc(euro(k.cent)), k.stand ? `<small>Stand ${esc(new Date(k.stand).toLocaleDateString('de-DE'))}${k.konten > 1 ? ` · ${esc(k.konten)} Konten` : ''}</small>` : '', k.cent < 0 ? ' minus' : '') : '',
+    pruefungen ? kz(`Prüfungen ${jahr}`, esc(pruefungen.wert)) : '',
   ].join('');
   const kachel = (m) => {
     const b = MODULE[m.schluessel]; const url = einstieg(m);
@@ -145,9 +155,7 @@ function dashboard() {
   };
   $('#inhalt').innerHTML = `<h1>Willkommen</h1>
     <p class="unterzeile">${esc(stand.verein.name)} · Das Wichtigste aus allen gebuchten Modulen</p>
-    <div class="leiste-module">${stand.module.map((m) => `<span class="chip${m.gebucht ? '' : ' aus'}">${m.gebucht ? '✓' : '+'} ${esc(m.name)}</span>`).join('')}
-      ${admin ? '<a class="link" href="#/module">Module verwalten</a>' : ''}</div>
-    <div class="kennzahlen">${kennzahlen}</div>
+    ${kennzahlen ? `<div class="kennzahlen">${kennzahlen}</div>` : ''}
     <div class="raster">${stand.module.map(kachel).join('')}</div>`;
 }
 
@@ -194,10 +202,7 @@ function verwaltungsKachel(m, b, url) {
   const quellenFehler = [v?.fehler && 'Dojo Master Pro', ausApps.turniere?.fehler && 'Turnier-Manager'].filter(Boolean);
   const lizenzen = stand.verwaltung?.lizenzen;
   const punkt = (titel, wert, zusatz = '') => (wert == null ? '' : `<li class="${wert ? 'offen' : ''}"><b>${esc(wert)}</b><span>${titel}${zusatz}</span></li>`);
-  const lizenzListe = lizenzen?.length ? `<ul class="klein-liste">${lizenzen.slice(0, 5).map((l) => `<li>${esc(l.person)} · ${esc(l.lizenz)} bis ${esc(new Date(`${l.gueltig_bis}T12:00:00`).toLocaleDateString('de-DE'))}</li>`).join('')}${lizenzen.length > 5 ? `<li>… und ${lizenzen.length - 5} weitere</li>` : ''}</ul>` : '';
   const ok = v && !v.fehler;
-  const k = ok ? v.kontostand : null;
-  const kontostand = k && Number.isFinite(k.cent) ? `<div class="kontostand${k.cent < 0 ? ' minus' : ''}"><span>Kontostand</span><b>${euro(k.cent)}</b>${k.stand ? `<small>Stand ${esc(new Date(k.stand).toLocaleDateString('de-DE'))}${k.konten > 1 ? ` · ${esc(k.konten)} Konten` : ''}</small>` : ''}</div>` : '';
   const offen = [
     punkt('Mails im Eingang', ok ? v.mails : null),
     punkt('Offene Mitgliedsanträge', ok ? v.antraege : null),
@@ -210,7 +215,7 @@ function verwaltungsKachel(m, b, url) {
         ${laedt ? '<p class="klein">Wird geladen …</p>' : kalender ? `<ul class="agenda">${kalender}</ul>` : '<p class="klein">Keine anstehenden Termine.</p>'}
         ${v?.eingerichtet === false ? '<p class="klein">Dojo Master Pro ist für den Verein noch nicht eingerichtet: Öffne es einmal als Vereins-Admin.</p>' : ''}
         ${quellenFehler.length ? `<p class="klein">Nicht erreichbar: ${esc(quellenFehler.join(', '))}.</p>` : ''}</div>
-      <div class="offen">${kontostand}<h4>Zu erledigen</h4>${offen ? `<ul class="punkte">${offen}</ul>` : `<p class="klein">${laedt ? 'Wird geladen …' : 'Nichts für deine Rolle.'}</p>`}${lizenzListe}</div>
+      <div class="offen"><h4>Zu erledigen</h4>${offen ? `<ul class="punkte">${offen}</ul>` : `<p class="klein">${laedt ? 'Wird geladen …' : 'Nichts für deine Rolle.'}</p>`}</div>
     </div></section>`;
 }
 

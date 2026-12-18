@@ -58,15 +58,12 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 .bestaetigen input { margin-top: 3px; accent-color: var(--navy); width: 16px; height: 16px; flex: none; }
 .diff { font-size: 13px; color: var(--grau); }
 /* Dashboard */
-.leiste-module { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 20px; }
-.chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border-radius: 16px; border: 2px solid var(--navy); color: var(--navy); font-weight: 700; font-size: 13px; background: rgba(27,49,88,.06); }
-.chip.aus { border-color: var(--rand); color: var(--grau); background: none; font-weight: 600; }
 .link { color: var(--navy); font-weight: 700; }
 .kennzahlen { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin-bottom: 22px; }
 .kz { background: var(--karte); border: 1px solid var(--rand); border-left: 4px solid var(--navy); border-radius: 8px; padding: 14px 16px; }
 .kz b { display: block; font-size: 26px; color: var(--navy); }
 .kz span { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--grau); font-weight: 700; }
-.raster { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.raster { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .kachel { background: var(--karte); border: 1px solid var(--rand); border-radius: 10px; overflow: hidden; display: flex; flex-direction: column; }
 .kachel header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rand); }
 .kachel header .bild { width: 26px; height: 26px; border-radius: 6px; font-size: 12px; }
@@ -110,7 +107,6 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 .offen .punkte li { display: flex; align-items: baseline; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--rand); font-size: 14px; }
 .offen .punkte li b { min-width: 28px; text-align: right; font-size: 18px; color: var(--grau); }
 .offen .punkte li.offen b { color: var(--rot); }
-.offen .klein-liste { list-style: none; margin: 10px 0 0; padding: 8px 10px; background: #f7f5f0; border-radius: 8px; font-size: 12px; color: var(--grau); line-height: 1.7; }
 @media (max-width: 800px) { .verwaltung { grid-template-columns: 1fr; } .verwaltung .offen { border-left: 0; border-top: 1px solid var(--rand); } }
 
 /* App-Logos in Kacheln und Modulliste */
@@ -121,8 +117,6 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 /* Schrift der Marke HAJIME PRO in Portal und allen Apps: Outfit (SIL OFL 1.1, siehe LICENSE-Outfit.txt) */
 @font-face { font-family: 'Hajime Marke'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/portal/outfit.woff2') format('woff2'); }
 .logo .wort { font-family: 'Hajime Marke', Outfit, Roboto, 'Segoe UI', sans-serif; }
-.offen .kontostand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #eef1f6; }
-.offen .kontostand span { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--grau); }
-.offen .kontostand b { font-size: 20px; color: var(--navy); font-variant-numeric: tabular-nums; margin-left: auto; }
-.offen .kontostand.minus b { color: var(--rot); }
-.offen .kontostand small { flex-basis: 100%; text-align: right; font-size: 11px; color: var(--grau); }
+
+.kz small { display: block; font-size: 11px; color: var(--grau); margin-top: 2px; }
+.kz.minus b { color: var(--rot); }

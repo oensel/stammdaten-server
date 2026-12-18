@@ -706,6 +706,12 @@ export async function anwendungsAdresse(ctx, db, { schluessel }) {
   return (await daten.anwendungLesen(db, schluessel)) ?? null;
 }
 
+/** Anzahl der Konten mit gültigem Lernzugang im Verein (Portal-Kachel Training & Prüfung); Recht mitglieder:LESEN (Lernzugänge gehören zu Mitgliedern). */
+export async function lernzugaengeAnzahl(ctx, db, { verein_id }) {
+  await verlangeAuf(ctx, db, 'mitglieder:LESEN', { vereine: [verein_id] });
+  return daten.lernzugaengeZaehlen(db, { vereinId: verein_id, jetzt: ctx.jetzt });
+}
+
 // ---- Portal (hajime-pro.de): Module des Vereins buchen und abbestellen ----
 /** Anwendungen, die ein Verein im Portal selbst buchen kann (Dan-Manager und Konsole nicht). */
 export const BUCHBARE_MODULE = Object.freeze(['dojo-master-pro', 'hajime-pro', 'kyu-manager-pro']);

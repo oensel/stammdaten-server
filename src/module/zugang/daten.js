@@ -233,6 +233,9 @@ export const lernzugangTokenLesen = (db, { hash, jetzt }) => eine(db,
 export const lernzugangTokenVerbrauchen = async (db, { id, jetzt }) => (await db.query(
   'update einmal_tokens set benutzt_am = $2 where id = $1 and benutzt_am is null returning id', [id, jetzt])).rowCount === 1;
 /** Neue Einladung: bisherige Lernzugangs-Links dieses Kontos im Verein verfallen (Widerruf durch den Trainer). */
+/** Konten mit gültigem Lernzugang im Verein (Link noch nicht widerrufen oder abgelaufen). */
+export const lernzugaengeZaehlen = async (db, { vereinId, jetzt }) => (await db.query(
+  `select count(distinct benutzer_id)::int as n from einmal_tokens where verein_id = $1 and zweck = 'lernzugang' and laeuft_ab_am > $2`, [vereinId, jetzt])).rows[0].n;
 export const lernzugangTokensWiderrufen = (db, { benutzerId, vereinId, jetzt }) => db.query(
   `update einmal_tokens set laeuft_ab_am = $3 where benutzer_id = $1 and verein_id = $2 and zweck = 'lernzugang' and laeuft_ab_am > $3`, [benutzerId, vereinId, jetzt]);
 export const zugehoerigkeitSperren = (db, { benutzerId, vereinId }) => eine(db,
