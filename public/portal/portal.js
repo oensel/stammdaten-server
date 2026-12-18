@@ -169,13 +169,13 @@ function kalenderEintraege() {
   return e.filter((x) => x.datum).sort((a, b) => (a.datum + a.zeit).localeCompare(b.datum + b.zeit)).slice(0, 14);
 }
 
-// Einstieg je App: Hajime Pro zeigt unter / die Landing-Page; der App-Wechsel mit ?verein= meldet über das SSO an
-// und öffnet die Turnierübersicht dieses Vereins.
+// Einstieg je App: Hajime Pro zeigt unter / die Landing-Page, darum dort /login.html; die anderen Apps starten unter /.
+// Jede App bekommt den im Portal gewählten Verein als ?verein= mit (App-Wechsel), sonst öffnet sie den zuletzt dort aktiven.
 const EINSTIEG = { 'hajime-pro': '/login.html' };
 function einstieg(m) {
   const basis = sichereUrl(m.url);
-  if (!basis || !EINSTIEG[m.schluessel]) return basis;
-  const u = new URL(EINSTIEG[m.schluessel], basis);
+  if (!basis) return basis;
+  const u = new URL(EINSTIEG[m.schluessel] ?? '/', basis);
   const verein = localStorage.getItem(LS_VEREIN);
   if (verein) u.searchParams.set('verein', verein);
   return u.href;
