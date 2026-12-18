@@ -45,7 +45,7 @@ describe('Übersicht', () => {
     expect(r.status).toBe(200);
     expect(r.body.verein).toMatchObject({ verein_id: jc, name: 'JC Demo' });
     expect(r.body.darf_buchen).toBe(true);
-    expect(r.body.module.map((m) => m.schluessel)).toEqual(['kyu-manager-pro', 'dojo-master-pro', 'hajime-pro']);
+    expect(r.body.module.map((m) => m.schluessel)).toEqual(['dojo-master-pro', 'kyu-manager-pro', 'hajime-pro']);
     expect(r.body.module.find((m) => m.schluessel === 'kyu-manager-pro')).toMatchObject({ name: 'Training & Prüfung', preis_cent: expect.any(Number), gebucht: expect.any(Boolean), immer_aktiv: false });
     // Turniere & Events ist für jeden Verein immer aktiv, ohne Monatspreis (Kosten je Turnier)
     expect(r.body.module.find((m) => m.schluessel === 'hajime-pro')).toMatchObject({ gebucht: true, immer_aktiv: true, preis_cent: null });
@@ -88,9 +88,18 @@ describe('Modulbuchung', () => {
 
     // Kacheln: nur gebuchte Module tragen Daten; der Admin sieht Trainingsgruppen und Prüfungen
     const kyu = u.body.module.find((m) => m.schluessel === 'kyu-manager-pro');
-    expect(kyu.daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Mitglieder', 'Trainingsgruppen', 'Anstehende Prüfungen']));
+    expect(kyu.daten.map((k) => k.titel)).toEqual(expect.arrayContaining(['Trainingsgruppen', 'Anstehende Prüfungen', 'Lernzugänge']));
+    // Die Mitgliederzahl steht nur oben in den allgemeinen Kennzahlen
+    expect(kyu.daten.map((k) => k.titel)).not.toContain('Mitglieder');
+    // Lernzugänge: Konten mit gültigem Zugangslink im Verein; abgelaufene zählen nicht
+    const [b1, b2] = (await q(`select id from benutzer where geloescht_am is null order by benutzername limit 2`)).map((r) => r.id);
+    await q(`insert into einmal_tokens (benutzer_id, verein_id, zweck, token_hash, laeuft_ab_am) values ($1, $3, 'lernzugang', repeat('1', 64), 'infinity'), ($2, $3, 'lernzugang', repeat('2', 64), now() - interval '1 day')`, [b1, b2, jc]);
+    const vorher = kyu.daten.find((k) => k.titel === 'Lernzugänge').wert;
+    const lz = (await P('GET', '/portal', undefined, tok, jc)).body.module.find((m) => m.schluessel === 'kyu-manager-pro').daten.find((k) => k.titel === 'Lernzugänge');
+    expect(lz.wert).toBe(vorher + 1);
+    await q(`delete from einmal_tokens where token_hash in (repeat('1', 64), repeat('2', 64))`);
     for (const k of kyu.daten) expect(k.wert).toEqual(expect.any(Number));
-    // Die Mitgliederzahl gehört zu Training & Prüfung, nicht in den Turnier-Manager
+    // Auch der Turnier-Manager trägt keine Mitgliederzahl
     expect(u.body.module.find((m) => m.schluessel === 'hajime-pro').daten.map((k) => k.titel)).not.toContain('Mitglieder');
     expect(u.body.module.find((m) => m.schluessel === 'dojo-master-pro').daten).toEqual([]);
 

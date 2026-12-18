@@ -15,8 +15,8 @@ export const MODULNAMEN = Object.freeze({
   'kyu-manager-pro': 'Training & Prüfung',
 });
 
-/** Reihenfolge der Kacheln im Dashboard: Training & Prüfung, Verwaltung & Finanzen, Turnier- und Event-Manager. */
-export const REIHENFOLGE = Object.freeze(['kyu-manager-pro', 'dojo-master-pro', 'hajime-pro']);
+/** Reihenfolge der Kacheln: Verwaltung & Finanzen (volle Breite) oben, darunter Training & Prüfung und daneben der Turnier- und Event-Manager. */
+export const REIHENFOLGE = Object.freeze(['dojo-master-pro', 'kyu-manager-pro', 'hajime-pro']);
 const rang = (s) => { const i = REIHENFOLGE.indexOf(s); return i < 0 ? REIHENFOLGE.length : i; };
 
 const tag = (ctx) => ctx.jetzt.toISOString().slice(0, 10);
@@ -37,18 +37,19 @@ const MODULDATEN = {
       { titel: 'Offene Aufnahmeanträge', wert: antraege?.length ?? null },
     ];
   },
-  'kyu-manager-pro': async (ctx, db, id, mitglieder) => {
-    const [gruppen, pruefungen] = await Promise.all([
+  'kyu-manager-pro': async (ctx, db, id) => {
+    const [gruppen, pruefungen, lernzugaenge] = await Promise.all([
       sofernErlaubt(async () => (await personen.gruppenLesen(ctx, db, { verein_id: id })).gruppen),
       sofernErlaubt(async () => (await graduierung.pruefungenLesen(ctx, db, { verein_id: id })).pruefungen),
+      sofernErlaubt(() => zugang.lernzugaengeAnzahl(ctx, db, { verein_id: id })),
     ]);
     const jahr = tag(ctx).slice(0, 4);
     const datum = (p) => String(p.datum ?? p.termin ?? '').slice(0, 10);
     return [
-      { titel: 'Mitglieder', wert: mitglieder },
       { titel: 'Trainingsgruppen', wert: gruppen?.length ?? null },
       { titel: 'Anstehende Prüfungen', wert: pruefungen ? pruefungen.filter((p) => datum(p) >= tag(ctx)).length : null },
       { titel: `Prüfungen ${jahr}`, wert: pruefungen ? pruefungen.filter((p) => datum(p).startsWith(jahr)).length : null },
+      { titel: 'Lernzugänge', wert: lernzugaenge },
     ];
   },
 };
