@@ -350,6 +350,58 @@ async function alsBenutzer(b) {
   } catch (e) { fehlerZeigen(e); }
 }
 
+// ---------- Turniere & Events: Preise je Stufe ----------
+const STUFENNAME = { randori: 'Randori', dojo: 'Dojo', shiai: 'Shiai', arena: 'Arena' };
+const centAus = (v) => (String(v).trim() === '' ? null : Math.round(Number(String(v).replace(',', '.')) * 100));
+const zahlAus = (v) => (String(v).trim() === '' ? null : Number(v));
+const euroFeld = (c) => (c == null ? '' : (c / 100).toFixed(2));
+const euroOder = (c, leer) => (c == null ? leer : euro(c));
+async function turnierpreiseEinrichten(host) {
+  const f = $('#tpForm', host); const liste = $('[data-turnierpreise]', host);
+  let stand = { stufen: [], eintraege: [] };
+  const aktuell = (stufe) => stand.eintraege.find((p) => p.stufe === stufe && p.gueltig_ab <= heuteTag());
+  // Beim Wechsel der Stufe stehen deren gültige Werte im Formular: ändern, Monat wählen, festlegen
+  const vorbelegen = () => {
+    const p = aktuell(f.stufe.value); if (!p) return;
+    f.grund.value = euroFeld(p.grund_cent); f.je.value = euroFeld(p.je_teilnehmer_cent); f.max.value = p.max_teilnehmer ?? ''; f.deckel.value = euroFeld(p.deckel_turnier_cent);
+    f.rabattAb.value = p.rabatt_ab_turnier ?? ''; f.rabatt.value = p.rabatt_prozent; f.jahr.value = euroFeld(p.deckel_jahr_cent);
+  };
+  async function laden() {
+    stand = await api('GET', 'turnierpreise'); const tag = heuteTag();
+    const wahl = f.stufe.value;
+    f.stufe.innerHTML = stand.stufen.map((s) => `<option value="${esc(s)}">${esc(STUFENNAME[s] || s)}</option>`).join('');
+    if (wahl) f.stufe.value = wahl;
+    vorbelegen();
+    const status = (p) => (p.gueltig_ab > tag ? '<span class="status geplant">geplant</span>' : aktuell(p.stufe)?.id === p.id ? '<span class="status">aktuell</span>' : '<span class="status aus">abgelöst</span>');
+    liste.innerHTML = tabelle([{ titel: 'Stufe', html: (p) => `<b>${esc(STUFENNAME[p.stufe] || p.stufe)}</b>` }, { titel: 'Gültig ab', html: (p) => esc(p.gueltig_ab.slice(0, 7).split('-').reverse().join('/')) },
+      { titel: 'Status', html: status }, { titel: 'Max. Teiln.', zahl: true, html: (p) => esc(p.max_teilnehmer ?? 'unbegrenzt') },
+      { titel: 'Grundpauschale', zahl: true, html: (p) => euro(p.grund_cent) }, { titel: 'Je Teilnehmer', zahl: true, html: (p) => euro(p.je_teilnehmer_cent) },
+      { titel: 'Deckel / Turnier', zahl: true, html: (p) => euroOder(p.deckel_turnier_cent, '–') },
+      { titel: 'Rabatt', html: (p) => (p.rabatt_ab_turnier && p.rabatt_prozent ? `${esc(p.rabatt_prozent)} % ab dem ${esc(p.rabatt_ab_turnier)}. Turnier` : '–') },
+      { titel: 'Jahresdeckel', zahl: true, html: (p) => euroOder(p.deckel_jahr_cent, '–') },
+      { titel: '', html: (p) => `<button type="button" class="icon-knopf" data-loeschen="${esc(p.id)}" title="Preis löschen" aria-label="Preis ${esc(STUFENNAME[p.stufe])} ab ${esc(p.gueltig_ab)} löschen"><span class="material-icons" aria-hidden="true">delete_outline</span></button>` }],
+    stand.eintraege, { leer: 'Noch keine Turnierpreise festgelegt.' });
+    liste.querySelectorAll('[data-loeschen]').forEach((b) => b.addEventListener('click', async () => {
+      const p = stand.eintraege.find((x) => x.id === b.dataset.loeschen);
+      const grund = await grundErfragen(`Turnierpreis ${STUFENNAME[p.stufe]} ab ${p.gueltig_ab} löschen? Bitte Begründung angeben.`, 'Preis löschen');
+      if (!grund) return;
+      try { await mitLaden('Wird gelöscht …', () => api('DELETE', `turnierpreise/${encodeURIComponent(p.id)}`, { body: { grund } })); zeigeNotification('Turnierpreis gelöscht.'); await laden(); } catch (e) { fehlerZeigen(e); }
+    }));
+  }
+  f.stufe.addEventListener('change', vorbelegen);
+  f.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const body = {
+      stufe: f.stufe.value, gueltig_ab: `${f.ab.value}-01`, grund_cent: centAus(f.grund.value), je_teilnehmer_cent: centAus(f.je.value), max_teilnehmer: zahlAus(f.max.value),
+      deckel_turnier_cent: centAus(f.deckel.value), rabatt_ab_turnier: zahlAus(f.rabattAb.value), rabatt_prozent: zahlAus(f.rabatt.value) ?? 0, deckel_jahr_cent: centAus(f.jahr.value),
+    };
+    const grund = await grundErfragen(`${STUFENNAME[body.stufe]} ab ${f.ab.value}: ${euro(body.grund_cent)} Grundpauschale, ${euro(body.je_teilnehmer_cent)} je Teilnehmer. Bitte Begründung angeben.`, 'Turnierpreis festlegen');
+    if (!grund) return;
+    try { await mitLaden('Wird gespeichert …', () => api('PUT', 'turnierpreise', { body: { ...body, grund } })); zeigeNotification('Turnierpreis gespeichert.'); await laden(); } catch (err) { fehlerZeigen(err); }
+  });
+  await laden();
+}
+
 // ---------- Abrechnung ----------
 async function abrechnung(host) {
   const heute = new Date(); const std = `${heute.getFullYear()}-${String(heute.getMonth() + 1).padStart(2, '0')}`;
@@ -357,6 +409,15 @@ async function abrechnung(host) {
     <section class="karte" id="bepreisung"><h2>Bepreisung je Anwendung</h2><p class="leise">Ein Preis gilt ab dem gewählten Monat bis zum nächsten Eintrag derselben Anwendung.</p>
       <form class="werkzeug einzeilig" id="preisForm"><label>Anwendung<select name="anwendung" required></select></label><label>Preis (€)<input type="number" name="preis" min="0" step="0.01" required placeholder="5,00"></label><label>Gültig ab<input type="month" name="ab" value="${std}" required></label><button type="submit">Preis festlegen</button></form>
       <div data-preise aria-live="polite"></div></section>
+    <section class="karte" id="turnierpreise"><h2>Turniere &amp; Events: Preise je Stufe</h2><p class="leise">Turniere &amp; Events ist für alle Vereine aktiv; Kosten entstehen je Turnier am Turniertag. Ein Preis gilt ab dem gewählten Monat bis zum nächsten Eintrag derselben Stufe. Leere Felder: kein Deckel, unbegrenzt bzw. kein Rabatt.</p>
+      <form class="werkzeug" id="tpForm">
+        <label>Stufe<select name="stufe" required></select></label><label>Gültig ab<input type="month" name="ab" value="${std}" required></label>
+        <label>Grundpauschale (€)<input type="number" name="grund" min="0" step="0.01" required></label><label>Je Teilnehmer (€)<input type="number" name="je" min="0" step="0.01" required></label>
+        <label>Max. Teilnehmer<input type="number" name="max" min="1" step="1" placeholder="unbegrenzt"></label><label>Deckel je Turnier (€)<input type="number" name="deckel" min="0" step="0.01" placeholder="keiner"></label>
+        <label>Rabatt ab Turnier Nr.<input type="number" name="rabattAb" min="1" step="1" placeholder="kein Rabatt"></label><label>Rabatt (%)<input type="number" name="rabatt" min="0" max="100" step="1" value="0" required></label>
+        <label>Jahresdeckel (€)<input type="number" name="jahr" min="0" step="0.01" placeholder="keiner"></label>
+        <button type="submit">Preis festlegen</button></form>
+      <div data-turnierpreise aria-live="polite"></div></section>
     <h2>Abrechnungslauf</h2>
     <form class="werkzeug einzeilig" id="abrForm"><label>Monat<input type="month" name="monat" value="${std}" required></label><button type="submit">Probelauf</button><button type="button" id="abrLauf" disabled>Forderungen erzeugen</button></form>
     <div data-ergebnis aria-live="polite"><p class="leer-hinweis">Monat wählen und „Probelauf“ starten: Die Vorschau zeigt je Verein die Positionen, ohne etwas zu buchen.</p></div>`;
@@ -387,6 +448,7 @@ async function abrechnung(host) {
     try { await mitLaden('Wird gespeichert …', () => api('PUT', 'preise', { body: { anwendung, preis_cent, gueltig_ab, grund } })); zeigeNotification('Preis gespeichert.'); pForm.preis.value = ''; await preiseLaden(); } catch (err) { fehlerZeigen(err); }
   });
   preiseLaden().catch(fehlerZeigen);
+  turnierpreiseEinrichten(host).catch(fehlerZeigen);
   form.addEventListener('submit', async (e) => {
     e.preventDefault(); monat = new FormData(form).get('monat');
     try {

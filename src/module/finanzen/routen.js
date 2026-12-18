@@ -11,6 +11,16 @@ const EMPFAENGER = { type: 'string', enum: ['verein', 'kreis', 'bezirk', 'landes
 const art = { type: 'string', pattern: '^[a-z][a-z0-9_]{1,59}$' };
 
 export default function routen(v2) {
+  // Turniere & Events: die App meldet ein Turnier am Turniertag (Client-Credentials, Scope turniere:abrechnen)
+  v2({
+    method: 'POST', url: '/turniere/abrechnung', anwendung: true,
+    schema: { body: objekt({
+      turnier_ref: { type: 'string', minLength: 1, maxLength: 100 }, bezeichnung: { type: ['string', 'null'], maxLength: 200 }, verein_id: uuid, turniertag: datum,
+      stufe: { type: 'string', enum: ['randori', 'dojo', 'shiai', 'arena'] }, teilnehmer: { type: 'integer', minimum: 0, maximum: 100000 },
+    }, ['turnier_ref', 'verein_id', 'turniertag', 'stufe', 'teilnehmer']) },
+    status: (r) => (r.neu ? 201 : 200),
+    handler: (ctx, db, { body }) => dienst.turnierAbrechnen(ctx, db, body),
+  });
   v2({ method: 'GET', url: '/gebuehrenarten', handler: (ctx, db) => dienst.gebuehrenartenLesen(ctx, db) });
   v2({
     method: 'PATCH', url: '/gebuehrenarten/:schluessel',

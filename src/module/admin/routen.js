@@ -54,6 +54,23 @@ export default function routen(v2) {
     schema: { body: objekt({ anwendung: schluessel, preis_cent: { type: 'integer', minimum: 0, maximum: 10000000 }, gueltig_ab: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])-01$' }, grund }, ['anwendung', 'preis_cent', 'gueltig_ab', 'grund']) },
     handler: (ctx, db, { body }) => dienst.preisSetzen(ctx, db, body),
   });
+  // Turniere & Events: Preise je Stufe (Kosten je Turnier); Beträge in Cent, null = kein Deckel bzw. unbegrenzt
+  get('/turnierpreise', undefined, (ctx, db) => dienst.turnierpreiseLesen(ctx, db));
+  const cent = { type: 'integer', minimum: 0, maximum: 10000000 };
+  const centOderNull = { type: ['integer', 'null'], minimum: 0, maximum: 10000000 };
+  v2({
+    method: 'PUT', url: '/admin/turnierpreise',
+    schema: { body: objekt({
+      stufe: { type: 'string', enum: ['randori', 'dojo', 'shiai', 'arena'] }, gueltig_ab: { type: 'string', pattern: '^\\d{4}-(0[1-9]|1[0-2])-01$' },
+      grund_cent: cent, je_teilnehmer_cent: cent, max_teilnehmer: { type: ['integer', 'null'], minimum: 1, maximum: 100000 }, deckel_turnier_cent: centOderNull,
+      rabatt_ab_turnier: { type: ['integer', 'null'], minimum: 1, maximum: 100 }, rabatt_prozent: { type: 'integer', minimum: 0, maximum: 100 }, deckel_jahr_cent: centOderNull, grund,
+    }, ['stufe', 'gueltig_ab', 'grund_cent', 'je_teilnehmer_cent', 'max_teilnehmer', 'deckel_turnier_cent', 'rabatt_ab_turnier', 'rabatt_prozent', 'deckel_jahr_cent', 'grund']) },
+    handler: (ctx, db, { body }) => dienst.turnierpreisSetzen(ctx, db, body),
+  });
+  v2({
+    method: 'DELETE', url: '/admin/turnierpreise/:id', schema: { params: id, body: objekt({ grund }, ['grund']) },
+    handler: (ctx, db, { params, body }) => dienst.turnierpreisLoeschen(ctx, db, { id: params.id, grund: body.grund }),
+  });
   v2({
     method: 'DELETE', url: '/admin/preise/:id', schema: { params: id, body: objekt({ grund }, ['grund']) },
     handler: (ctx, db, { params, body }) => dienst.preisLoeschen(ctx, db, { id: params.id, grund: body.grund }),
