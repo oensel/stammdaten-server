@@ -142,8 +142,8 @@ export async function superAdminEntziehen(ctx, db, { benutzer_id, grund }) {
 }
 
 // ---- Abrechnung: je Verein, Monat und registrierter Anwendung der dort gültige Preis aus der Bepreisung ----
-/** Anwendungen ohne Bepreisung: die Konsole selbst und vorerst der Dan-Manager */
-export const NICHT_BEPREIST = ['stammdaten-konsole', 'dan-manager-pro', 'hajime-portal'];
+/** Anwendungen ohne Bepreisung: die Konsole selbst und das Portal */
+export const NICHT_BEPREIST = ['stammdaten-konsole', 'hajime-portal'];
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Feste, aus Verein und Monat abgeleitete Bezugs-ID: derselbe Lauf trifft dieselbe Forderung. */
 const bezugVon = (vereinId, monat) => { const h = sha256(`plattformnutzung:${vereinId}:${monat}`); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };

@@ -68,6 +68,10 @@ it('fuer_alle: Hajime-Pro steht nur im eigenen Token in jedem Verein der Person;
   for (const v of Object.values(kyu.vereine)) expect(Object.keys(v.apps)).not.toContain('hajime-pro');
 });
 
+it('Migration 079: Dan-Manager-Pro ist nicht mehr registriert', async () => {
+  expect(await q(`select schluessel from anwendungen where schluessel = 'dan-manager-pro'`)).toEqual([]);
+});
+
 it('GET /v2/anwendungen/umschalter ist öffentlich und liefert schluessel, name, url, symbol', async () => {
   const r = await t.api('GET', '/v2/anwendungen/umschalter');
   expect(r.status).toBe(200);
