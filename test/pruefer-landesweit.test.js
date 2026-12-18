@@ -7,8 +7,9 @@ import { neueApp } from './helper.js';
 let t; let q; let konto; let senden; let appel; let fremd;
 const verband = async (name, typ, ueber) => (await q(`insert into verbaende (name, typ, uebergeordnet_id) values ($1, $2, $3) returning id`, [name, typ, ueber])).rows[0].id;
 const verein = async (name, kreis) => (await q(`insert into vereine (name, ist_mandant, verband_id) values ($1, true, $2) returning id`, [name, kreis])).rows[0].id;
+// Wie die DokuMe-Registrierung: Mitglied nur im Heimatverein; in den anderen Vereinen (DokuMe-Administrator) Zugang mit Rolle admin ohne Mitglied
 const zugehoerig = (v, mitgliedId = null) => q(
-  `insert into benutzer_vereine (benutzer_id, verein_id, mitglied_id, status) values ($1, $2, $3, 'freigegeben')`, [konto, v, mitgliedId]);
+  `insert into benutzer_vereine (benutzer_id, verein_id, rolle, mitglied_id, status) values ($1, $2, $3, $4, 'freigegeben')`, [konto, v, mitgliedId ? 'mitglied' : 'admin', mitgliedId]);
 const hatRecht = async (v) => (await q(
   `select count(*)::int n from benutzer_wirksame_rechte where benutzer_id = $1 and verein_id = $2 and recht = 'pruefer'`, [konto, v])).rows[0].n === 1;
 
