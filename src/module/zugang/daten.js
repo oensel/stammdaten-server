@@ -152,7 +152,7 @@ export const adresslinksVerbrauchen = (db, { benutzerId, jetzt }) => db.query(
   `update einmal_tokens set benutzt_am = $2 where benutzer_id = $1 and zweck in ('passwort_zuruecksetzen', 'email_bestaetigung') and benutzt_am is null`, [benutzerId, jetzt]);
 
 // ---- Anwendungsregister (Story 7.1) ----
-const ANWENDUNG = 'schluessel, name, scopes, client_scopes, lizenz_arten, redirect_uris, port, url, aktiv';
+const ANWENDUNG = 'schluessel, name, scopes, client_scopes, lizenz_arten, redirect_uris, port, url, aktiv, fuer_alle';
 export const anwendungenLesen = async (db) => (await db.query(`select ${ANWENDUNG} from anwendungen order by schluessel`)).rows;
 export const anwendungLesen = (db, schluessel) => eine(db, `select id, ${ANWENDUNG} from anwendungen where schluessel = $1`, [schluessel]);
 export const anwendungSperren = (db, schluessel) => eine(db, `select id, ${ANWENDUNG} from anwendungen where schluessel = $1 for update`, [schluessel]);

@@ -116,12 +116,16 @@ describe('Super-Admins', () => {
 
 describe('Abrechnung', () => {
   it('Vorschau 5 € je Anwendung; der Lauf ist idempotent und erzeugt Forderungen über finanzen', async () => {
-    for (const a of ['hajime-pro', 'kyu-manager-pro']) expect((await A('PUT', '/preise', { anwendung: a, preis_cent: 500, gueltig_ab: '2026-01-01', grund: 'Startpreis' })).status).toBe(200);
-    for (const a of ['hajime-pro', 'kyu-manager-pro']) expect((await A('PUT', `/vereine/${jc}/anwendungen/${a}`)).status).toBe(200);
-    expect((await A('GET', `/vereine/${jc}`)).body.anwendungen.sort()).toEqual(['hajime-pro', 'kyu-manager-pro']);
+    for (const a of ['dojo-master-pro', 'kyu-manager-pro']) expect((await A('PUT', '/preise', { anwendung: a, preis_cent: 500, gueltig_ab: '2026-01-01', grund: 'Startpreis' })).status).toBe(200);
+    for (const a of ['dojo-master-pro', 'kyu-manager-pro']) expect((await A('PUT', `/vereine/${jc}/anwendungen/${a}`)).status).toBe(200);
+    expect((await A('GET', `/vereine/${jc}`)).body.anwendungen.sort()).toEqual(['dojo-master-pro', 'kyu-manager-pro']);
     const v = await A('GET', '/abrechnung/vorschau?monat=2026-12');
     expect(v.status).toBe(200);
-    expect(v.body.eintraege.find((e) => e.verein_id === jc)).toMatchObject({ name: 'JC Demo', summe_cent: 1000, positionen: [{ anwendung: 'hajime-pro', betrag_cent: 500 }, { anwendung: 'kyu-manager-pro', betrag_cent: 500 }] });
+    expect(v.body.eintraege.find((e) => e.verein_id === jc)).toMatchObject({ name: 'JC Demo', summe_cent: 1000, positionen: [{ anwendung: 'dojo-master-pro', betrag_cent: 500 }, { anwendung: 'kyu-manager-pro', betrag_cent: 500 }] });
+    // Turniere & Events (fuer_alle) kostet je Turnier: auch registriert keine Monatsposition, kein Monatspreis setzbar
+    expect((await A('PUT', `/vereine/${jc}/anwendungen/hajime-pro`)).status).toBe(200);
+    expect((await A('GET', '/abrechnung/vorschau?monat=2026-12')).body.eintraege.find((e) => e.verein_id === jc).summe_cent).toBe(1000);
+    expect((await A('DELETE', `/vereine/${jc}/anwendungen/hajime-pro`)).status).toBe(200);
     expect((await A('GET', '/abrechnung/vorschau?monat=2026-13')).status).toBe(400);
     expect((await A('POST', '/abrechnung/lauf', { monat: '2026-12' })).status).toBe(400);
     const l1 = await A('POST', '/abrechnung/lauf', { monat: '2026-12', grund: 'Dezember' });
@@ -246,21 +250,22 @@ describe('Ansicht als Benutzer', () => {
 describe('Bepreisung je Anwendung', () => {
   it('Preise gelten ab dem Monatsersten, werden auditiert; Dan-Manager und Konsole sind nicht bepreisbar', async () => {
     const setze = (body) => A('PUT', '/preise', { grund: 'Preisanpassung', ...body });
-    expect((await setze({ anwendung: 'hajime-pro', preis_cent: 500, gueltig_ab: '2026-01-01' })).status).toBe(200);
-    const neu = await setze({ anwendung: 'hajime-pro', preis_cent: 700, gueltig_ab: '2027-03-01' });
+    expect((await setze({ anwendung: 'dojo-master-pro', preis_cent: 500, gueltig_ab: '2026-01-01' })).status).toBe(200);
+    const neu = await setze({ anwendung: 'dojo-master-pro', preis_cent: 700, gueltig_ab: '2027-03-01' });
     expect(neu.status).toBe(200);
-    expect(neu.body).toMatchObject({ anwendung: 'hajime-pro', preis_cent: 700, gueltig_ab: '2027-03-01' });
-    expect((await A('PUT', `/vereine/${jc}/anwendungen/hajime-pro`)).status).toBe(200);
-    const betrag = async (monat) => (await A('GET', `/abrechnung/vorschau?monat=${monat}`)).body.eintraege.find((e) => e.verein_id === jc)?.positionen.find((p) => p.anwendung === 'hajime-pro')?.betrag_cent;
+    expect(neu.body).toMatchObject({ anwendung: 'dojo-master-pro', preis_cent: 700, gueltig_ab: '2027-03-01' });
+    expect((await A('PUT', `/vereine/${jc}/anwendungen/dojo-master-pro`)).status).toBe(200);
+    const betrag = async (monat) => (await A('GET', `/abrechnung/vorschau?monat=${monat}`)).body.eintraege.find((e) => e.verein_id === jc)?.positionen.find((p) => p.anwendung === 'dojo-master-pro')?.betrag_cent;
     expect(await betrag('2027-02')).toBe(500);
     expect(await betrag('2027-03')).toBe(700);
-    expect((await setze({ anwendung: 'hajime-pro', preis_cent: 700, gueltig_ab: '2027-03-15' })).status).toBe(400);
-    expect((await A('PUT', '/preise', { anwendung: 'hajime-pro', preis_cent: 700, gueltig_ab: '2027-03-01' })).status).toBe(400);
-    for (const a of ['hajime-portal', 'stammdaten-konsole']) expect((await setze({ anwendung: a, preis_cent: 100, gueltig_ab: '2027-01-01' })).body.code).toBe('nicht_bepreisbar');
+    expect((await setze({ anwendung: 'dojo-master-pro', preis_cent: 700, gueltig_ab: '2027-03-15' })).status).toBe(400);
+    expect((await A('PUT', '/preise', { anwendung: 'dojo-master-pro', preis_cent: 700, gueltig_ab: '2027-03-01' })).status).toBe(400);
+    for (const a of ['hajime-portal', 'stammdaten-konsole', 'hajime-pro']) expect((await setze({ anwendung: a, preis_cent: 100, gueltig_ab: '2027-01-01' })).body.code).toBe('nicht_bepreisbar');
     const liste = (await A('GET', '/preise')).body;
     expect(liste.anwendungen.map((x) => x.schluessel)).not.toContain('dan-manager-pro');
     expect(liste.anwendungen.map((x) => x.schluessel)).not.toContain('stammdaten-konsole');
-    expect(liste.eintraege.filter((p) => p.anwendung === 'hajime-pro').map((p) => p.gueltig_ab).slice(0, 2)).toEqual(['2027-03-01', '2026-01-01']);
+    expect(liste.anwendungen.map((x) => x.schluessel)).not.toContain('hajime-pro');
+    expect(liste.eintraege.filter((p) => p.anwendung === 'dojo-master-pro').map((p) => p.gueltig_ab).slice(0, 2)).toEqual(['2027-03-01', '2026-01-01']);
     expect(await q(`select aktion, grund from protokoll where objekt_id = $1`, [neu.body.id])).toEqual([{ aktion: 'anwendungspreis_gesetzt', grund: 'Preisanpassung' }]);
     expect((await A('DELETE', `/preise/${neu.body.id}`, { grund: 'Irrtum' })).status).toBe(200);
     expect(await betrag('2027-03')).toBe(500);

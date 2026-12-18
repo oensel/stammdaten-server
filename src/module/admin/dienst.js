@@ -144,13 +144,16 @@ export async function superAdminEntziehen(ctx, db, { benutzer_id, grund }) {
 // ---- Abrechnung: je Verein, Monat und registrierter Anwendung der dort gültige Preis aus der Bepreisung ----
 /** Anwendungen ohne Bepreisung: die Konsole selbst und das Portal */
 export const NICHT_BEPREIST = ['stammdaten-konsole', 'hajime-portal'];
+/** Ohne Monatspreis: die nicht bepreisten und die Anwendungen für alle (fuer_alle, Turniere & Events: Kosten je Turnier) */
+const ohneMonatspreis = (a) => NICHT_BEPREIST.includes(a.schluessel) || a.fuer_alle;
 const MONAT = /^\d{4}-(0[1-9]|1[0-2])$/;
 /** Feste, aus Verein und Monat abgeleitete Bezugs-ID: derselbe Lauf trifft dieselbe Forderung. */
 const bezugVon = (vereinId, monat) => { const h = sha256(`plattformnutzung:${vereinId}:${monat}`); return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`; };
 async function abrechnungsplan(k, db, { monat }) {
   if (!MONAT.test(monat ?? '')) throw ungueltigFehler('Monat muss JJJJ-MM sein');
-  const preise = await finanzen.adminAnwendungspreiseZum(k, db, { datum: `${monat}-01` });
-  const regs = (await zugang.adminAnwendungenJeVerein(k, db, { verein_ids: null })).filter((r) => !NICHT_BEPREIST.includes(r.schluessel) && preise[r.schluessel] != null);
+  const [preise, apps] = await Promise.all([finanzen.adminAnwendungspreiseZum(k, db, { datum: `${monat}-01` }), zugang.anwendungenLesen(k, db)]);
+  const ohne = new Set(apps.anwendungen.filter(ohneMonatspreis).map((a) => a.schluessel));
+  const regs = (await zugang.adminAnwendungenJeVerein(k, db, { verein_ids: null })).filter((r) => !ohne.has(r.schluessel) && preise[r.schluessel] != null);
   const ids = [...new Set(regs.map((r) => r.verein_id))];
   const vereine = ids.length ? (await organisation.adminVereineLesen(k, db, { ids, limit: ids.length })).eintraege.filter((v) => !v.aufgeloest_am) : [];
   return vereine.map((v) => {
@@ -218,7 +221,7 @@ export async function systemStatus(ctx, db, { cfg }) {
 export async function preiseLesen(ctx, db) {
   const k = konsolenCtx(ctx);
   const [apps, preise] = await Promise.all([zugang.anwendungenLesen(k, db), finanzen.adminAnwendungspreise(k, db)]);
-  const bepreisbar = apps.anwendungen.filter((a) => !NICHT_BEPREIST.includes(a.schluessel));
+  const bepreisbar = apps.anwendungen.filter((a) => !ohneMonatspreis(a));
   const schluessel = new Set(bepreisbar.map((a) => a.schluessel));
   return { anwendungen: bepreisbar.map((a) => ({ schluessel: a.schluessel, name: a.name })), eintraege: preise.filter((p) => schluessel.has(p.anwendung)) };
 }
@@ -226,7 +229,8 @@ export async function preisSetzen(ctx, db, { anwendung, preis_cent, gueltig_ab, 
   const k = konsolenCtx(ctx);
   verlangeGrund(grund);
   const apps = (await zugang.anwendungenLesen(k, db)).anwendungen;
-  if (NICHT_BEPREIST.includes(anwendung) || !apps.some((a) => a.schluessel === anwendung)) throw ungueltigFehler('Für diese Anwendung gibt es keine Bepreisung', 'nicht_bepreisbar');
+  const app = apps.find((a) => a.schluessel === anwendung);
+  if (!app || ohneMonatspreis(app)) throw ungueltigFehler('Für diese Anwendung gibt es keine Bepreisung', 'nicht_bepreisbar');
   return inTransaktion(db, async (c) => {
     const { alt, neu } = await finanzen.adminAnwendungspreisSetzen(k, c, { anwendung, preis_cent, gueltig_ab });
     await audit.schreiben(ctx, c, { aktion: 'anwendungspreis_gesetzt', objekt_art: 'anwendungspreis', objekt_id: neu.id, alt, neu, grund });

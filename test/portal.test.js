@@ -46,7 +46,9 @@ describe('Übersicht', () => {
     expect(r.body.verein).toMatchObject({ verein_id: jc, name: 'JC Demo' });
     expect(r.body.darf_buchen).toBe(true);
     expect(r.body.module.map((m) => m.schluessel)).toEqual(['dojo-master-pro', 'hajime-pro', 'kyu-manager-pro']);
-    expect(r.body.module.find((m) => m.schluessel === 'kyu-manager-pro')).toMatchObject({ name: 'Training & Prüfung', preis_cent: expect.any(Number), gebucht: expect.any(Boolean) });
+    expect(r.body.module.find((m) => m.schluessel === 'kyu-manager-pro')).toMatchObject({ name: 'Training & Prüfung', preis_cent: expect.any(Number), gebucht: expect.any(Boolean), immer_aktiv: false });
+    // Turniere & Events ist für jeden Verein immer aktiv, ohne Monatspreis (Kosten je Turnier)
+    expect(r.body.module.find((m) => m.schluessel === 'hajime-pro')).toMatchObject({ gebucht: true, immer_aktiv: true, preis_cent: null });
     expect(r.body.kennzahlen.mitglieder).toEqual(expect.any(Number));
   });
 
@@ -70,7 +72,7 @@ describe('Modulbuchung', () => {
     let r = await P('PUT', '/portal/module', { module: ['dojo-master-pro', 'kyu-manager-pro'], bestaetigt: true }, tok, jc);
     expect(r.status).toBe(200);
     expect((await gebucht()).filter((s) => s !== 'stammdaten-konsole')).toEqual(expect.arrayContaining(['dojo-master-pro', 'kyu-manager-pro']));
-    expect(await gebucht()).not.toContain('hajime-pro');
+    const vorherHajime = (await gebucht()).includes('hajime-pro');
 
     r = await P('PUT', '/portal/module', { module: ['kyu-manager-pro'], bestaetigt: true }, tok, jc);
     expect(r.body.aenderungen).toEqual([{ anwendung: 'dojo-master-pro', gebucht: false }]);
@@ -79,7 +81,10 @@ describe('Modulbuchung', () => {
     expect(audit.some((a) => a.aktion === 'recht_vergeben' && a.neu.anwendung === 'kyu-manager-pro') || (await gebucht()).includes('kyu-manager-pro')).toBe(true);
 
     const u = await P('GET', '/portal', undefined, tok, jc);
-    expect(u.body.module.filter((m) => m.gebucht).map((m) => m.schluessel)).toEqual(['kyu-manager-pro']);
+    expect(u.body.module.filter((m) => m.gebucht).map((m) => m.schluessel)).toEqual(['hajime-pro', 'kyu-manager-pro']);
+    // Abwählen lässt das immer aktive Modul unberührt: keine Änderung, kein Audit
+    expect((await gebucht()).includes('hajime-pro')).toBe(vorherHajime);
+    expect(r.body.aenderungen.map((x) => x.anwendung)).not.toContain('hajime-pro');
 
     // Kacheln: nur gebuchte Module tragen Daten; der Admin sieht Trainingsgruppen und Prüfungen
     const kyu = u.body.module.find((m) => m.schluessel === 'kyu-manager-pro');

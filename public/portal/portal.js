@@ -129,7 +129,7 @@ function dashboard() {
   const gebucht = stand.module.filter((m) => m.gebucht);
   const kennzahlen = [
     stand.kennzahlen.mitglieder != null ? `<div class="kz"><span>Aktive Mitglieder</span><b>${esc(stand.kennzahlen.mitglieder)}</b></div>` : '',
-    `<div class="kz"><span>Gebuchte Module</span><b>${gebucht.length} von ${stand.module.length}</b></div>`,
+    `<div class="kz"><span>Aktive Module</span><b>${gebucht.length} von ${stand.module.length}</b></div>`,
     admin ? `<div class="kz"><span>Monatlich</span><b>${euro(gebucht.reduce((s, m) => s + (m.preis_cent ?? 0), 0))}</b></div>` : '',
   ].join('');
   const kachel = (m) => {
@@ -218,7 +218,8 @@ function modulwahl() {
   if (!admin) { location.hash = '#/dashboard'; return; }
   const vorher = Object.fromEntries(stand.module.map((m) => [m.schluessel, m.gebucht]));
   if (!Object.keys(wahl).length) wahl = { ...vorher };
-  const marke = (m) => (vorher[m.schluessel] && wahl[m.schluessel] ? '<span class="marke aktiv">gebucht</span>'
+  const marke = (m) => (m.immer_aktiv ? '<span class="marke aktiv">immer aktiv</span>'
+    : vorher[m.schluessel] && wahl[m.schluessel] ? '<span class="marke aktiv">gebucht</span>'
     : !vorher[m.schluessel] && wahl[m.schluessel] ? '<span class="marke neu">neu</span>'
       : vorher[m.schluessel] ? '<span class="marke weg">wird abbestellt</span>' : '');
   const gewaehlt = stand.module.filter((m) => wahl[m.schluessel]);
@@ -234,13 +235,15 @@ function modulwahl() {
       return `<article class="modul${wahl[m.schluessel] ? ' gewaehlt' : ''}">
         <div class="modul-kopf">${bild(m)}<div><h3>${esc(m.name)}</h3><small>${esc(b.unter)}</small></div>${marke(m)}</div>
         <ul>${b.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-        <div class="preis">${euro(m.preis_cent)} <small>pro Monat</small></div>
-        <label class="schalter">${wahl[m.schluessel] ? 'Gebucht' : 'Nicht gebucht'}<input type="checkbox" data-modul="${esc(m.schluessel)}"${wahl[m.schluessel] ? ' checked' : ''}><span class="bahn"></span></label>
+        ${m.immer_aktiv
+    ? '<div class="preis">Kosten je Turnier <small><a href="/preise" target="_blank" rel="noopener">Preisliste</a></small></div><span class="klein">Für jeden Verein immer aktiv, ohne Monatsgebühr.</span>'
+    : `<div class="preis">${euro(m.preis_cent)} <small>pro Monat</small></div>
+        <label class="schalter">${wahl[m.schluessel] ? 'Gebucht' : 'Nicht gebucht'}<input type="checkbox" data-modul="${esc(m.schluessel)}"${wahl[m.schluessel] ? ' checked' : ''}><span class="bahn"></span></label>`}
       </article>`;
     }).join('')}</div>
     <div class="zusammenfassung">
       <div><h3>Deine Auswahl</h3>
-        <table><tbody>${gewaehlt.map((m) => `<tr><td>${esc(m.name)}</td><td>${euro(m.preis_cent)}</td></tr>`).join('') || '<tr><td colspan="2" class="klein">Kein Modul gewählt.</td></tr>'}</tbody>
+        <table><tbody>${gewaehlt.map((m) => `<tr><td>${esc(m.name)}</td><td>${m.immer_aktiv ? 'je Turnier' : euro(m.preis_cent)}</td></tr>`).join('') || '<tr><td colspan="2" class="klein">Kein Modul gewählt.</td></tr>'}</tbody>
         <tfoot><tr><td>Monatlich gesamt</td><td>${euro(neu)}</td></tr></tfoot></table>
         <p class="diff">${geaendert ? `Bisher ${euro(alt)} · künftig <b>${euro(neu)}</b> im Monat.${dazu.length ? ` Neu: ${esc(dazu.map((m) => m.name).join(', '))}.` : ''}${weg.length ? ` Abbestellt: ${esc(weg.map((m) => m.name).join(', '))}.` : ''}` : ''}</p>
       </div>
