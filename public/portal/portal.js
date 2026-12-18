@@ -186,11 +186,13 @@ function verwaltungsKachel(m, b, url) {
   const v = ausApps.verwaltung;
   const laedt = v === undefined;
   const eintraege = kalenderEintraege();
-  let tag = '';
-  const kalender = eintraege.map((x) => {
-    const kopf = x.datum !== tag ? `<li class="tag">${esc(tagText(x.datum))}</li>` : '';
-    tag = x.datum;
-    return `${kopf}<li class="eintrag ${x.art}"><span class="zeit">${esc(x.zeit)}</span><span class="was">${esc(x.titel)}${x.ort ? `<small>${esc(x.ort)}</small>` : ''}</span><span class="marke-k">${esc(x.marke)}</span></li>`;
+  // Agenda: je Tag eine Zeile, links Wochentag und Datum, rechts die Termine des Tages (Uhrzeit nur, wenn es eine gibt)
+  const tage = [];
+  for (const x of eintraege) { if (tage.at(-1)?.datum !== x.datum) tage.push({ datum: x.datum, liste: [] }); tage.at(-1).liste.push(x); }
+  const kalender = tage.map((t) => {
+    const d = new Date(`${t.datum}T12:00:00`);
+    const termine = t.liste.map((x) => `<li class="eintrag ${x.art}"><span class="was">${x.zeit ? `<span class="zeit">${esc(x.zeit)}</span>` : ''}${esc(x.titel)}${x.ort ? `<small>${esc(x.ort)}</small>` : ''}</span><span class="marke-k">${esc(x.marke)}</span></li>`).join('');
+    return `<li class="tag"><div class="datum" title="${esc(tagText(t.datum))}"><span>${esc(WOCHENTAG[d.getDay()])}</span><b>${esc(d.toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }))}</b></div><ul>${termine}</ul></li>`;
   }).join('');
   const quellenFehler = [v?.fehler && 'Dojo Master Pro', ausApps.turniere?.fehler && 'Turnier-Manager'].filter(Boolean);
   const lizenzen = stand.verwaltung?.lizenzen;
@@ -206,7 +208,7 @@ function verwaltungsKachel(m, b, url) {
   return `<section class="kachel breit"><header>${bild(m)}<h3>${esc(m.name)}</h3>${pfeil}</header>
     <div class="verwaltung">
       <div class="kalender"><h4>Kalender <small>nächste 30 Tage</small></h4>
-        ${laedt ? '<p class="klein">Wird geladen …</p>' : kalender ? `<ul>${kalender}</ul>` : '<p class="klein">Keine anstehenden Termine.</p>'}
+        ${laedt ? '<p class="klein">Wird geladen …</p>' : kalender ? `<ul class="agenda">${kalender}</ul>` : '<p class="klein">Keine anstehenden Termine.</p>'}
         ${v?.eingerichtet === false ? '<p class="klein">Dojo Master Pro ist für den Verein noch nicht eingerichtet: Öffne es einmal als Vereins-Admin.</p>' : ''}
         ${quellenFehler.length ? `<p class="klein">Nicht erreichbar: ${esc(quellenFehler.join(', '))}.</p>` : ''}</div>
       <div class="offen"><h4>Zu erledigen</h4>${offen ? `<ul class="punkte">${offen}</ul>` : `<p class="klein">${laedt ? 'Wird geladen …' : 'Nichts für deine Rolle.'}</p>`}${lizenzListe}</div>
