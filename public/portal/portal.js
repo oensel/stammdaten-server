@@ -146,8 +146,9 @@ function dashboard() {
     const pfeil = m.gebucht && url ? `<a class="pfeil" href="${esc(url)}" target="_blank" rel="noopener" title="${esc(m.name)} im neuen Tab öffnen" aria-label="${esc(m.name)} öffnen">→</a>` : '';
     const kopf = `<header>${bild(m)}<h3>${esc(m.name)}</h3>${pfeil}</header>`;
     if (m.gebucht) {
-      const daten = (m.daten ?? []).map((k) => `<div class="wert"><b>${esc(k.wert)}</b><span>${esc(k.titel)}${k.cent ? ` · ${euro(k.cent)}` : ''}</span></div>`).join('');
-      return `<section class="kachel">${kopf}${daten ? `<div class="werte">${daten}</div>` : ''}
+      const tk = m.schluessel === 'hajime-pro' ? turnierKennzahlen() : { werte: [], planer: null };
+      const daten = [...(m.daten ?? []), ...tk.werte].map((k) => `<div class="wert"><b>${esc(k.wert)}</b><span>${esc(k.titel)}${k.cent ? ` · ${euro(k.cent)}` : ''}</span></div>`).join('');
+      return `<section class="kachel">${kopf}${daten ? `<div class="werte">${daten}</div>` : ''}${planerHtml(tk.planer)}
         <ul>${b.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`;
     }
     return `<section class="kachel gesperrt">${kopf}<div class="gesperrt-inhalt">${esc(m.name)} ist für deinen Verein nicht gebucht.
@@ -157,6 +158,8 @@ function dashboard() {
     <p class="unterzeile">${esc(stand.verein.name)} · Das Wichtigste aus allen gebuchten Modulen</p>
     ${kennzahlen ? `<div class="kennzahlen">${kennzahlen}</div>` : ''}
     <div class="raster">${stand.module.map(kachel).join('')}</div>`;
+  // Kreisdiagramme: Prozent per CSSOM setzen (die CSP verbietet style-Attribute)
+  document.querySelectorAll('.ring[data-p]').forEach((e) => e.style.setProperty('--p', e.dataset.p));
 }
 
 // ---------- Verwaltung & Finanzen: Kalender und offene Punkte ----------
@@ -172,6 +175,32 @@ function kalenderEintraege() {
   const tu = ausApps.turniere;
   for (const t of (tu && !tu.fehler && tu.turniere) || []) e.push({ datum: t.datum, zeit: '', titel: t.bezeichnung, ort: t.ort, art: 'turnier', marke: t.ausrichter ? 'Turnier · Ausrichter' : 'Turnier' });
   return e.filter((x) => x.datum).sort((a, b) => (a.datum + a.zeit).localeCompare(b.datum + b.zeit)).slice(0, 14);
+}
+
+/**
+ * Kachel Turnier- und Event-Manager aus den eigenen (ausgerichteten) anstehenden Turnieren: Anzahl ab einem Turnier,
+ * gemeldete Teilnehmer erst, wenn welche gemeldet sind, und der Fortschritt des Event-Planers über alle Turniere mit Aufgaben.
+ */
+function turnierKennzahlen() {
+  const t = ausApps.turniere;
+  if (!t || t.fehler || !Array.isArray(t.turniere)) return { werte: [], planer: null };
+  const eigene = t.turniere.filter((x) => x.ausrichter);
+  if (!eigene.length) return { werte: [], planer: null };
+  const werte = [{ titel: eigene.length === 1 ? 'Zukünftiges Turnier' : 'Zukünftige Turniere', wert: eigene.length }];
+  const teilnehmer = eigene.reduce((n, x) => n + (Number(x.teilnehmer) || 0), 0);
+  if (teilnehmer > 0) werte.push({ titel: 'Gemeldete Teilnehmer', wert: teilnehmer });
+  const mitPlaner = eigene.filter((x) => Number(x.orga?.gesamt) > 0);
+  if (!mitPlaner.length) return { werte, planer: null };
+  const erledigt = mitPlaner.reduce((n, x) => n + (Number(x.orga.erledigt) || 0), 0);
+  const gesamt = mitPlaner.reduce((n, x) => n + Number(x.orga.gesamt), 0);
+  return { werte, planer: { prozent: Math.round((erledigt * 100) / gesamt), erledigt, gesamt, naechstes: mitPlaner[0] } };
+}
+function planerHtml(p) {
+  if (!p) return '';
+  const n = p.naechstes;
+  const wann = n.datum ? new Date(`${n.datum}T12:00:00`).toLocaleDateString('de-DE') : '';
+  return `<div class="planer"><div class="ring" data-p="${p.prozent}" role="img" aria-label="${p.prozent} Prozent der Aufgaben erledigt"><div><b>${p.prozent}&nbsp;%</b><span>erledigt</span></div></div>
+    <div class="planer-text"><b>Event-Planer</b><span>${esc(p.erledigt)} von ${esc(p.gesamt)} Aufgaben erledigt</span><small>Nächstes: ${esc(n.bezeichnung)}${wann ? ` · ${esc(wann)}` : ''}</small></div></div>`;
 }
 
 // Einstieg je App: Hajime Pro zeigt unter / die Landing-Page, darum dort /login.html; die anderen Apps starten unter /.
@@ -288,9 +317,10 @@ async function appsLaden() {
   ausApps = {};
   const modul = (s) => stand.module?.find((m) => m.schluessel === s && m.gebucht && sichereUrl(m.url));
   const dojo = modul('dojo-master-pro'); const turnier = modul('hajime-pro');
-  if (!dojo) return;
-  const [verwaltung, turniere] = await Promise.all([appAbruf(dojo.url, '/api/portal/verwaltung'), turnier ? appAbruf(turnier.url, '/api/portal/turniere') : null]);
-  ausApps = { verwaltung, ...(turniere ? { turniere } : {}) };
+  if (!dojo && !turnier) return;
+  // Verwaltung nur mit Dojo Master Pro; Turniere für den Kalender und die Kachel des Turnier-Managers
+  const [verwaltung, turniere] = await Promise.all([dojo ? appAbruf(dojo.url, '/api/portal/verwaltung') : null, turnier ? appAbruf(turnier.url, '/api/portal/turniere') : null]);
+  ausApps = { ...(verwaltung ? { verwaltung } : {}), ...(turniere ? { turniere } : {}) };
   if (!location.hash.startsWith('#/module')) zeichnen();
 }
 
