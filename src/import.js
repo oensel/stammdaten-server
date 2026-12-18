@@ -369,24 +369,47 @@ export async function kontenVerknuepfen(db, vereinId) {
 
 export const vereinsname = async (db, vereinId) => (await db.query('select name from vereine where id = $1', [vereinId])).rows[0]?.name ?? '';
 
+/* Landesverband eines Vereins oder Verbands (Closure verband_pfade enthält Vereine und jeden Verband mit tiefe 0 sich selbst) */
+const LV = (id) => `(select p.vorfahr_id from verband_pfade p join verbaende v on v.id = p.vorfahr_id and v.typ = 'landesverband' where p.nachfahr_id = ${id} limit 1)`;
+
+/* Konten mit freigegebener Zugehörigkeit zum Verein $1, deren Person eine wirksame Prüferlizenz hat (Graduierungslizenz aus DokuMe oder kyu_pruefer):
+   aus diesem Verein (wie bisher) oder aus einem anderen Verein bzw. mit Geltungsbereich im selben Landesverband. */
+const LIZENZIERT = `select bv.benutzer_id from benutzer_vereine bv
+     where bv.verein_id = $1 and bv.geloescht_am is null and bv.status = 'freigegeben'
+       and exists (select 1 from lizenzen l
+          where l.art in ('graduierungslizenz', 'kyu_pruefer') and l.geloescht_am is null and l.widerrufen_am is null
+            and (l.gueltig_von is null or l.gueltig_von <= current_date) and (l.gueltig_bis is null or l.gueltig_bis >= current_date)
+            and (l.mitglied_id = bv.mitglied_id
+              or ((l.person_id in (select m.person_id from mitglieder m where m.id = bv.mitglied_id)
+                   or l.person_id in (select p.id from personen p where p.benutzer_id = bv.benutzer_id)
+                   or l.mitglied_id in (select bv2.mitglied_id from benutzer_vereine bv2 where bv2.benutzer_id = bv.benutzer_id and bv2.geloescht_am is null))
+                  and ${LV('$1::uuid')} is not null
+                  and ${LV('coalesce(l.gilt_in_verband_id, l.verein_id)')} = ${LV('$1::uuid')})))`;
+
 /**
- * Recht „pruefer“ hängt an der Prüferlizenz: Konten, deren Mitglied im Verein eine gültige Graduierungslizenz hat, bekommen es,
- * allen anderen wird es in diesem Verein entzogen (nach jedem DokuMe-Import). → { erteilt, entzogen }
+ * Recht „pruefer“ hängt an der Prüferlizenz: Konten des Vereins, deren Person eine gültige Graduierungslizenz hat – aus diesem Verein
+ * oder aus einem Verein desselben Landesverbands (die Lizenz gilt landesweit) –, bekommen es, allen anderen wird es in diesem Verein
+ * entzogen (nach jedem DokuMe-Import). → { erteilt, entzogen }
  */
 export async function prueferAusLizenz(db, vereinId) {
-  const lizenziert = `select bv.benutzer_id from benutzer_vereine bv
-      join lizenzen l on l.mitglied_id = bv.mitglied_id and l.art = 'graduierungslizenz' and l.geloescht_am is null
-                     and (l.gueltig_bis is null or l.gueltig_bis >= current_date)
-     where bv.verein_id = $1 and bv.geloescht_am is null`;
   const erteilt = await db.query(
     `insert into benutzer_rechte (benutzer_id, verein_id, recht_id)
-     select distinct k.benutzer_id, $1::uuid, r.id from (${lizenziert}) k, rechte r where r.schluessel = 'pruefer'
+     select distinct k.benutzer_id, $1::uuid, r.id from (${LIZENZIERT}) k, rechte r where r.schluessel = 'pruefer'
      on conflict (benutzer_id, verein_id, recht_id) do update set geloescht_am = null, geaendert_am = now()
        where benutzer_rechte.geloescht_am is not null
      returning id`, [vereinId]);
   const entzogen = await db.query(
     `update benutzer_rechte br set geloescht_am = now(), geaendert_am = now() from rechte r
       where br.recht_id = r.id and r.schluessel = 'pruefer' and br.verein_id = $1 and br.geloescht_am is null
-        and br.benutzer_id not in (${lizenziert})`, [vereinId]);
+        and br.benutzer_id not in (${LIZENZIERT})`, [vereinId]);
   return { erteilt: erteilt.rowCount, entzogen: entzogen.rowCount };
+}
+
+/** Nach dem Import eines Vereins: das Recht auch in den anderen Vereinen seiner Konten nachziehen (Lizenz kann neu oder abgelaufen sein). */
+export async function prueferInAnderenVereinen(db, vereinId) {
+  const andere = (await db.query(
+    `select distinct b2.verein_id from benutzer_vereine b1 join benutzer_vereine b2 on b2.benutzer_id = b1.benutzer_id and b2.verein_id <> b1.verein_id
+      where b1.verein_id = $1 and b1.geloescht_am is null and b2.geloescht_am is null`, [vereinId])).rows;
+  for (const { verein_id } of andere) await prueferAusLizenz(db, verein_id);
+  return andere.length;
 }
