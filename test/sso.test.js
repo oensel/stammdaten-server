@@ -209,10 +209,21 @@ describe('GET /v2/anwendungen/umschalter', () => {
     const r = await t.api('GET', '/v2/anwendungen/umschalter');
     expect(r.status).toBe(200);
     expect(r.body).toEqual([
-      { schluessel: 'dojo-master-pro', name: 'Dojo-Master-Pro', url: 'https://dojo.example.org', symbol: null },
-      { schluessel: 'kyu-manager-pro', name: 'Kyu-Manager-Pro', url: 'https://kyu.example.org', symbol: 'kyu' },
+      { schluessel: 'dojo-master-pro', name: 'Verwaltung & Finanzen', url: 'https://dojo.example.org', symbol: null },
+      { schluessel: 'kyu-manager-pro', name: 'Training & Prüfung', url: 'https://kyu.example.org', symbol: 'kyu' },
     ]);
     await t.pool.query(`update anwendungen set aktiv = false where schluessel = 'dojo-master-pro'`);
     expect((await t.api('GET', '/v2/anwendungen/umschalter')).body.map((a) => a.schluessel)).toEqual(['kyu-manager-pro']);
+  });
+
+  it('zeigt nur die drei Module unter ihrem Modulnamen, nie Portal, Admin-Konsole oder andere Anwendungen', async () => {
+    await t.pool.query(`update anwendungen set aktiv = true, url = 'https://' || schluessel || '.example.org'`);
+    const r = await t.api('GET', '/v2/anwendungen/umschalter');
+    expect(r.status).toBe(200);
+    expect(r.body.map((a) => [a.schluessel, a.name])).toEqual([
+      ['dojo-master-pro', 'Verwaltung & Finanzen'],
+      ['hajime-pro', 'Turniere & Events'],
+      ['kyu-manager-pro', 'Training & Prüfung'],
+    ]);
   });
 });

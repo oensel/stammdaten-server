@@ -505,8 +505,20 @@ export async function dokumeZuruecksetzenAktivieren(ctx, db, { kennung = null, s
   });
 }
 
-/** App-Umschalter (öffentlich): aktive Apps mit Startadresse → [{ schluessel, name, url, symbol }] (docs/sso-entscheidung.md 3). */
-export const umschalterLesen = (_ctx, db) => daten.umschalterLesen(db);
+/** Der Umschalter im Benutzermenü der Apps zeigt nur die drei Hajime-Pro-Module, in dieser Reihenfolge und unter
+ *  ihrem Modulnamen; Portal, Admin-Konsole und weitere registrierte Anwendungen erscheinen dort nicht. */
+export const UMSCHALTER_MODULE = Object.freeze([
+  ['dojo-master-pro', 'Verwaltung & Finanzen'],
+  ['hajime-pro', 'Turniere & Events'],
+  ['kyu-manager-pro', 'Training & Prüfung'],
+]);
+
+/** App-Umschalter (öffentlich): aktive Module mit Startadresse → [{ schluessel, name, url, symbol }] (docs/sso-entscheidung.md 3). */
+export async function umschalterLesen(_ctx, db) {
+  const nachSchluessel = new Map((await daten.umschalterLesen(db)).map((a) => [a.schluessel, a]));
+  return UMSCHALTER_MODULE.filter(([s]) => nachSchluessel.has(s))
+    .map(([s, name]) => ({ ...nachSchluessel.get(s), name }));
+}
 
 /* ---------- Zentrale Anmeldung und Prüfer-PIN (docs/zentrale-anmeldung.md) ---------- */
 export const PRUEFER_PIN_RE = /^\d{4,8}$/;
