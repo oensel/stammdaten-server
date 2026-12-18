@@ -198,6 +198,8 @@ export function baueAccessToken(app, { benutzer, kontext, anwendung, geraetId, s
 
 /** Lizenzen, die das Konto für die Apps trägt (Claim `lizenzen`); die PIN-Pflicht folgt aus kyu_pruefer. */
 export const KONTO_LIZENZEN = ['kyu_pruefer'];
+/* Die Graduierungslizenz aus DokuMe ist die Kyu-Prüferlizenz des DJB: für Claim, PIN-Pflicht und Prüferliste zählt sie als kyu_pruefer */
+const ALS_KYU_PRUEFER = ['kyu_pruefer', 'graduierungslizenz'];
 const WIRKSAM_AM = `l.geloescht_am is null and l.widerrufen_am is null and (l.gueltig_von is null or l.gueltig_von <= $2::date)
   and (l.gueltig_bis is null or l.gueltig_bis >= $2::date) and not exists (select 1 from lizenz_aussetzungen s where s.lizenz_id = l.id and s.von <= $2::date and (s.bis is null or s.bis >= $2::date))`;
 const tagVon = (d) => d.toISOString().slice(0, 10);
@@ -207,9 +209,12 @@ export async function ladeKontoLizenzen(db, benutzerId, jetzt) {
   const r = (await db.query(
     `select coalesce((select array_agg(distinct a.schluessel order by a.schluessel) from personen p join lizenzen l on l.person_id = p.id join lizenzarten a on a.id = l.lizenzart_id
               where p.benutzer_id = b.id and a.schluessel = any($3) and ${WIRKSAM_AM}), '{}') as lizenzen,
+            exists (select 1 from personen p join lizenzen l on l.person_id = p.id join lizenzarten a on a.id = l.lizenzart_id
+              where p.benutzer_id = b.id and a.schluessel = any($4) and ${WIRKSAM_AM}) as kyu_pruefer,
             b.pruefer_pin_hash is not null as pin_gesetzt
-       from benutzer b where b.id = $1`, [benutzerId, tagVon(jetzt), KONTO_LIZENZEN])).rows[0];
-  return { lizenzen: r?.lizenzen ?? [], pinGesetzt: !!r?.pin_gesetzt };
+       from benutzer b where b.id = $1`, [benutzerId, tagVon(jetzt), KONTO_LIZENZEN, ALS_KYU_PRUEFER])).rows[0];
+  const lizenzen = [...new Set([...(r?.lizenzen ?? []), ...(r?.kyu_pruefer ? ['kyu_pruefer'] : [])])].sort();
+  return { lizenzen, pinGesetzt: !!r?.pin_gesetzt };
 }
 
 /** Konten mit wirksamer Kyu-Prüfer-Lizenz und freigegebener Zugehörigkeit zum Verein, mit PIN-Hash (Offline-Prüferauswahl im Kyu-Manager). */
@@ -217,8 +222,10 @@ export const ladePrueferImVerein = async (db, vereinId, jetzt) => (await db.quer
   `select b.id as benutzer_id, b.vorname, b.nachname, bv.mitglied_id, b.pruefer_pin_hash as pin_hash, b.pruefer_pin_geaendert_am as pin_geaendert_am
      from benutzer_vereine bv join benutzer b on b.id = bv.benutzer_id
     where bv.verein_id = $1 and bv.status = 'freigegeben' and bv.geloescht_am is null and b.aktiv and b.geloescht_am is null
-      and exists (select 1 from personen p join lizenzen l on l.person_id = p.id join lizenzarten a on a.id = l.lizenzart_id
+      and (exists (select 1 from personen p join lizenzen l on l.person_id = p.id join lizenzarten a on a.id = l.lizenzart_id
                    where p.benutzer_id = b.id and a.schluessel = 'kyu_pruefer' and ${WIRKSAM_AM})
+        /* Recht pruefer im Verein: Graduierungslizenz aus DokuMe, auch aus einem Verein desselben Landesverbands (import.js prueferAusLizenz) */
+        or exists (select 1 from benutzer_wirksame_rechte w where w.benutzer_id = b.id and w.verein_id = bv.verein_id and w.recht = 'pruefer'))
     order by b.nachname, b.vorname, b.id`, [vereinId, tagVon(jetzt)])).rows;
 
 /**

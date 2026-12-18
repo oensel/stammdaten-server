@@ -2,6 +2,7 @@
 // in denen das Konto freigegeben ist (z. B. Prüfer aus Senden beim Zugriff auf Appelhülsen), nicht aber in einem anderen Landesverband.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prueferAusLizenz, prueferInAnderenVereinen } from '../src/import.js';
+import { ladeKontoLizenzen, ladePrueferImVerein } from '../src/auth.js';
 import { neueApp } from './helper.js';
 
 let t; let q; let konto; let senden; let appel; let fremd;
@@ -33,6 +34,11 @@ describe('Prüfer landesweit', () => {
     expect(await hatRecht(senden)).toBe(true);
     expect(await hatRecht(appel)).toBe(true);
     expect(await hatRecht(fremd)).toBe(false);
+    // Prüferliste mit PIN (Kyu-Manager) und Claim lizenzen/pin_pflicht: Graduierungslizenz zählt als kyu_pruefer
+    const liste = async (v) => (await ladePrueferImVerein(t.pool, v, new Date())).map((p) => p.benutzer_id);
+    expect(await liste(appel)).toContain(konto);
+    expect(await liste(fremd)).not.toContain(konto);
+    expect(await ladeKontoLizenzen(t.pool, konto, new Date())).toEqual({ lizenzen: ['kyu_pruefer'], pinGesetzt: false });
   });
 
   it('Lizenz abgelaufen → Recht in allen Vereinen entzogen', async () => {
