@@ -126,11 +126,8 @@ function ohneVerein() {
 
 function dashboard() {
   const admin = stand.darf_buchen;
-  const gebucht = stand.module.filter((m) => m.gebucht);
   const kennzahlen = [
     stand.kennzahlen.mitglieder != null ? `<div class="kz"><span>Aktive Mitglieder</span><b>${esc(stand.kennzahlen.mitglieder)}</b></div>` : '',
-    `<div class="kz"><span>Aktive Module</span><b>${gebucht.length} von ${stand.module.length}</b></div>`,
-    admin ? `<div class="kz"><span>Monatlich</span><b>${euro(gebucht.reduce((s, m) => s + (m.preis_cent ?? 0), 0))}</b></div>` : '',
   ].join('');
   const kachel = (m) => {
     const b = MODULE[m.schluessel]; const url = einstieg(m);
@@ -199,6 +196,8 @@ function verwaltungsKachel(m, b, url) {
   const punkt = (titel, wert, zusatz = '') => (wert == null ? '' : `<li class="${wert ? 'offen' : ''}"><b>${esc(wert)}</b><span>${titel}${zusatz}</span></li>`);
   const lizenzListe = lizenzen?.length ? `<ul class="klein-liste">${lizenzen.slice(0, 5).map((l) => `<li>${esc(l.person)} · ${esc(l.lizenz)} bis ${esc(new Date(`${l.gueltig_bis}T12:00:00`).toLocaleDateString('de-DE'))}</li>`).join('')}${lizenzen.length > 5 ? `<li>… und ${lizenzen.length - 5} weitere</li>` : ''}</ul>` : '';
   const ok = v && !v.fehler;
+  const k = ok ? v.kontostand : null;
+  const kontostand = k && Number.isFinite(k.cent) ? `<div class="kontostand${k.cent < 0 ? ' minus' : ''}"><span>Kontostand</span><b>${euro(k.cent)}</b>${k.stand ? `<small>Stand ${esc(new Date(k.stand).toLocaleDateString('de-DE'))}${k.konten > 1 ? ` · ${esc(k.konten)} Konten` : ''}</small>` : ''}</div>` : '';
   const offen = [
     punkt('Mails im Eingang', ok ? v.mails : null),
     punkt('Offene Mitgliedsanträge', ok ? v.antraege : null),
@@ -211,7 +210,7 @@ function verwaltungsKachel(m, b, url) {
         ${laedt ? '<p class="klein">Wird geladen …</p>' : kalender ? `<ul class="agenda">${kalender}</ul>` : '<p class="klein">Keine anstehenden Termine.</p>'}
         ${v?.eingerichtet === false ? '<p class="klein">Dojo Master Pro ist für den Verein noch nicht eingerichtet: Öffne es einmal als Vereins-Admin.</p>' : ''}
         ${quellenFehler.length ? `<p class="klein">Nicht erreichbar: ${esc(quellenFehler.join(', '))}.</p>` : ''}</div>
-      <div class="offen"><h4>Zu erledigen</h4>${offen ? `<ul class="punkte">${offen}</ul>` : `<p class="klein">${laedt ? 'Wird geladen …' : 'Nichts für deine Rolle.'}</p>`}${lizenzListe}</div>
+      <div class="offen">${kontostand}<h4>Zu erledigen</h4>${offen ? `<ul class="punkte">${offen}</ul>` : `<p class="klein">${laedt ? 'Wird geladen …' : 'Nichts für deine Rolle.'}</p>`}${lizenzListe}</div>
     </div></section>`;
 }
 

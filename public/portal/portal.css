@@ -121,3 +121,8 @@ h1 { margin: 0 0 4px; font-size: 24px; color: var(--navy); }
 /* Schrift der Marke HAJIME PRO in Portal und allen Apps: Outfit (SIL OFL 1.1, siehe LICENSE-Outfit.txt) */
 @font-face { font-family: 'Hajime Marke'; font-style: normal; font-weight: 100 900; font-display: swap; src: url('/portal/outfit.woff2') format('woff2'); }
 .logo .wort { font-family: 'Hajime Marke', Outfit, Roboto, 'Segoe UI', sans-serif; }
+.offen .kontostand { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 14px; padding: 10px 12px; border-radius: 8px; background: #eef1f6; }
+.offen .kontostand span { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--grau); }
+.offen .kontostand b { font-size: 20px; color: var(--navy); font-variant-numeric: tabular-nums; margin-left: auto; }
+.offen .kontostand.minus b { color: var(--rot); }
+.offen .kontostand small { flex-basis: 100%; text-align: right; font-size: 11px; color: var(--grau); }
