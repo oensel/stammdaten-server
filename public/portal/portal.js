@@ -224,43 +224,58 @@ function modulwahl() {
   if (!admin) { location.hash = '#/dashboard'; return; }
   const vorher = Object.fromEntries(stand.module.map((m) => [m.schluessel, m.gebucht]));
   if (!Object.keys(wahl).length) wahl = { ...vorher };
-  const marke = (m) => (m.immer_aktiv ? '<span class="marke aktiv">immer aktiv</span>'
-    : vorher[m.schluessel] && wahl[m.schluessel] ? '<span class="marke aktiv">gebucht</span>'
-    : !vorher[m.schluessel] && wahl[m.schluessel] ? '<span class="marke neu">neu</span>'
-      : vorher[m.schluessel] ? '<span class="marke weg">wird abbestellt</span>' : '');
+  // Stand neben dem Schalter; eine Änderung steht farbig an derselben Stelle, damit die Karten nicht verrutschen
+  const standText = (m) => (!vorher[m.schluessel] && wahl[m.schluessel] ? '<span class="neu">Wird gebucht</span>'
+    : vorher[m.schluessel] && !wahl[m.schluessel] ? '<span class="weg">Wird abbestellt</span>'
+      : `<span>${wahl[m.schluessel] ? 'Gebucht' : 'Nicht gebucht'}</span>`);
   const gewaehlt = stand.module.filter((m) => wahl[m.schluessel]);
   const summe = (l) => l.reduce((s, m) => s + (m.preis_cent ?? 0), 0);
   const alt = summe(stand.module.filter((m) => vorher[m.schluessel])); const neu = summe(gewaehlt);
   const dazu = stand.module.filter((m) => !vorher[m.schluessel] && wahl[m.schluessel]);
   const weg = stand.module.filter((m) => vorher[m.schluessel] && !wahl[m.schluessel]);
   const geaendert = dazu.length + weg.length > 0;
+  const namen = (l) => l.map((m) => `<b>${esc(m.name)}</b>`).join(' und ');
+  const verein = `<b>${esc(stand.verein.name)}</b>`;
+  const differenz = neu - alt;
+  const betrag = differenz ? ` · ${differenz > 0 ? '+' : '−'} ${euro(Math.abs(differenz))} / Monat` : '';
+  // Text der Bestätigung und des Knopfs je nach Änderung: buchen, abbestellen oder beides
+  const art = !geaendert ? null : dazu.length && weg.length ? 'aendern' : dazu.length ? 'buchen' : 'abbestellen';
+  const text = {
+    buchen: { ok1: `Ich bestätige die kostenpflichtige Buchung von ${namen(dazu)} für ${verein} zum angezeigten Monatspreis.`, knopf: `Kostenpflichtig buchen${betrag}`, fertig: 'Buchung bestätigt.' },
+    abbestellen: { ok1: `Ich bestätige, dass ${namen(weg)} für ${verein} abbestellt wird. Der Zugang über das Portal endet damit.`, knopf: `Abbestellen${betrag}`, fertig: 'Abbestellung bestätigt.' },
+    aendern: { ok1: `Ich bestätige für ${verein} die Buchung von ${namen(dazu)} und die Abbestellung von ${namen(weg)}; künftig ${euro(neu)} im Monat.`, knopf: `Änderung bestätigen${betrag}`, fertig: 'Änderung bestätigt.' },
+  }[art];
+  const fuss = (m) => (m.immer_aktiv
+    ? `<div class="modul-preis"><b>Kosten je Turnier</b><a href="/preise" target="_blank" rel="noopener">Preisliste</a></div>
+       <div class="modul-stand immer"><span>Immer aktiv</span><small>ohne Monatsgebühr</small></div>`
+    : `<div class="modul-preis"><b>${euro(m.preis_cent)}</b><span>pro Monat</span></div>
+       <label class="schalter">${standText(m)}<input type="checkbox" data-modul="${esc(m.schluessel)}"${wahl[m.schluessel] ? ' checked' : ''}><span class="bahn"></span></label>`);
   $('#inhalt').innerHTML = `<h1>Module für ${esc(stand.verein.name)}</h1>
     <p class="unterzeile">Wähle die Module, die dein Verein nutzen möchte. Du kannst jederzeit Module dazunehmen oder abwählen.</p>
     <div class="module">${stand.module.map((m) => {
       const b = MODULE[m.schluessel];
-      return `<article class="modul${wahl[m.schluessel] ? ' gewaehlt' : ''}">
-        <div class="modul-kopf">${bild(m)}<div><h3>${esc(m.name)}</h3><small>${esc(b.unter)}</small></div>${marke(m)}</div>
+      return `<article class="modul${wahl[m.schluessel] || m.immer_aktiv ? ' gewaehlt' : ''}">
+        <div class="modul-kopf">${bild(m)}<div><h3>${esc(m.name)}</h3><small>${esc(b.unter)}</small></div></div>
         <ul>${b.punkte.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-        ${m.immer_aktiv
-    ? '<div class="preis">Kosten je Turnier <small><a href="/preise" target="_blank" rel="noopener">Preisliste</a></small></div><span class="klein">Für jeden Verein immer aktiv, ohne Monatsgebühr.</span>'
-    : `<div class="preis">${euro(m.preis_cent)} <small>pro Monat</small></div>
-        <label class="schalter">${wahl[m.schluessel] ? 'Gebucht' : 'Nicht gebucht'}<input type="checkbox" data-modul="${esc(m.schluessel)}"${wahl[m.schluessel] ? ' checked' : ''}><span class="bahn"></span></label>`}
+        <div class="modul-fuss">${fuss(m)}</div>
       </article>`;
     }).join('')}</div>
     <div class="zusammenfassung">
       <div><h3>Deine Auswahl</h3>
-        <table><tbody>${gewaehlt.map((m) => `<tr><td>${esc(m.name)}</td><td>${m.immer_aktiv ? 'je Turnier' : euro(m.preis_cent)}</td></tr>`).join('') || '<tr><td colspan="2" class="klein">Kein Modul gewählt.</td></tr>'}</tbody>
+        <table><tbody>${gewaehlt.map((m) => `<tr${m.immer_aktiv ? ' class="leise"' : ''}><td>${esc(m.name)}</td><td>${m.immer_aktiv ? 'je Turnier' : euro(m.preis_cent)}</td></tr>`).join('') || '<tr><td colspan="2" class="klein">Kein Modul gewählt.</td></tr>'}</tbody>
         <tfoot><tr><td>Monatlich gesamt</td><td>${euro(neu)}</td></tr></tfoot></table>
-        <p class="diff">${geaendert ? `Bisher ${euro(alt)} · künftig <b>${euro(neu)}</b> im Monat.${dazu.length ? ` Neu: ${esc(dazu.map((m) => m.name).join(', '))}.` : ''}${weg.length ? ` Abbestellt: ${esc(weg.map((m) => m.name).join(', '))}.` : ''}` : ''}</p>
+        ${geaendert ? `<p class="diff">Bisher ${euro(alt)} · künftig <b>${euro(neu)}</b> im Monat.</p>` : ''}
       </div>
       <div class="bestaetigen">
-        <label><input type="checkbox" id="ok1"${geaendert ? '' : ' disabled'}> Ich bestätige die kostenpflichtige Buchung der gewählten Module für den Verein <b>${esc(stand.verein.name)}</b> zum angezeigten Monatspreis.</label>
-        <label><input type="checkbox" id="ok2"${geaendert ? '' : ' disabled'}> Ich bin berechtigt, für den Verein Verträge abzuschließen. Abrechnung monatlich über den Verband.</label>
-        <button type="button" class="knopf rot" id="buchen" disabled>Kostenpflichtig bestätigen</button>
-        <span class="klein">${geaendert ? 'Bitte beide Punkte bestätigen.' : 'Keine Änderungen.'}</span>
+        ${geaendert ? `
+        <label><input type="checkbox" id="ok1"><span>${text.ok1}</span></label>
+        <label><input type="checkbox" id="ok2"><span>Ich bin berechtigt, für den Verein Verträge abzuschließen und zu kündigen. Abrechnung monatlich über den Verband.</span></label>
+        <button type="button" class="knopf" id="buchen" disabled>${esc(text.knopf)}</button>`
+    : '<p class="hinweis">Keine Änderungen. Schalte ein Modul an oder ab, um die Buchung zu ändern.</p>'}
       </div>
     </div>`;
   document.querySelectorAll('[data-modul]').forEach((c) => c.addEventListener('change', () => { wahl[c.dataset.modul] = c.checked; modulwahl(); }));
+  if (!geaendert) return;
   const pruefe = () => { $('#buchen').disabled = !($('#ok1').checked && $('#ok2').checked); };
   $('#ok1').addEventListener('change', pruefe); $('#ok2').addEventListener('change', pruefe);
   $('#buchen').addEventListener('click', async () => {
@@ -270,7 +285,7 @@ function modulwahl() {
       // Neue Module stehen erst im erneuerten Token (aud) – sonst lehnen die Apps die Abfrage ab
       await tokenErneuern();
       wahl = {}; stand = await api('/portal'); appsLaden();
-      toast('Buchung bestätigt.');
+      toast(text.fertig);
       location.hash = '#/dashboard';
     } catch (e) { toast(e.message); pruefe(); }
   });
